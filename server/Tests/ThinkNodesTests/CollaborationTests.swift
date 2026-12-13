@@ -450,8 +450,8 @@ import ThinkMcp
     let store = try WorksheetStore(root: root)
     let live = Collaboration(store: store)
     // Terhelt gépen (párhuzamos tesztek) a lépések között is eltelhet idő: bő foglalási idő, és minden kérés előtt friss
-    // tevékenység.
-    live.idleHold = .seconds(3)
+    // tevékenység. (3 mp-cel a teljes körben előfordult, hogy a kérdés helyett a tétlen kijelölés jött át, 2026-12-13.)
+    live.idleHold = .seconds(6)
     let path = try WorksheetPath(["main", "hand"])
     let a = User(name: "anna", role: .admin, passwordHash: "")
     var b = User(name: "bela", role: .admin, passwordHash: "")
@@ -495,11 +495,11 @@ import ThinkMcp
     _ = try act(b, "group", nodes: ["z"])
     let declined = asking(20)
     var request: HandoverRequest?
-    for _ in 0..<300 where request == nil {
+    for _ in 0..<300 where request == nil && declined.value == nil {
         try await Task.sleep(for: .milliseconds(50))
         request = try act(b, "poll").participants.first { $0.mine }?.handover
     }
-    let asked = try #require(request)
+    let asked = try #require(request, "a kérés kérdés nélkül zárult: \(String(describing: declined.value))")
     #expect(asked.by == "anna" && asked.boxes == 2)
     _ = try act(b, "handover", handover: asked.id, answer: false)
     #expect(declined.result() == .declined)
@@ -529,7 +529,7 @@ import ThinkMcp
     #expect(live.requestSelection(path, from: "bela", by: a, wait: 1) == .timeout)
     #expect(try act(b, "poll").participants.first { $0.mine }?.handover == nil)
     // Tétlen kijelölés: kérdés nélkül átjön.
-    try await Task.sleep(for: .milliseconds(3300))
+    try await Task.sleep(for: .milliseconds(6300))
     #expect(live.requestSelection(path, from: "bela", by: a, wait: 5) == .granted(boxes: ["y"], how: "idle"))
     // Akinek nincs kijelölése.
     #expect(live.requestSelection(path, from: "bela", by: a, wait: 5) == .nothing)

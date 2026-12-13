@@ -734,6 +734,108 @@ import VaporTesting
     #expect(try store.childSheetCount(project, user: admin) == 3)
 }
 
+/// A mappák idejét a múltba állítja (a listázási gyorsítótár csak a `settle`-nél régebbi mappát tárolja).
+private func backdateFolders(_ root: URL) throws {
+    let past = Date().addingTimeInterval(-30)
+    var folders = [root]
+    if let walker = FileManager.default.enumerator(at: root, includingPropertiesForKeys: [.isDirectoryKey]) {
+        for case let url as URL in walker where (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true { folders.append(url) }
+    }
+    for folder in folders { try FileManager.default.setAttributes([.modificationDate: past], ofItemAtPath: folder.path) }
+}
+
+/// A mappalisták gyorsítótára (DirectoryListings): régi idejű mappánál tárol, a mappa változásakor újra listáz, a
+/// frissen (a `settle`-en belül) változott mappát nem tárolja (Linuxon a fájlidő durva szemcséjű).
+@Test func directoryListingsFollowFolderTime() throws {
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent("thinknodes-listing-\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    try backdateFolders(folder)
+    let listings = DirectoryListings<[String]>()
+    var made = 0
+    func list() -> [String] { listings.value(folder.path) { made += 1; return ((try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []).sorted() } }
+    #expect(list() == [] && made == 1)
+    #expect(list() == [] && made == 1)
+    try Data("x".utf8).write(to: folder.appendingPathComponent("uj.txt"))
+    #expect(list() == ["uj.txt"] && made == 2)
+    // Frissen változott mappa: nem tárolódik (a következő hívás is listáz).
+    #expect(list() == ["uj.txt"] && made == 3)
+    try backdateFolders(folder)
+    #expect(list() == ["uj.txt"] && made == 4)
+    #expect(list() == ["uj.txt"] && made == 4)
+}
+
+/// A tartósan megjegyzett mappalisták mellett a lap feloldása és a lapszámok a tárolón át és kívülről létrehozott,
+/// illetve törölt lapot és mappát is azonnal követik.
+@Test func listingCacheKeepsPathsAndCountsCurrent() throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent("thinknodes-listcache-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: root) }
+    let store = try WorksheetStore(root: root)
+    let admin = User(name: "admin", role: .admin, passwordHash: "")
+    let project = try WorksheetPath(["proj"])
+    _ = try store.open(project, user: admin)
+    _ = try store.open(WorksheetPath(folder: ["proj"], sheet: "egy", main: false), user: admin, createOnly: true)
+    try backdateFolders(root)
+    #expect(try store.sheetPath(["proj", "egy"]).sheet == "egy")
+    #expect(try store.childSheetCount(project, user: admin) == 1)
+    #expect(try store.childSheetCount(project, user: admin) == 1)
+    // A tárolón át létrehozott lap.
+    _ = try store.open(WorksheetPath(folder: ["proj"], sheet: "ketto", main: false), user: admin, createOnly: true)
+    #expect(try store.sheetPath(["proj", "ketto"]).sheet == "ketto")
+    #expect(try store.childSheetCount(project, user: admin) == 2)
+    // Kívülről másolt lap és almappa (a mappák ideje előtte a múltban: a gyorsítótár tárolt állapotból indul).
+    try backdateFolders(root)
+    #expect(try store.childSheetCount(project, user: admin) == 2)
+    let directory = root.appendingPathComponent("proj")
+    let source = directory.appendingPathComponent("egy.thnode")
+    try FileManager.default.copyItem(at: source, to: directory.appendingPathComponent("harom.thnode"))
+    #expect(try store.sheetPath(["proj", "harom"]).sheet == "harom")
+    #expect(try store.childSheetCount(project, user: admin) == 3)
+    try backdateFolders(root)
+    #expect(try store.childSheetCount(project, user: admin) == 3)
+    try FileManager.default.createDirectory(at: directory.appendingPathComponent("al"), withIntermediateDirectories: false)
+    try FileManager.default.copyItem(at: source, to: directory.appendingPathComponent("al/negy.thnode"))
+    #expect(try store.childSheetCount(project, user: admin) == 4)
+    try backdateFolders(root)
+    #expect(try store.childSheetCount(project, user: admin) == 4)
+    // Kívülről törölt lap: a feloldás már nem találja.
+    try FileManager.default.removeItem(at: directory.appendingPathComponent("harom.thnode"))
+    #expect(try store.sheetPath(["proj", "harom"]).sheet != "harom")
+    #expect(try store.childSheetCount(project, user: admin) == 3)
+}
+
+/// Egyidejű munkák kulcs szerint (InFlight): ugyanarra a kulcsra a második megvárja az elsőt, más kulcs nem vár.
+@Test func inFlightRunsOneAtATimePerKey() async throws {
+    let flight = InFlight()
+    #expect(flight.begin("a"))
+    let waiter = Task.detached { flight.begin("a") }
+    try await Task.sleep(nanoseconds: 150_000_000)
+    #expect(flight.begin("b"))
+    flight.finish("a")
+    #expect(await waiter.value == false)
+    #expect(flight.begin("a"))
+    flight.finish("a")
+    flight.finish("b")
+}
+
+/// Egyidejű előnézet-kérések ugyanarra a lapra: mind ugyanazt a képet kapja (egy rajzol, a többi a tárolt képet).
+@Test func concurrentPreviewsAgree() throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent("thinknodes-previews-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: root) }
+    let store = try WorksheetStore(root: root)
+    let admin = User(name: "admin", role: .admin, passwordHash: "")
+    let project = try WorksheetPath(["proj"])
+    _ = try store.open(project, user: admin)
+    final class Collected: @unchecked Sendable { let lock = NSLock(); var images: [String] = [] }
+    let collected = Collected()
+    DispatchQueue.concurrentPerform(iterations: 6) { _ in
+        let svg = (try? store.preview(project, user: admin)) ?? ""
+        collected.lock.lock(); collected.images.append(svg); collected.lock.unlock()
+    }
+    let drawn = collected.images
+    #expect(drawn.count == 6 && Set(drawn).count == 1 && drawn[0].contains("<svg"))
+}
+
 /// A kérések közötti gyorsítótár (ProjectMemo) a tárolón át menő változást a következő hívásban mutatja: új lap,
 /// almappa, elrejtett lap (beállítás), mentés (utolsó szerkesztés), fájldoboz (nincs lapon).
 @Test func projectMemoFollowsChanges() throws {

@@ -1,3 +1,4 @@
+- 2026-12-13 · A tároló a mappalistákat a mappa idejéhez kötve megjegyzi (kérésenként nem listáz a zár alatt); az egyidejű előnézet-kérések egy rajzolásra várnak; az élő lap kiírásakor a régi lap a záron kívül szabadul fel.
 - 2026-12-13 · Az előnézet rajzolása a tároló közös zárján kívül fut (a Fedorán 268–502 ms-ig minden kérés várt rá).
 - 2026-12-13 · Szinkron 9. fázis: a szerkesztő régi útja (teljes lapmentés, `tnPerf.sync: "full"`) megszűnt; a teljes letöltés csak helyreállításra marad.
 - 2026-12-13 · A kijelölés válasza csak a saját sort hozza (nem a jelenlét teljes állapotát); a szövegformázó kérésből egyszerre egy fut, a közben változott szövegek egy kötegben mennek.

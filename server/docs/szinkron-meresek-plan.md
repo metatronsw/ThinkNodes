@@ -705,7 +705,7 @@ Helyben (debug, `THINKNODES_LOCK_LOG=30`, 1000 dobozos lap): az előnézet első
 **egyetlen zárnapló-sor sincs** (előtte a teljes rajzolás a zár alatt futott); a második kérés a tárolt képből 22 ms.
 Teljes Swift-kör: 371 teszt rendben. A Fedorán még nincs kint; a rajzolás alatti lapváltozás ágára nincs külön teszt.
 
-### Zárnapló a Fedorán az 1.81-gyel (2026-12-13, ez a commit)
+### Zárnapló a Fedorán az 1.81-gyel (2026-12-13, 86e49e9)
 
 Ugyanaz a próba, mint az 1.80-nál (10 virtuális résztvevő, 1000 dobozos lap, 2 × 20 mp, `THINKNODES_LOCK_LOG=50`,
 a próba idejére tesztmód; utána visszaállítva, belépés nélkül a szerkesztő 303).
@@ -723,4 +723,42 @@ Ami maradt: a várakozók most is két lökésben jelentkeznek (19:51:56 és 19:
 mindkettő a futás végén, amikor a 10 résztvevő egyszerre lép ki. A naplóban nincs hozzá hosszan tartó zárbirtokos:
 vagy sok rövid tartás torlódik, vagy a zárat egy nem naplózott úton tartja valami (gyanú: az élő lap kiírása a szoba
 kiürülésekor). Nincs kivizsgálva.
+
+### A kilépéskori zárvárakozás oka; tartós mappalisták, előnézet-egyesítés (ez a commit)
+
+Kivizsgálás (helyben, debug, `THINKNODES_LOCK_LOG=2`, 10 résztvevő, 1000 dobozos lap, 12 mp): nincs nagy zárbirtokos
+és nincs naplózatlan zárút (minden zárhasználat a naplózón megy át), hanem sok rövid tartás torlódik. Minden kérés
+minden útszintjén a szülőmappa listázódott a zár alatt (`checkName` → `directoryEntries`), a lap mappája a főlap
+kikereséséhez is (`sheetNamesLocked`); ezek eddig csak egy olvasási menetre maradtak meg. Kilépéskor minden kilépő
+felébreszti a többiek hosszú lekérdezését (10 résztvevőnél kb. 45 ébredés), mindegyik betölti a lapot és feloldja az
+útvonalat: ez a lökés.
+
+Javítás:
+- `DirectoryListings`: a mappa tartalma, lapnevei és almappái a menetek között is megmaradnak, a mappa idejével (lstat)
+  érvényesítve. A `settle`-nél (1 mp) frissebb idejű mappa értéke nem tárolódik (Linuxon a fájlidő durva szemcséjű;
+  a git „racy” szabálya). A `checkName` a megjegyzett listából tudja, hogy a név létezik (nem kell `stat`).
+- Az élő lap kiírásakor a gyorsítótárból kikerülő régi lap felszabadítása a záron kívül történik (`flushOutside`).
+- Egyidejű előnézet-kérések ugyanarra a képre: egy rajzol, a többi megvárja és a tárolt képet kapja (`InFlight`).
+- Kipróbálva és visszavéve: a symlink-ellenőrzés a megjegyzett mappalistából. A szerkesztett lap mappája gyakran
+  változik, a frissen változott mappát a szabály szerint nem tárolja, így minden ellenőrzés a teljes mappát listázta
+  (a zárnapló sorai 202 → 358–383).
+
+| zárnapló (≥ 2 ms), teljes futás | előtte | utána |
+|---|---|---|
+| sorok | 1981 | 202–223 |
+| `sheetPath` összes tartása / leghosszabb | 2492 / 15,1 ms | 153–179 / 7,2–7,7 ms |
+| `load` összes tartása | 2082 ms | 35–60 ms |
+| `update` (mentés) összes tartása | 770 ms | 13 ms alatt |
+| leghosszabb várakozás | 39 ms | 12–13 ms |
+
+Főoldal (Test projekt: 95 lap, 83 mappa; a projekt egy mappája előtte megváltozik): a lapszámlálás zártartása az
+első, hideg kérésnél 493 ms volt; utána 41 → 32–34 ms. A maradék nem fájlrendszer-hívás (mintavétel): a debug build
+laponkénti útvonal- és jogszámítása; releasben nincs mérve (a felhasználó kérésére release mérés nem készült). A
+mappabejárás nem került ki a zár alól: a laponkénti számítás a zár alatti gyorsítótárakat használja.
+
+Tesztek: `directoryListingsFollowFolderTime`, `listingCacheKeepsPathsAndCountsCurrent` (a tárolón át és kívülről
+létrehozott / törölt lap és mappa azonnal látszik), `inFlightRunsOneAtATimePerKey`, `concurrentPreviewsAgree`;
+teljes kör háromszor egymás után 375 Swift-teszt és minden JS-teszt rendben. Az `agentSeesAndRequestsSelections`
+a teljes körben kétszer elbukott (3 mp-es tétlenségi idő terhelt gépen): 6 mp-re emelve, hibánál kiírja az eredményt.
+A Fedorán még nincs kint.
 
