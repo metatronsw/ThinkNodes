@@ -58,6 +58,7 @@ check(await relayed(typed(), f => f.typing === true && f.node === one && f.key =
   && f.size === stored.length && f.sum === printHash(stored)), "a fogott doboz gépelt szövege (typing) átmegy");
 check(await relayed(typed({add: "é🙂".repeat(900)}), f => f.typing && f.add === "é🙂".repeat(900)), "512 bájtnál nagyobb gépelt keret is átmegy (ékezet, emoji)");
 check(await relayed(typed({key: "comment"}), f => f.typing && f.key === "comment"), "a megjegyzés mezője is");
+check(await relayed(typed({key: "name"}), f => f.typing && f.key === "name"), "a doboz neve is");
 check(!await relayed(typed({node: two}), f => f.typing), "nem fogott doboz gépelt szövege nem megy át");
 check(!await relayed(typed({key: "type"}), f => f.typing), "nem szövegmező nem megy át");
 check(!await relayed(typed({at: stored.length + 5}), f => f.typing), "a szövegen túli hely nem megy át");

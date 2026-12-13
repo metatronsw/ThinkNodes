@@ -1403,6 +1403,9 @@ private extension PatchRoom {
     #expect(frame(message) == ok)
     #expect(valid(#"{"typing":true,"edge":"e1","key":"label","at":0,"cut":0,"add":"","size":0,"sum":0}"#))
     #expect(valid(#"{"typing":true,"node":"n1","key":"comment","at":0,"cut":4,"add":"x","size":4,"sum":1}"#))
+    // A doboz neve a szerkesztő mezőnevén (`name`) megy; a modell belső neve (`boxName`) nem mezőnév a vezetéken.
+    #expect(valid(#"{"typing":true,"node":"n1","key":"name","at":0,"cut":0,"add":"Név","size":0,"sum":0}"#))
+    #expect(!valid(#"{"typing":true,"node":"n1","key":"boxName","at":0,"cut":0,"add":"Név","size":0,"sum":0}"#))
     // Érvénytelen: nem szövegmező, vonalnál dobozmező, mindkét / egyik célpont sem, a szövegen túli hely, negatív érték.
     for bad in [#"{"typing":true,"node":"n1","key":"type","at":0,"cut":0,"add":"x","size":0,"sum":0}"#,
                 #"{"typing":true,"edge":"e1","key":"text","at":0,"cut":0,"add":"x","size":0,"sum":0}"#,

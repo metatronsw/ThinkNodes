@@ -18,7 +18,7 @@ Jelölés – minden tétel ezzel kezdődik:
 - A kijelölés válasza még a jelenlét teljes állapotát hozza (kb. 1,6 KB öt résztvevőnél): elég volna a saját sor és a foglalások sorszáma.
 - A 4. fázis böngészős próbája: szerkesztés közben a szerver leállítása / megölése, újraindulás után a lap az utolsó mentéssel nyílik (a napló visszajátszása).
 - Safari-próba a kétszerkesztős forgatókönyvvel (a `chrome-sync-peer.mjs` csak Chrome-ban futott).
-- A megjegyzés helyben szerkesztője (`renderComment`) és a többi egysoros mező (név, csomópont felirata) csak a szerkesztés végén ír a lapba: gépelés közben nem látszik a többieknél. A doboz szövege és a vonal felirata már igen.
+- Élő gépelés: a csomópont felirata és a doboz neve a tulajdonságpanel mezőiből, a név jele (`nameNote`) és a súgószöveg (`hint`) még csak a szerkesztés végén látszik a többieknél; a fájldoboz neve (a fájl neve) és az élő adatkapcsolatú struktúra nevei szándékosan nem élők. A doboznév élő gépelésének nincs gesztustesztje (a megjegyzésé van).
 - A doboz szövegének formázását a szerver adja (`/api/text/canvas`): gépelésnél a többiek minden megérkező mentésnél (fél másodpercenként) kérnek egyet; a dobozon szerkesztett szövegnél (`commitCodeEdit`) a gépelő leütésenként. Sok gépelőnél mérendő, kell-e ritkítani.
 - Élő csoportos húzás: a csoporttal húzott szabad végű vonalak a többieknél csak a mentéskor mozdulnak; a más által húzott csoport tagjain nincs foglalás-jelölés (csak a mozgásuk látszik).
 - 9. fázis: a régi út (teljes `PUT`, teljes letöltés) megszüntetése.

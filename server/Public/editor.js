@@ -1503,7 +1503,7 @@ createApp({
     // ideiglenes szöveg – mint az élő átméretezésnél – a helyi lapra, a nyugtázott lapra és a visszavonás alapjára
     // egyszerre kerül: nem helyi módosítás, és a doboz a szokásos úton rajzolódik. A szövegszerkesztés végén érkező
     // mentés véglegesít; ha a fogó mentés nélkül engedi el (vagy megszakad a kapcsolat), a mentett szöveg áll vissza.
-    const typingKeys = {node: ["text", "comment", "boxName", "nameNote", "hint"], edge: ["label"]};
+    const typingKeys = {node: ["text", "comment", "name", "nameNote", "hint"], edge: ["label"]};
     const peerTexts = new Map();   // "node|edge:azonosító:mező" → {kind, id, key, original, shown}
     function textTargets(kind, id) {
       const list = kind === "edge" ? "edges" : "nodes";
@@ -5060,12 +5060,32 @@ createApp({
       inlinePending = null;
       if (!pending) return false;
       const target = pending.key === "label" ? edgeMap.value.get(pending.id) : nodeMap.value.get(pending.id);
-      if (!target || (pending.key !== "label" && held.value !== pending.id) || (target[pending.key] ?? "") === pending.value) return false;
+      // A megjegyzés és a név üresen megszűnik (mint a mező elhagyásakor); a név szóközei összevonva.
+      const value = pending.key === "name" ? pending.value.replace(/\s+/g, " ").trim().slice(0, nameLimit) || undefined
+        : pending.key === "comment" ? (pending.value.trim() ? pending.value : undefined) : pending.value;
+      if (!target || (pending.key !== "label" && held.value !== pending.id) || (target[pending.key] ?? "") === (value ?? "")) return false;
       editingField = true;
-      updateItem(target, pending.key, pending.value);
+      updateItem(target, pending.key, value);
       return true;
     }
+    // A megjegyzés és a doboznév helyben szerkesztője (renderComment, renderBoxNameEdit) is a gépelés ütemében írja a
+    // piszkozatot a lapba (a többiek élő keretből látják); Escape-nél az eredeti érték áll vissza (cancelInline).
+    let inlineOriginal = null;   // {id, key, value}: a mező értéke az első leütés előtt
+    function cancelInline(id, key) {
+      clearTimeout(inlineTimer);
+      inlineTimer = inlinePending = null;
+      const original = inlineOriginal;
+      inlineOriginal = null;
+      if (!original || original.id !== id || original.key !== key) return;
+      const target = key === "label" ? edgeMap.value.get(id) : nodeMap.value.get(id);
+      if (!target || (target[key] ?? "") === (original.value ?? "")) return;
+      editingField = true;
+      updateItem(target, key, original.value);
+    }
     function draftInline(id, key, value) {
+      if (!inlineTyped || inlineOriginal?.id !== id || inlineOriginal.key !== key) {
+        inlineOriginal = {id, key, value: (key === "label" ? edgeMap.value.get(id) : nodeMap.value.get(id))?.[key]};
+      }
       inlineTyped = true;
       inlinePending = {id, key, value};
       inlineTimer ??= setTimeout(() => {
@@ -8751,15 +8771,21 @@ createApp({
           if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); event.target.blur(); }
           else if (event.key === "Escape") { event.preventDefault(); cancelled = true; event.target.blur(); }
         },
+        // Gépelés közben a piszkozat a gépelés ütemében a lapba kerül: a többiek élőben látják (draftInline).
+        onInput: event => draftInline(node.id, hasComment(node) ? "text" : "comment", (event.target.innerText ?? "").replace(/\r/g, "").replace(/\n$/, "")),
         onBlur: event => {
           const value = (event.target.innerText ?? "").replace(/\r/g, "").replace(/\n$/, "");
           if (editingObject.value === node.id) { editingObject.value = null; forcedInline.value = null; }
           const target = nodeMap.value.get(node.id);
+          const key = target && hasComment(target) ? "text" : "comment";
+          if (cancelled) cancelInline(node.id, key);
+          else { clearTimeout(inlineTimer); inlineTimer = inlinePending = null; }
           // Sima dobozon a megjegyzés külön mező (`comment`); üresen a mező törlődik.
           if (!cancelled && target && held.value === node.id) {
             if (hasComment(target)) updateItem(target, "text", value);
             else updateItem(target, "comment", value.trim() ? value : undefined);
           }
+          if (inlineTyped) { inlineTyped = false; finishField(); }
         },
         onVnodeMounted: ({el}) => {
           el.textContent = inlineDraft.value ?? "";
@@ -8798,8 +8824,8 @@ createApp({
             }
             if (!inline) return;
             inlineDraft.value = e.target.value;
-            // A doboz szövege és a vonal felirata gépelés közben is a lapba kerül (draftInline).
-            if (key === "text" || key === "label") draftInline(item.id, key, e.target.value);
+            // A doboz szövege, megjegyzése és a vonal felirata gépelés közben is a lapba kerül (draftInline).
+            if (key === "text" || key === "label" || key === "comment") draftInline(item.id, key, e.target.value);
           },
           maxlength: single ? 120 : key === "label" ? wireLabelLimit : 100000, style,
           onChange: e => {
@@ -8935,20 +8961,32 @@ createApp({
             },
             onInput: event => {
               const el = event.target, text = el.textContent ?? "";
-              if (text.length <= nameLimit && !/[\r\n]/.test(text)) return;
-              el.textContent = text.replace(/[\r\n]+/g, " ").slice(0, nameLimit);
-              const selection = window.getSelection?.(), range = document.createRange?.();
-              if (selection && range) { range.selectNodeContents(el); range.collapse(false); selection.removeAllRanges(); selection.addRange(range); }
+              if (text.length > nameLimit || /[\r\n]/.test(text)) {
+                el.textContent = text.replace(/[\r\n]+/g, " ").slice(0, nameLimit);
+                const selection = window.getSelection?.(), range = document.createRange?.();
+                if (selection && range) { range.selectNodeContents(el); range.collapse(false); selection.removeAllRanges(); selection.addRange(range); }
+              }
+              // A név gépelés közben is a lapba kerül (a többiek élőben látják) – kivéve a fájldobozt (ott a név a fájl
+              // neve: félig begépelve nem nevezhető át a fájl a gépelés szünetbeli mentésénél) és az élő adatkapcsolatú
+              // struktúrát (ott a név a forrásfájl kulcsa).
+              if (!node.file && !toRaw(board.value).nodes.some(item => item.structure)) draftInline(node.id, "name", el.textContent ?? "");
             },
             onBlur: event => {
               const name = (event.target.textContent ?? "").replace(/\s+/g, " ").trim().slice(0, nameLimit);
               if (nameEdit.value === node.id) nameEdit.value = null;
+              if (cancelled) cancelInline(node.id, "name");
+              else { clearTimeout(inlineTimer); inlineTimer = inlinePending = null; }
+              const typed = inlineTyped;
+              inlineTyped = false;
               const current = nodeMap.value.get(node.id);
-              if (cancelled || !current || name === (current.name ?? "") || occupied(current.id)) return;
-              if (name) current.name = name; else delete current.name;
-              modified();
+              if (!cancelled && current && name !== (current.name ?? "") && !occupied(current.id)) {
+                if (name) current.name = name; else delete current.name;
+                modified();
+              }
+              if (typed) finishField();
             },
             onVnodeMounted: ({el}) => {
+              inlineTyped = false;
               el.textContent = node.name ?? "";
               el.focus?.({preventScroll: true});
               const selection = window.getSelection?.(), range = document.createRange?.();

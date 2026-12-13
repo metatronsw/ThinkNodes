@@ -1,3 +1,4 @@
+- 2026-12-13 · Élő gépelés a megjegyzésen (a helyén és a vásznon álló mezőben) és a doboz nevén: gépelés közben élő keret megy, a mező elhagyásakor egy mentés, Escape visszaállítja az eredetit.
 - 2026-12-13 · A fogadó szűkített összefésülése: a megérkező különbség és a saját mentés válasza csak az érintett dobozokat fésüli össze (ezer dobozon 21 ms helyett 0,13 ms különbségenként).
 - 2026-12-13 · A szerveren kicserélt lapfájl (visszaesett sorszám) után a nyitott szerkesztő nem ismétli a 412-es mentést: a teljes lap letöltése után átáll a szerver lapjára, a helyi változtatás megmarad.
 - 2026-12-13 · A Fedora-próba kiugró zárvárakozása: a lapok első beolvasása (újraindulás után) a közös zár alatt futott – a betöltés most a zár előtt olvas, indulás után a lapok a háttérben kerülnek a gyorsítótárba; új `THINKNODES_LOCK_LOG` zárnapló.

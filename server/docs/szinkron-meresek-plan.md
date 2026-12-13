@@ -578,7 +578,7 @@ alatt csak a jog és az átadás marad; (2) indulás után egy háttérszál min
 
 Tesztek: a teljes `./test.sh --swift` kör 369 teszt rendben (új: `warmingSheetsKeepsLoadsCorrect`).
 
-### A fogadó szűkített összefésülése (ez a commit)
+### A fogadó szűkített összefésülése (0183045)
 
 Eddig minden megérkező különbségnél (és a saját mentés válaszánál) a teljes lap fésülődött össze: `rebaseWorksheet` a
 visszavonás alapjára és a helyi lap teljes másolatára, majd a nyugtázott lap teljes másolata. Most, ha a különbség csak
@@ -598,4 +598,17 @@ A két út eredménye (helyi lap, nyugtázott lap) a mérő végén egyezik. Tes
 esetben (helyi mezőmódosítás, új és törölt helyi doboz, átnevezett lap mellett) a szűkített és a teljes összefésülés
 ugyanazt adja, a nem szűkíthető hét esetre nullát ad; `gestures.mjs` 47 szakasz rendben (a szűkített út alapból él);
 `./test.sh --js collab editor` rendben.
+
+### Élő gépelés a megjegyzésen és a doboz nevén (ez a commit)
+
+A megjegyzés helyben szerkesztője (`renderComment`), a vásznon álló megjegyzésmező és a doboznév szerkesztője
+(`renderBoxNameEdit`) is a gépelés ütemében írja a piszkozatot a lapba (`draftInline`): a többiek élő keretből látják,
+mentés a mező elhagyásakor megy; Escape az eredeti értéket állítja vissza (`cancelInline`), mentés nélkül. A keret
+mezőneve a doboz nevénél `name` (a szerver eddig a modell belső nevét, `boxName`-et várta – a szerkesztő ilyet nem
+küld). Kimarad: a fájldoboz neve (a fájl neve) és a nevek élő adatkapcsolatú struktúra mellett.
+
+Tesztek: `gestures.mjs` 47 szakasz (a „Fájlfeltöltés” szakaszban: a megjegyzés gépelése közben nincs mentés, az élő
+keret a mentett szövegtől való eltérést viszi, a végén egy mentés, Escape után üres eltérés megy és nincs mentés);
+`typingFrameValidation` (a `name` érvényes, a `boxName` nem); `live-frames-check.mjs` futó szerveren 21 ellenőrzés
+rendben (új: a doboz neve); `./test.sh --js collab editor` rendben.
 

@@ -1932,7 +1932,8 @@ struct TypingFrame: Codable, Equatable {
     static let prefix = "{\"typing\":true,"
     /// A keret (és ezzel a motion-WebSocket kereteinek) legnagyobb mérete bájtban.
     static let limit = 8192
-    static let nodeKeys: Set<String> = ["text", "comment", "boxName", "nameNote", "hint"]
+    /// A szerkesztő mezőnevei (a doboz neve ott `name`).
+    static let nodeKeys: Set<String> = ["text", "comment", "name", "nameNote", "hint"]
     static let edgeKeys: Set<String> = ["label"]
 
     let typing: Bool

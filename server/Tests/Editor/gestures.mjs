@@ -1928,6 +1928,45 @@ await step("Fájlfeltöltés", async () => {
   await save();
   assert.equal(sheet.nodes.at(-1).text, "Képcím");
   assert.equal(sheet.nodes.at(-1).file.filename, "pelda");
+  // A megjegyzés gépelés közben élő keretként megy a többieknek (mentés nélkül), a mező elhagyásakor egy mentés;
+  // Escape-nél az eredeti szöveg áll vissza, mentés nélkül (2026-12-13).
+  {
+    const id = sheet.nodes.at(-1).id, sent = [];
+    socket.send = data => sent.push(JSON.parse(data));
+    socket.readyState = 1;
+    const pause = async ms => { await new Promise(resolve => setTimeout(resolve, ms)); await tick(); };
+    // Van másik résztvevő is (közönség nélkül a keret nem megy ki).
+    const me = {mine: true, id: "me", name: "admin", color: "#365bd6", node: id, viewing: false, away: false};
+    const bela = {mine: false, id: "p2", name: "bela", color: "#d63636", node: null, viewing: false, away: false};
+    await properties(id);
+    finishPoll(Response.json({version: "c1", revision: sheet.revision, holds: 70, participants: [me, bela]})); await tick(); await tick();
+    await press("Megjegyzés szerkesztése"); await tick();
+    const writes = patchBodies.length;
+    commentEditor(id).props.onInput({target: {innerText: "Képcím élőben"}});
+    await pause(650);
+    assert.equal(patchBodies.length, writes, "a megjegyzés gépelése közben nincs mentés");
+    assert.deepEqual(sent.filter(item => item.typing).at(-1), {typing: true, node: id, key: "text", at: 6, cut: 0, add: " élőben", size: 6, sum: printHash("Képcím")},
+      "a megjegyzés élő kerete a mentett szövegtől való eltérést viszi");
+    typeComment(id, "Képcím élőben"); await save();
+    assert.equal(patchBodies.length, writes + 1, "a megjegyzés végén egy mentés");
+    assert.equal(sheet.nodes.at(-1).text, "Képcím élőben");
+    await properties(id);
+    await press("Megjegyzés szerkesztése"); await tick();
+    commentEditor(id).props.onInput({target: {innerText: "Elvetett szöveg"}});
+    await pause(650);
+    const editor = commentEditor(id);
+    editor.props.onKeydown({key: "Escape", stopPropagation() {}, preventDefault() {}, target: {blur() { editor.props.onBlur({target: {innerText: "Elvetett szöveg"}}); }}});
+    await save();
+    assert.equal(patchBodies.length, writes + 1, "az elvetett megjegyzés nem mentődik");
+    assert.equal(sent.filter(item => item.typing).at(-1).add, "", "az elvetés után üres eltérés megy (a többieknél visszaáll)");
+    delete socket.send;
+    delete socket.readyState;
+    await properties(id);
+    await press("Megjegyzés szerkesztése"); await tick();
+    typeComment(id, "Képcím"); await save();
+    assert.equal(sheet.nodes.at(-1).text, "Képcím");
+    finishPoll(Response.json({version: "c2", revision: sheet.revision, holds: 71, participants: [me]})); await tick(); await tick();
+  }
   const animation = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 10"><rect width="10" height="10"><animate attributeName="x" from="0" to="10" dur="1s" repeatCount="indefinite"/></rect></svg>';
   const animatedImage = new File([animation], "mozgas.SVG");
   assert.ok(!picker.props.accept);
