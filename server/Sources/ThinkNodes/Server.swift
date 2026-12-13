@@ -1054,7 +1054,7 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
         guard let cookie = req.cookies[sessions.configuration.cookieName],
               let token = req.headers.first(name: "X-CSRF-Token") else { throw Abort(.forbidden) }
         let form = try req.content.decode(Form.self)
-        guard ["poll", "select", "view-select", "leave", "checkpoint", "resign", "ping", "status", "present", "present-goto", "unpresent", "ready", "group", "handover"].contains(form.action),
+        guard ["poll", "select", "view-select", "leave", "checkpoint", "resign", "ping", "status", "present", "present-goto", "unpresent", "ready", "group", "grab", "handover"].contains(form.action),
               let client = req.headers.first(name: "X-Worksheet-Client"),
               client.count == 32, validSlug(client) else { throw Abort(.badRequest) }
         @Sendable func state(_ action: String, since: String?) async throws -> (LiveState, EventLoopFuture<Void>?) {

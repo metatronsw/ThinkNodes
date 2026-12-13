@@ -943,6 +943,55 @@ await step("Csoportzár és élő csoportos húzás (grab)", async () => {
   await poll(Response.json({version: "g2", revision: sheet.revision, holds: 23, participants: [me]}));
   selectArea(-160,-130,160,130); await tick();
 });
+await step("Más átméretezése élőben látszik (rect)", async () => {
+  // docs/szinkron-modositasok-plan.md, 6. fázis: a fogott doboz ideiglenes mérete a `rect` keretekből; nem helyi
+  // módosítás (nem mentődik), megszakításnál és elengedésnél az eredeti áll vissza, a mentés megérkezése véglegesít.
+  const me = {mine: true, id: "me", name: "admin", color: "#365bd6", node: null, viewing: false, away: false};
+  const bela = node => ({mine: false, id: "p2", name: "bela", color: "#d63636", node, viewing: false, away: false});
+  const poll = async reply => { finishPoll(reply); await tick(); await tick(); };
+  const frame = async data => { socket.onmessage({data: JSON.stringify(data)}); await tick(); await tick(); };
+  // A doboz mérete a rajzból: a foglalást jelző keret (selection-glow) nagyobb, ezért a legkisebb téglalap a dobozé.
+  const drawn = id => {
+    const g = graphic(id), boxes = [];
+    (function walk(n) { if (n.tag === "rect" && n.props.width > 0) boxes.push(n); for (const child of n.children) walk(child); })(g);
+    const box = boxes.sort((a, b) => a.props.width * a.props.height - b.props.width * b.props.height)[0];
+    return g.props.transform + " " + box.props.width + "×" + box.props.height;
+  };
+  const original = structuredClone(model("outside")), before = drawn("outside"), writesBefore = patchBodies.length;
+  await poll(Response.json({version: "r1", revision: sheet.revision, holds: 30, participants: [me, bela("outside")]}));
+  await frame({node: "outside", revision: sheet.revision, rect: [original.position.x + 20, original.position.y + 10, original.width + 40, original.height + 20]});
+  assert.notEqual(drawn("outside"), before, "az ideiglenes méret látszik");
+  assert.ok(drawn("outside").startsWith("translate(" + (original.position.x + 20) + " " + (original.position.y + 10) + ")"));
+  await frame({node: "outer", revision: sheet.revision, rect: [0, 0, 500, 500]});
+  assert.equal(model("outer").width, 300, "nem fogott dobozra nem hat (a lap változatlan)");
+  // Megszakított átméretezés (záró keret): az eredeti áll vissza.
+  await frame({node: "outside", revision: sheet.revision});
+  assert.equal(drawn("outside"), before, "megszakításnál az eredeti méret");
+  // Elengedés mentés nélkül (pl. megszakadt kapcsolat): szintén visszaáll.
+  await frame({node: "outside", revision: sheet.revision, rect: [original.position.x, original.position.y, original.width + 80, original.height]});
+  assert.notEqual(drawn("outside"), before);
+  await frame({hold: "p2", seq: 31, viewing: false});
+  assert.equal(drawn("outside"), before, "elengedésnél az eredeti méret");
+  // A mentés megérkezése véglegesít: a későbbi elengedés már nem állít vissza.
+  await frame({hold: "p2", seq: 32, node: "outside", viewing: false});
+  await frame({node: "outside", revision: sheet.revision, rect: [original.position.x, original.position.y, original.width + 60, original.height + 30]});
+  const from = sheet.revision;
+  Object.assign(model("outside"), {width: original.width + 60, height: original.height + 30});
+  sheet.revision++;
+  await frame({patch: {from, rev: sheet.revision, nodes: encodeWorksheet({nodes: [model("outside")]}).nodes}});
+  const final = drawn("outside");
+  assert.notEqual(final, before);
+  await frame({hold: "p2", seq: 33, viewing: false});
+  assert.equal(drawn("outside"), final, "a mentett méret marad");
+  // Az ideiglenes méret nem helyi módosítás: mentés nem indul tőle.
+  await save();
+  assert.equal(patchBodies.length, writesBefore, "az élő méret nem mentődik");
+  Object.assign(model("outside"), {width: original.width, height: original.height});
+  sheet.revision++;
+  await frame({patch: {from: sheet.revision - 1, rev: sheet.revision, nodes: encodeWorksheet({nodes: [model("outside")]}).nodes}});
+  assert.equal(drawn("outside"), before);
+  await poll(Response.json({version: "r2", revision: sheet.revision, holds: 34, participants: [me]}));
+});
 // A panel mezői helyett a címke a vásznon, helyben szerkeszthető; a módosítás egy lépésben visszavonható.
 await step("Vonalcímke a vásznon, visszavonás", async () => {
   await properties("one");
@@ -1276,18 +1325,34 @@ await step("Vonalvégek és csomópontok", async () => {
   assert.deepEqual(edge(freeWireID), wireBeforeSplit);
 });
 
+const resizeFrames = [];
 await step("Átméretezés", async () => {
+  // Más is van a lapon: a fogott doboz átméretezése közben a mérete megy a többieknek (6. fázis, `rect` keret).
+  const meOnly = {mine: true, id: "me", name: "admin", color: "#365bd6", node: null, viewing: false, away: false};
+  finishPoll(Response.json({version: "s1", revision: sheet.revision, holds: 40, participants: [meOnly,
+    {mine: false, id: "p2", name: "bela", color: "#d63636", node: null, viewing: false, away: false}]}));
+  await tick(); await tick();
   for (const [id, x, y, automatic] of [["outside",180,30,false], ["auto",-420,0,true]]) {
     canvas().props.onPointermove(event(canvas(), x, y));
     toggle("Alt", true); await tick();
     assert.equal(find(n => n.props.cursor === "nwse-resize", graphic(id === "auto" ? "outside" : "auto")), undefined);
     const corner = find(n => n.props.cursor === "nwse-resize" && n.props.x > 0, graphic(id));
     const cx = x + corner.props.x + 5, cy = y + corner.props.y + 5;
+    const sent = [];
+    socket.readyState = 1;
+    socket.send = text => sent.push(JSON.parse(text));
     await drag(corner, cx, cy, cx+40, cy+30, {altKey: true});
     await save();
+    delete socket.send; delete socket.readyState;
+    resizeFrames.push(...sent.filter(item => item.rect));
     assert.ok(model(id).width > (automatic ? 64 : 100));
     assert.equal(model(id).fontSize, 16);
   }
+  assert.deepEqual(resizeFrames.map(item => item.node), ["outside", "auto"], "mindkét átméretezés elküldte a méretet");
+  const last = resizeFrames.at(-1), auto = model("auto");
+  assert.deepEqual(last.rect, [auto.position.x, auto.position.y, auto.width, auto.height], "az utolsó keret a végleges méret");
+  finishPoll(Response.json({version: "s2", revision: sheet.revision, holds: 41, participants: [meOnly]}));
+  await tick(); await tick();
 });
 await step("Szín, animáció, háttér", async () => {
   await properties("outside");

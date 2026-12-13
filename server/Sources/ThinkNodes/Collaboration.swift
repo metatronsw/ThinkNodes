@@ -1186,6 +1186,8 @@ final class Collaboration: @unchecked Sendable {
                 let node: String
                 let revision: Int
                 let delta: Point?
+                /// Élő átméretezés (6. fázis): a fogott doboz közepe és mérete (x, y, szélesség, magasság).
+                let rect: [Double]?
             }
             // A húzott csoport (csoportzár) közös eltolása: egyetlen `delta`, nem dobozonkénti adat. A fogadók a küldő
             // csoportját a foglalás-keretből (`hold` … `grab`) ismerik. `delta` nélkül: a mozgás vége.
@@ -1205,7 +1207,9 @@ final class Collaboration: @unchecked Sendable {
                 return
             }
             guard text.utf8.count < 512, let frame = try? JSONDecoder().decode(Motion.self, from: Data(text.utf8)),
-                  frame.delta.map({ abs($0.x) <= 200_000 && abs($0.y) <= 200_000 }) ?? true else { return }
+                  frame.delta.map({ abs($0.x) <= 200_000 && abs($0.y) <= 200_000 }) ?? true,
+                  frame.rect.map({ $0.count == 4 && $0.allSatisfy(\.isFinite) && abs($0[0]) <= 200_000 && abs($0[1]) <= 200_000
+                      && $0[2] > 0 && $0[3] > 0 && $0[2] <= 20_000 && $0[3] <= 20_000 }) ?? true else { return }
             self?.lock.withLock {
                 // A keret nem a lapsorszámhoz kötött (5. fázis): a fogott dobozt csak a fogója mozgathatja, más közbeni
                 // mentése (új sorszám) nem akasztja meg a mozgás továbbítását.

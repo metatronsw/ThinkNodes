@@ -1047,6 +1047,12 @@ private func node(_ sheet: Worksheet, _ id: String) -> Idea? { sheet.nodes.first
         let stale = #"{"id":"regi","base":\#(sheet.revision - 1),"sheet":{"title":"Régi"}}"#
         verify(try await post(stale, headers: headers).status == .preconditionFailed)
         verify(try store.load(try WorksheetPath(["zart"]), user: admin).revision == sheet.revision + 1)
+        // Csoportzár a jelenlét végpontján (5. fázis): a `grab` művelet elfogadott, a válasz a saját sorban hozza.
+        let grabbed = try await browser.sendRequest(.POST, "/api/presence/\(sheetURL("zart"))", headers: headers) {
+            $0.body = ByteBuffer(string: #"{"action":"grab","nodes":["egy","nincs"],"editing":true}"#)
+        }
+        verify(grabbed.status == .ok, "\(grabbed.status) \(grabbed.body.string)")
+        verify(try JSONDecoder().decode(LiveState.self, from: Data(grabbed.body.string.utf8)).participants.first { $0.mine }?.grab == ["egy"])
     }
 }
 

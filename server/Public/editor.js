@@ -1407,7 +1407,7 @@ createApp({
     // vagy a záró keretnél ér véget (pruneMotions). A húzott csoport közös eltolása `"@" + résztvevő` kulccsal él; a
     // tagjait a résztvevő csoportzára adja (grabHolders).
     function receiveMotion(frame) {
-      if (!frame) { motions.value = new Map(); return; }
+      if (!frame) { motions.value = new Map(); for (const id of [...peerRects.keys()]) endRect(id, true); return; }
       if (typeof frame.grab === "string") frame = {node: "@" + frame.grab, revision: frame.revision, delta: frame.delta};
       else if (frame.ping && frame.revision !== board.value?.revision) return;
       if (frame.ping) {
@@ -1423,11 +1423,74 @@ createApp({
         });
         return;
       }
+      if (frame.rect) { receiveRect(frame); return; }
+      if (!frame.delta) endRect(frame.node, true);
       const next = new Map(motions.value);
       if (frame.delta) next.set(frame.node, frame);
       else next.delete(frame.node);
       motions.value = next;
       glideMotion(frame);
+    }
+    // Élő átméretezés (docs/szinkron-modositasok-plan.md, 6. fázis): más éppen átméretezett doboza a `rect` keretekből
+    // (közép és méret, a `--rate` ütemében, simítva) látszik. Az ideiglenes méret a helyi lapra, a nyugtázott lapra és a
+    // visszavonás alapjára egyszerre kerül – így nem helyi módosítás (nem mentődik, nem kerül a visszavonásba), és a
+    // doboz ugyanazon az úton rajzolódik, mint a saját átméretezésnél. A doboz mentésének megérkezése (vagy a lap
+    // letöltése) a végleges állapotot hozza; megszakított átméretezésnél, elengedésnél és kapcsolatbontásnál az
+    // eredeti méret áll vissza.
+    const peerRects = new Map();   // doboz → {original, shown: [x, y, szélesség, magasság], from, to, start, duration, last}
+    let rectFrame = null;
+    function applyRect(id, rect, original) {
+      for (const target of [nodeMap.value.get(id), baseline?.nodes.find(node => node.id === id), historyBase?.nodes?.find(node => node.id === id)]) {
+        if (!target) continue;
+        target.position = original ? {...original.position} : {x: rect[0], y: rect[1]};
+        for (const [key, value] of [["width", original ? original.width : rect[2]], ["height", original ? original.height : rect[3]]]) {
+          if (value === undefined) delete target[key];
+          else target[key] = value;
+        }
+      }
+    }
+    function receiveRect(frame) {
+      const id = frame.node, node = nodeMap.value.get(id), rect = frame.rect;
+      if (!node || !occupied(id) || !Array.isArray(rect) || rect.length !== 4 || !rect.every(Number.isFinite) || rect[2] <= 0 || rect[3] <= 0) return;
+      const now = performance.now();
+      let entry = peerRects.get(id);
+      if (!entry) {
+        const drawn = drawnNode(id) ?? node;
+        peerRects.set(id, entry = {original: {position: {...node.position}, width: node.width, height: node.height},
+          shown: [node.position.x, node.position.y, node.width ?? drawn.width ?? rect[2], node.height ?? drawn.height ?? rect[3]], last: -Infinity});
+      }
+      if (perfOptions.motionLerp === false || document.hidden || typeof requestAnimationFrame !== "function") {
+        entry.to = null; entry.shown = rect.slice(); entry.last = now;
+        applyRect(id, rect);
+        return;
+      }
+      const gap = now - entry.last;
+      Object.assign(entry, {from: entry.shown.slice(), to: rect.slice(), start: now, last: now,
+        duration: gap > 3 * motionPace ? motionPace : Math.min(2 * motionPace, Math.max(16, gap))});
+      if (rectFrame == null) rectFrame = requestAnimationFrame(stepRects);
+    }
+    function stepRects(now) {
+      rectFrame = null;
+      let running = false;
+      for (const [id, entry] of peerRects) {
+        if (!entry.to) continue;
+        const t = Math.min(1, Math.max(0, (now - entry.start) / entry.duration));
+        entry.shown = t >= 1 ? entry.to : entry.from.map((value, index) => value + (entry.to[index] - value) * t);
+        if (t >= 1) entry.to = null; else running = true;
+        applyRect(id, entry.shown);
+      }
+      if (running) rectFrame = requestAnimationFrame(stepRects);
+    }
+    // Az ideiglenes méret vége. `restore`: az eredeti áll vissza (nem jött mentés) – csak ha a doboz még az általunk
+    // megjelenített ideiglenes állapotban van.
+    function endRect(id, restore) {
+      const entry = peerRects.get(id);
+      if (!entry) return;
+      peerRects.delete(id);
+      const node = nodeMap.value.get(id);
+      if (!restore || !node || node.position.x !== entry.shown[0] || node.position.y !== entry.shown[1]
+          || node.width !== entry.shown[2] || node.height !== entry.shown[3]) return;
+      applyRect(id, null, entry.original);
     }
     // A dobozra (vagy valamelyik konténerére) érvényes távoli mozgás: a sajátja, vagy a fogójának közös csoporteltolása.
     function motionFor(node, index, moving = motions.value) {
@@ -1442,6 +1505,7 @@ createApp({
     }
     // A megszűnt mozgások kiszórása: a fogó már nem fogja, vagy a mentése megérkezett (`touched`: a különbség dobozai).
     function pruneMotions(touched, floor) {
+      for (const id of [...peerRects.keys()]) if (!occupied(id)) endRect(id, true);
       if (!motions.value.size) return;
       motions.value = new Map([...motions.value].filter(([id, frame]) => {
         if (floor != null && frame.revision < floor) return false;
@@ -2403,8 +2467,11 @@ createApp({
     }
 
     // A szerver lapjának (`latest`) átvétele: a helyi, még nem mentett módosítások ráépülnek (rebaseWorksheet).
-    function adoptLatest(latest) {
+    function adoptLatest(latest, touched = null) {
       if (latest.revision <= baseline.revision) return;
+      // Más élő átméretezésének ideiglenes mérete (peerRects): a doboz mentése megérkezett (`touched`), illetve a teljes
+      // lap jött – innen a szerver állapota érvényes, az eredeti méret már nem áll vissza.
+      for (const id of touched ?? [...peerRects.keys()]) endRect(id, false);
       if (latest.resetRevision > baseline.revision) { discardDrafts(latest); return; }
       alignForfeited(baseline);
       forfeited.clear();
@@ -2439,7 +2506,7 @@ createApp({
       if (patch.from !== baseline.revision) return false;
       const latest = applyPatch(baseline, decodePatch(patch));
       latest.revision = patch.rev;
-      adoptLatest(latest);
+      adoptLatest(latest, new Set([...(patch.nodes ?? []).map(node => node.id), ...(patch.removedNodes ?? [])]));
       return true;
     }
     // Pótlás: a lemaradt lap a szobanaplóból (csak a különbségek); ha a napló nem ér vissza addig (410), a teljes lap.
@@ -5668,7 +5735,15 @@ createApp({
           return;
         }
         if (operation.type === "resize") {
-          if (operation.moved && !operation.locked) resizeCorner(operation, point);
+          if (operation.moved && !operation.locked) {
+            resizeCorner(operation, point);
+            // Élő átméretezés: a fogott doboz mostani közepe és mérete megy a többieknek (a `--rate` ütemében).
+            const node = nodeMap.value.get(operation.nodeID);
+            if (node && held.value === node.id && node.width > 0 && node.height > 0) {
+              operation.shared = true;
+              live.motion({node: node.id, revision: baseline.revision, rect: [node.position.x, node.position.y, node.width, node.height]});
+            }
+          }
           return;
         }
         if (operation.type === "move" || operation.type === "endpoint") {
@@ -5763,7 +5838,11 @@ createApp({
         if (cancel) {
           const index = board.value.nodes.findIndex(n => n.id === operation.nodeID);
           board.value.nodes[index] = operation.original;
-        } else { modified(); structureResized(operation.nodeID); }
+          if (operation.shared) live.endMotion(operation.nodeID, baseline.revision);
+        } else {
+          if (operation.shared) live.flushMotion();
+          modified(); structureResized(operation.nodeID);
+        }
       } else if (operation.type === "move" && operation.moved) {
         lastClick = null;
         // A közös eltolással mozgatott tartalom a modellbe (megszakításnál a translateGroup(…, 0, 0) állítja vissza).

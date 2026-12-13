@@ -1,3 +1,5 @@
+- 2026-12-13 · Módosításalapú szinkron, 6. fázis: más átméretezése élőben látszik (`rect` keret, simítva; megszakításnál visszaáll, a mentés véglegesít).
+- 2026-12-13 · A csoportzár (`grab`) kérését a jelenlét-végpont elutasította (hiányzott az engedélyezett műveletek közül); az új `live-frames-check.mjs` futó szerveren ellenőrzi az élő kereteket.
 - 2026-12-13 · Módosításalapú szinkron, 5. fázis: csoportzár a többes kijelölés húzásának idejére (`grab`, az első nyer), élő csoportos húzás egyetlen közös eltolással; a mozgáskeret nem a lapsorszámhoz kötött.
 - 2026-12-13 · Módosításalapú szinkron, 4. fázis: nyitott szobában a mentés nem írja ki a teljes lapot – az élő lap a memóriában érvényes, a különbség a lap melletti naplóba kerül; teljes írás szünetben, küszöbnél, bezáráskor, leálláskor és a tároló más műveletei előtt, összeomlás után a napló visszajátszódik.
 - 2026-12-13 · A virtuális résztvevő (`virtual-client.mjs`) mindig a kért lapot használja: a mappa főlapjának váltása miatt a konvergencia-próba a másik próbalapot nézte.

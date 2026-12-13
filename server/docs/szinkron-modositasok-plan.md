@@ -1,6 +1,6 @@
 # Módosításalapú szinkron a közös szerkesztésben – terv (2026-12-13)
 
-Állapot (2026-12-13, `server` ág): a 0., az 1., a 2., a 3., a 3b, a 4. (a szobánkénti zár nélkül) és az 5. fázis megvalósítva, egységtesztekkel és virtuális
+Állapot (2026-12-13, `server` ág): a 0., az 1., a 2., a 3., a 3b, a 4. (a szobánkénti zár nélkül), az 5. és a 6. fázis megvalósítva, egységtesztekkel és virtuális
 résztvevős próbával (helyben, rossz hálózat proxyn át is); böngészőben és valódi hálózaton még nincs kipróbálva.
 Minden fázis külön commit; a mérések fázisonként: `server/docs/szinkron-meresek-plan.md`. A döntéseket a felhasználó 2026-12-13-án hozta meg (2. szakasz).
 
@@ -67,6 +67,16 @@ Eltérések a tervtől a megvalósításban:
     megszűnnek.
   - Kimaradt: a csoporttal együtt húzott szabad végű vonalak élő látványa (a dobozokhoz kötött vonalak követik a
     dobozokat), és a más által húzott csoport tagjainak külön jelölése (a mozgásuk látszik).
+- 6. fázis, ahogy elkészült:
+  - A fogott doboz átméretezése közben a mozgáskeret a doboz közepét és méretét viszi (`{"node", "revision", "rect":
+    [x, y, szélesség, magasság]}`), a `--rate` ütemében; a szerver csak a küldő által fogott dobozét továbbítja.
+  - A fogadó az ideiglenes méretet **a helyi lapra, a nyugtázott lapra és a visszavonás alapjára egyszerre** írja
+    (simítva, képkockánként): így nem helyi módosítás (nem mentődik, nem kerül a visszavonásba), és a doboz ugyanazon az
+    úton rajzolódik, mint a saját átméretezésnél – a rajzoló kódhoz nem kellett nyúlni. A doboz mentésének megérkezése
+    (vagy a lap letöltése) véglegesít; megszakításnál (záró keret), elengedésnél és kapcsolatbontásnál az eredeti méret
+    áll vissza. A 8. fázis szinkronellenőrzésének ezt figyelembe kell vennie (a nyugtázott lap az átméretezés alatt
+    eltér a szerverétől azon az egy dobozon).
+  - Kimaradt: a tartalom átrendeződése (konténer gyerekei, táblázat arányai) csak a mentéssel érkezik.
 - Ismert ár: a fogadó minden különbségnél a teljes lapot összefésüli (`rebaseWorksheet`, ezer dobozon kb. 20–30 ms).
   A gépelt szöveg sűrűbb küldése (7. fázis) előtt ezt az érintett objektumokra kell szűkíteni.
 

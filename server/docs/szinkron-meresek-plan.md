@@ -25,6 +25,7 @@ Hogyan olvasd:
   build és nyugodt gép kell (előtte szólni; TODO.md).
 - A „mentett mozdulat” futásonként más (a résztvevők annyit mozgatnak, amennyi az időbe belefér): az összevetéshez a
   **mozdulatonkénti forgalom** való. Ha a szerver gyorsabban végez, több mozdulat fér bele.
+- Az élő mozgás kereteinek működési ellenőrzése futó szerveren (nem mérés): `node Tests/Perf/live-frames-check.mjs`.
 - A régi út futtatható az új szerveren is: `--full` (teljes lap fel és le), `--upload-full` (csak a feltöltés teljes).
 
 ## Összefoglaló (összes forgalom egy mentett mozdulatra, KB)
@@ -37,6 +38,7 @@ Hogyan olvasd:
 | 3b fázis | 15 | 19 | 118 |
 | 4. fázis | 13 | 16 | 49 |
 | 5. fázis | 13 | 16 | 51 |
+| 6. fázis | 13 | 16 | 51 |
 
 ## Mérések
 
@@ -177,7 +179,7 @@ Egységtesztek: `./test.sh --swift core` 355 teszt rendben (új: `liveSheetIsJou
 `journalIsReplayedAfterCrash`, `externalChangeWinsOverJournal`, `liveSheetFlushTriggers`); `./test.sh --js collab editor`
 rendben.
 
-### 5. fázis (ez a commit): csoportzár, élő csoportos húzás
+### 5. fázis (2d35f82): csoportzár, élő csoportos húzás
 
 | | A: 5 résztvevő, 300 doboz | B: ugyanaz rossz hálózaton | C: 10 résztvevő, 1000 doboz |
 |---|---|---|---|
@@ -201,3 +203,35 @@ benne, a fázis a meglévő utakat nem lassította. A csoportzárat és az élő
 `./test.sh --swift collab worksheet access mcp` 136 teszt rendben (új: `groupGrabLocksMembersForTheDrag`,
 `groupGrabFollowsTheSheet`); `gestures.mjs` 41 szakasz rendben (új: „Csoportzár és élő csoportos húzás”). A virtuális
 résztvevő csoportos húzása (és a mérése) még hiányzik.
+
+### 6. fázis (ez a commit): élő átméretezés
+
+| | A: 5 résztvevő, 300 doboz | B: ugyanaz rossz hálózaton | C: 10 résztvevő, 1000 doboz |
+|---|---|---|---|
+| mentett mozdulat | 91 | 63 | 96 |
+| összes forgalom / mozdulat (KB) | 12.8 | 15.8 | 50.9 |
+| összes forgalom fel / le (KB) | 54 / 1110 | 38 / 958 | 60 / 4821 |
+| teljes lap letöltése (db, KB) | 5 db, 500 | 5 db, 500 | 10 db, 3359 |
+| mentés (db, KB fel + le) | 91 db, 55 | 63 db, 48 | 96 db, 101 |
+| különbség a WebSocketen (db, KB) | 364 db, 88 | 241 db, 57 | 864 db, 206 |
+| foglalás a WebSocketen (db, KB) | 762 db, 60 | 542 db, 42 | 1809 db, 142 |
+| pótlás a naplóból (db, KB) | 0 db, 0 | 12 db, 5 | 20 db, 12 |
+| jelenléti kérés (db, KB) | 213 db, 341 | 167 db, 268 | 271 db, 782 |
+| sorszám-ütközés (412) | 0 | 0 | 0 |
+| elutasított / feladott mentés | 0 / 0 | 0 / 0 | 0 / 0 |
+| kijelölés körútja: átlag / 95% (ms) | 25.6 / 60.4 | 253.7 / 1126.3 | 223 / 709.9 |
+| mentés körútja: átlag / 95% (ms) | 66.1 / 113.9 | 395.3 / 1315.5 | 480.3 / 1048.7 |
+| konvergencia | rendben | rendben | rendben |
+
+Megfigyelés: a készletben nincs átméretezés, a számok a 4–5. fáziséval egyeznek. Ez a második futás: az első közvetlenül
+egy Swift-fordítás után, terhelt gépen futott, és lassabb időket adott (A mentés 89 ms, C mentés 560 ms, C-ben 80
+mozdulat) – a debug buildes időadatok szórása ekkora, hiteles összevetéshez release build és nyugodt gép kell.
+
+Az élő keretek ellenőrzése futó szerveren (`live-frames-check.mjs`, két virtuális résztvevő, 11 ellenőrzés rendben): a
+fogott doboz eltolása és mérete átmegy (régebbi lapsorszámmal is), nem fogott dobozé és érvénytelen méret nem; a
+csoportzár foglalás-keretként megérkezik, a közös eltolás átmegy, a tagot más nem jelölheti ki és nem foghatja meg, a
+kapcsolat bezárása felszabadítja. **Ez az ellenőrzés hibát fogott az 5. fázisban:** a `grab` művelet hiányzott a
+jelenlét-végpont engedélyezett műveletei közül (400), így böngészőből a csoportzár nem működött volna; javítva, a
+`worksheetPatchEndpoint` teszt már a végponton át is ellenőrzi. Egységtesztek: `./test.sh --swift collab worksheet access
+mcp` 136 teszt rendben; `gestures.mjs` 42 szakasz rendben (új: „Más átméretezése élőben látszik”, és az „Átméretezés”
+szakasz a küldést is ellenőrzi).
