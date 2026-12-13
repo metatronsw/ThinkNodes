@@ -9,7 +9,7 @@ import {askTags} from "./tag-dialog.js";
 import {chooseZip, exportPackage, importPackage, isPackageZip} from "./package.js";
 import {decodeWorksheet, encodeWorksheet, sharedPart, instanceOwnKeys} from "./worksheet-json.js?v=4";
 import {applyPatch, carryPrints, decodePatch, diffSheet, emptyPatch, encodePatch, forgetPrint, printDifference, printHash, sameContent, sheetPrint, touchedEdges as patchEdges, touchedNodes as patchNodes, warmPrints} from "./sheet-patch.js?v=2";
-import {sharedMouse} from "./mouse.js?v=11";
+import {sharedMouse} from "./mouse.js?v=14";
 import {avatarIcon, cursorSharing, guestName, photoAddress, useAccountCursorSharing, usePhotos} from "./presence.js?v=3";
 import {sharedLaser} from "./laser.js?v=6";
 import {csvFromReader, csvToReader, csvTopRow} from "./csv-scroll.js";
@@ -22,7 +22,7 @@ import {sketchSeed, sketchOutline, sketchPaths, sketchShift, stickyColor} from "
 import {showTooltip, hideTooltip} from "./tooltip.js";
 import "./peer-popup.js?v=3";
 import {justifyRows, justifyShifts} from "./justify.js?v=7";
-import {forfeitNodes, liveConnection, rebaseEntity, rebaseWorksheet, scopedChange} from "./collaboration.js?v=18";
+import {forfeitNodes, liveConnection, rebaseEntity, rebaseWorksheet, scopedChange} from "./collaboration.js?v=21";
 import {worksheetLink, linkIcons, openExternalLink} from "./links.js";
 import {indentLines} from "./text-indent.js?v=1";
 import {centeringShift, commandGhost, commandRows as listCommandRows, completeCommand, duplicateGroups, isolatedBoxes, linesOf, objectKinds, objectsOfKind, parseCommand, shiftSheet, shortestPaths} from "./commands.js?v=7";
@@ -1567,7 +1567,7 @@ createApp({
         if (floor != null && frame.revision < floor) return false;
         if (id[0] !== "@") return !touched?.has(id) && !!occupied(id);
         const holder = peers.value.find(peer => !peer.mine && peer.id === id.slice(1));
-        return !!holder?.grab?.length && !(touched && holder.grab.some(member => touched.has(member)));
+        return !!(holder?.grab?.length || holder?.wires?.length) && !(touched && (holder.grab ?? []).some(member => touched.has(member)));
       }));
     }
     // Más felhasználó dobozmozgatásának simítása (lineáris interpoláció). A mozgás `rate` ms-onként érkezik (alapból 100):
@@ -2571,7 +2571,7 @@ createApp({
       const nodes = new Map(), edges = new Map();
       for (const peer of peers.value) {
         if (peer.mine || peer.viewing) continue;
-        if (peer.grab && peer.wires) for (const id of peer.wires) edges.set(id, peer);
+        for (const id of peer.wires ?? []) edges.set(id, peer);
         if (peer.idle) continue;
         if (peer.edge) edges.set(peer.edge, peer);
         for (const id of peer.group ?? []) nodes.set(id, peer);
@@ -2583,13 +2583,14 @@ createApp({
     const edgeHolder = id => selectionHolders.value.edges.get(id);
     const edgeTaken = id => {
       const holder = edgeHolder(id);
-      if (holder) problem.value = holder.name + " már kijelölte ezt a vonalat.";
+      if (holder) takenNotice(holder.name + " már kijelölte ezt a vonalat.");
       return !!holder;
     };
     // Más húzott csoportjának szabad végű vonalai (vonal → a résztvevő közös eltolásának kulcsa): a csoporttal mozognak.
     const grabWires = computed(() => {
       const wires = new Map();
-      for (const peer of peers.value) if (!peer.mine && peer.grab && peer.wires) for (const id of peer.wires) wires.set(id, "@" + peer.id);
+      // Csak vonalakból álló kijelölés húzásánál dobozok nélkül (`grab` üres), csak vonalakkal.
+      for (const peer of peers.value) if (!peer.mine && peer.wires) for (const id of peer.wires) wires.set(id, "@" + peer.id);
       return wires;
     });
     const groupBlocked = node => moveGroup(node).some(member => occupied(member.id));
@@ -2749,7 +2750,7 @@ createApp({
       const index = peers.value.findIndex(peer => peer.id === frame.hold && !peer.mine);
       if (index < 0) return;   // még ismeretlen résztvevő: a jelenlét következő állapota hozza
       const peer = peers.value[index], node = frame.node ?? null, edge = frame.edge ?? null, viewing = !!frame.viewing;
-      const grab = frame.grab?.length ? frame.grab : undefined, wires = grab && frame.wires?.length ? frame.wires : undefined;
+      const grab = frame.grab?.length ? frame.grab : undefined, wires = frame.wires?.length ? frame.wires : undefined;
       const group = frame.group?.length ? frame.group : undefined, groupEdges = frame.groupEdges?.length ? frame.groupEdges : undefined;
       const same = (a, b) => (a ?? []).join("\n") === (b ?? []).join("\n");
       if ((peer.node ?? null) === node && (peer.edge ?? null) === edge && !!peer.viewing === viewing && !peer.idle
@@ -2794,7 +2795,9 @@ createApp({
       }
       return null;
     }
-    const mouse = sharedMouse((point, anchor) => live.cursor(point, anchor), {pace: motionPace, follow: cursorFollow});
+    // A tömör mutatókeret megjelenítési adatai a jelenlét sorából, ha a teljes keret (még) nem jött meg.
+    const cursorLook = id => peers.value.find(peer => !peer.mine && peer.id === id);
+    const mouse = sharedMouse((point, anchor) => live.cursor(point, anchor), {pace: motionPace, follow: cursorFollow, who: cursorLook});
     watch([motionTick, motions, peerWires], () => mouse.refresh());
     // Saját húzás közben a mutató nem megy külön: a többiek a húzott objektummal együtt rajzolják. Csak amíg a húzás
     // valóban megy a többieknek (a doboz foglalása megjött, a csoport lefoglalva – 2000 tag fölött nincs élő
@@ -2827,6 +2830,15 @@ createApp({
       if (key && key !== "null") mouse.anchor(gesture.value?.initial, JSON.parse(key));
       else mouse.release();
     });
+    // A kijelölő téglalap a többieknél is látszik (a mutatómegosztással együtt): a kezdőpontja a mutatókerettel megy, a
+    // másik sarka maga a mutató. Csak a kezdetén, a végén és az érintő mód váltásakor változik.
+    watch(() => {
+      const drag = gesture.value;
+      return drag?.type === "rectangle" && !readOnly ? [drag.initial.x, drag.initial.y, drag.touching ? 1 : 0].join() : "";
+    }, key => {
+      const [x, y, touching] = key ? key.split(",").map(Number) : [];
+      mouse.mark(key ? {x, y} : null, touching === 1);
+    });
     const laser = sharedLaser(frame => live.laser(frame), () => peers.value.find(p => p.mine)?.color);
     // Ideiglenes rajz a vászon fölötti canvason (perfOptions.overlay = "canvas", alap; "svg": a vászon-SVG-ben, régi):
     // a többiek egérmutatói és a kijelölő téglalap. A vászon-SVG-ben minden változásuk a vászon festését váltotta ki.
@@ -2836,7 +2848,9 @@ createApp({
     watch(peers, list => { laser.retain(list.map(p => p.id)); mouse.preload(list); });
     // Csevegés: csak bejelentkezett felhasználónak (chat.js).
     const chat = user ? sharedChat({path, csrf, me: () => user, account: user, admin: () => pageRole === "admin"}) : null;
-    watch(view, () => mouse?.rescale());
+    // A nézet vagy a vászon mérete változott: a többiek mutatója újrarajzolódik, a sajátom munkalappontja újra megy (az
+    // álló egér alatt is más pont van).
+    watch([view, size], () => { mouse?.rescale(); mouse?.retrack(); });
     // A ténylegesen látható vászonterület: a vászon puffere miatt nagyobb az ablaknál, ezért a vászonterület (.canvas-area)
     // számít, az ablakra vágva, a fölötte lévő, nyitott tulajdonságpanelek nélkül (az üres panel-oszlop nem takar).
     function pingBounds() {
@@ -3263,7 +3277,7 @@ createApp({
       for (const id of [...group.edges]) if (edges(id)) { group.edges.delete(id); dropped++; }
       if (!dropped) return;
       if (!group.nodes.size && !group.edges.size) batch.value = null;
-      problem.value = dropped === 1 ? "Egy elemet más már kijelölt, kimaradt a kijelölésből." : dropped + " elemet más már kijelölt, kimaradtak a kijelölésből.";
+      takenNotice(dropped === 1 ? "Egy elemet más már kijelölt, kimaradt a kijelölésből." : dropped + " elemet más már kijelölt, kimaradtak a kijelölésből.");
     }
     function sendGroup() {
       clearTimeout(groupTimer);
@@ -3292,10 +3306,22 @@ createApp({
       groupTimer = setTimeout(sendGroup, 300);
     });
 
+    // A tétlen foglalás ideje (a szerver `idleHold` értéke, másodperc): ennyi tétlenség után vehető át más kijelölése.
+    let idleHoldSeconds = 60;
+    const idleSpan = () => idleHoldSeconds % 60 === 0 ? idleHoldSeconds / 60 + " perc" : idleHoldSeconds + " másodperc";
+    // A foglalással kapcsolatos üzenetek (más fogja / kijelölte, elvették tőlem) rövid ideig, 3 mp-ig látszanak.
+    let holdNoticeTimer = null;
+    function holdNotice(message) {
+      problem.value = message;
+      clearTimeout(holdNoticeTimer);
+      holdNoticeTimer = setTimeout(() => { if (problem.value === message) problem.value = ""; }, 3000);
+    }
+    // Más foglalása: ki fogja, és mennyi tétlenség után vehető át tőle magától.
+    const takenNotice = text => holdNotice(text.replace(/\.?$/, ".") + " " + idleSpan() + " tétlenség után automatikusan átveheted.");
     // Az átvett kijelölés üzenete: a saját AI ügynök bármikor, más (ember vagy AI ügynöke) tétlenség után veheti át.
     function lostHoldMessage(lost) {
       if (lost.own) return "Az AI ügynök MCP kapcsolattal átvette a szerkesztést, a kijelölést emiatt elvesztetted.";
-      return (lost.agent ? lost.by + " felhasználó AI ügynöke" : lost.by) + " átvette a dobozt, mert több mint egy perce nem csináltál semmit.";
+      return (lost.agent ? lost.by + " felhasználó AI ügynöke" : lost.by) + " átvette a dobozt, mert " + idleSpan() + "ig nem csináltál semmit.";
     }
     // A kapcsolat megszakadásának egyetlen szövege (az üzenetsáv piros szintje is ebből ismeri fel).
     const connectionLost = "A kapcsolat megszakadt, újrakapcsolódás…";
@@ -3308,6 +3334,7 @@ createApp({
         heldEdge = mine?.edge ?? null;
       }
       online.value = true;
+      if (Number.isFinite(state.idleHold) && state.idleHold > 0) idleHoldSeconds = state.idleHold;
       // A dobozomat más vette át (tétlen voltam, vagy a saját AI ügynököm MCP-n át): a fogás és a szerkesztés megszűnik,
       // értesítés az üzenetsávban.
       const mine = state.participants.find(p => p.mine);
@@ -3318,15 +3345,14 @@ createApp({
         held.value = null;
         heldEdge = null;
         if (selected.value?.id === lost.node) clearSelection();
-        problem.value = lostHoldMessage(lost);
+        holdNotice(lostHoldMessage(lost));
       }
       // Egy AI ügynök elkéri a kijelölésemet (MCP request_selection): „Átadom” / „Nem” sáv, amíg a kérés él.
       handover.value = mine?.handover ?? null;
       // Más felhasználó AI ügynöke el akarta venni a kijelölt dobozomat (nem kapta meg): üzenet 10 mp-ig.
       if (mine?.wanted) {
         const message = mine.wanted.by + " felhasználó AI ügynöke MCP kapcsolattal el akarta venni a kijelölésedet; a doboz nálad maradt.";
-        problem.value = message;
-        setTimeout(() => { if (problem.value === message) problem.value = ""; }, 10000);
+        holdNotice(message);
       }
       takeParticipants(state);
       receivePresentation(state.presentation);
@@ -3570,7 +3596,7 @@ createApp({
       const ticket = ++selectionRequest;
       if (!online.value) return false;
       if (id && occupied(id)) {
-        problem.value = occupied(id).name + " már kijelölte ezt a dobozt.";
+        takenNotice(occupied(id).name + " már kijelölte ezt a dobozt.");
         return false;
       }
       if (edge && edgeTaken(edge)) return false;
@@ -3595,7 +3621,8 @@ createApp({
           return true;
         });
       } catch (error) {
-        problem.value = error.message;
+        if (error.status === 423) takenNotice(error.message);
+        else problem.value = error.message;
         return false;
       }
     }
@@ -4696,6 +4723,7 @@ createApp({
       clearTimeout(commitTimer);
       commitTimer = null;
       pendingView = transform;
+      mouse?.retrack();
       if (!layerElement()?.style) return;
       placeWorld(transform, worldScale != null && transform.k / worldScale < recommitRatio); cullNodes(transform);
       // A rajzeszközök (filc) canvasa a vászon fölött van: a nézettel együtt újrarajzolódik (csak ha van mit).
@@ -6815,7 +6843,7 @@ createApp({
           operation.grab = null;
           if (error.status !== 423) return;
           live.endGroupMotion(baseline.revision);
-          if (gesture.value === operation) { gesture.value = null; problem.value = error.message; }
+          if (gesture.value === operation) { gesture.value = null; takenNotice(error.message); }
         });
       }
       if (operation.grab && operation.delta) live.motion({grab: true, revision: baseline.revision, delta: operation.delta});

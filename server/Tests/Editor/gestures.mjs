@@ -148,6 +148,8 @@ function node(id, x, y, width, height) {
 }
 const {decodeWorksheet, encodeWorksheet} = await import("../../Public/worksheet-json.js");
 const {applyPatch, decodePatch, printHash, sheetPrint} = await import("../../Public/sheet-patch.js");
+// A WebSocket-keretek rövid kulcsokkal mennek (frame-keys.js): a teszt a beszédes alakot írja, és így küldi / olvassa.
+const {shortFrame, longFrame} = await import("../../Public/frame-keys.js");
 let sheet = {schemaVersion: 3, appearance: {theme:1,palette:1}, creator: "admin", title: "Próba", revision: 1, nodes: [
   {...node("outer", 0, 0, 300, 240), text: "outer\n\nchild"}, node("inner", 10, 10, 160, 120), node("child", 10, 10, 64, 40),
   node("outside", 340, 0, 100, 80), {...node("auto", -420, 0, 120, 60), fitText: true},
@@ -375,7 +377,7 @@ async function detachDrag(id, end, x, y, cancel = false) {
 
 await step("Revízió-értesítés húzás közben", async () => {
   // The revision notice can arrive well before the worksheet GET finishes.
-  socket.onmessage({data: JSON.stringify({node: "outside", revision: sheet.revision, delta: {x: 25, y: 0}})});
+  socket.onmessage({data: JSON.stringify(shortFrame({node: "outside", revision: sheet.revision, delta: {x: 25, y: 0}}))});
   await tick();
   const peerState = {participants: [{node: "outside", mine: false, name: "peer"}]};
   let deliverWorksheet;
@@ -457,7 +459,7 @@ await step("Más foglalása keretként érkezik (hold)", async () => {
     {mine: true, id: "me", name: "admin", color: "#365bd6", node: null, viewing: false, away: false},
     {mine: false, id: "p2", name: "bela", color: "#d63636", node, viewing: false, away: false}]});
   const poll = async reply => { finishPoll(reply); await tick(); await tick(); };
-  const hold = async (seq, node) => { socket.onmessage({data: JSON.stringify({hold: "p2", seq, ...(node ? {node} : {}), viewing: false})}); await tick(); };
+  const hold = async (seq, node) => { socket.onmessage({data: JSON.stringify(shortFrame({hold: "p2", seq, ...(node ? {node} : {}), viewing: false}))}); await tick(); };
   const glow = id => !!prop("class", "selection-glow", graphic(id));
   await poll(state(1, null));
   assert.ok(!glow("outside"), "még senki nem fogja");
@@ -890,7 +892,7 @@ await step("Csoportzár és élő csoportos húzás (grab)", async () => {
   const me = {mine: true, id: "me", name: "admin", color: "#365bd6", node: null, viewing: false, away: false};
   const bela = {mine: false, id: "p2", name: "bela", color: "#d63636", node: null, viewing: false, away: false};
   const poll = async reply => { finishPoll(reply); await tick(); await tick(); };
-  const frame = async data => { socket.onmessage({data: JSON.stringify(data)}); await tick(); await tick(); };
+  const frame = async data => { socket.onmessage({data: JSON.stringify(shortFrame(data))}); await tick(); await tick(); };
   await poll(Response.json({version: "g1", revision: sheet.revision, holds: 20, participants: [me, bela]}));
   // A vonal szabad végének megjelenített helye (a szár útjának utolsó pontja).
   const wireEnd = () => find(n => n.props.class === "wire-line", oneWire()).props.d.split(/[ ML]+/).filter(Boolean).slice(-2).map(Number);
@@ -926,6 +928,16 @@ await step("Csoportzár és élő csoportos húzás (grab)", async () => {
   sheet.revision++;
   await frame({patch: {from: sheet.revision - 1, rev: sheet.revision, nodes: encodeWorksheet({nodes: [model("outside"), model("auto")]}).nodes}});
   assert.deepEqual(wireEnd(), restEnd, "elengedés után a vonal vége a helyén");
+  // Csak vonalakból álló kijelölés húzása (2026-12-13): a húzott csoport dobozok nélkül, csak vonalakkal jön, és mozog.
+  await frame({hold: "p2", seq: 22.5, viewing: false, wires: ["one"]});
+  await frame({grab: "p2", revision: sheet.revision, delta: {x: -12, y: 6}});
+  // (A másik vége a helyén maradó dobozhoz kötött: az irány változik, a vég levágása kicsit eltér.)
+  const movedEnd = wireEnd();
+  assert.ok(Math.hypot(movedEnd[0] - restEnd[0] + 12, movedEnd[1] - restEnd[1] - 6) < 1.5, "a csak vonalas húzott csoport vonala mozog: " + movedEnd + " / " + restEnd);
+  assert.equal(shownAt("outside"), at("outside"), "a csak vonalas csoport mozgása dobozt nem visz");
+  await frame({grab: "p2", revision: sheet.revision});
+  await frame({hold: "p2", seq: 22.7, viewing: false});
+  assert.deepEqual(wireEnd(), restEnd, "a csak vonalas csoport elengedése után a vonal a helyén");
   // Más többes kijelölése nyugalomban (2026-12-13): a dobozai és a vonalai a kijelölő színével jelöltek és foglaltak.
   const peerGlow = () => !!find(n => n.tag === "g" && classList(n.props.class).includes("wire-glow"), oneWire());
   assert.ok(!peerGlow());
@@ -941,7 +953,7 @@ await step("Csoportzár és élő csoportos húzás (grab)", async () => {
   // Küldés: a többes kijelölés húzása lefoglalja a tagokat, közös eltolást küld, a mentés után elenged.
   const sent = [];
   socket.readyState = 1;
-  socket.send = text => sent.push(JSON.parse(text));
+  socket.send = text => sent.push(longFrame(JSON.parse(text)));
   const dragGroup = async (x, y) => {
     selectArea(-160,-130,160,130); await tick();
     canvas().props.onPointerdownCapture(event(canvas(),0,0,{target:{closest: selector => selector.includes("[data-node]") ? {dataset:{node:"outer"}} : null}}));
@@ -1008,7 +1020,7 @@ await step("Más átméretezése élőben látszik (rect)", async () => {
   const me = {mine: true, id: "me", name: "admin", color: "#365bd6", node: null, viewing: false, away: false};
   const bela = node => ({mine: false, id: "p2", name: "bela", color: "#d63636", node, viewing: false, away: false});
   const poll = async reply => { finishPoll(reply); await tick(); await tick(); };
-  const frame = async data => { socket.onmessage({data: JSON.stringify(data)}); await tick(); await tick(); };
+  const frame = async data => { socket.onmessage({data: JSON.stringify(shortFrame(data))}); await tick(); await tick(); };
   // A doboz mérete a rajzból: a foglalást jelző keret (selection-glow) nagyobb, ezért a legkisebb téglalap a dobozé.
   const drawn = id => {
     const g = graphic(id), boxes = [];
@@ -1064,7 +1076,7 @@ await step("A már átvett különbség kerete is lezárja az élő mozgást", a
   const me = {mine: true, id: "me", name: "admin", color: "#365bd6", node: null, viewing: false, away: false};
   const bela = {mine: false, id: "p2", name: "bela", color: "#d63636", node: "outside", viewing: false, away: false};
   const poll = async reply => { finishPoll(reply); await tick(); await tick(); };
-  const frame = async data => { socket.onmessage({data: JSON.stringify(data)}); await tick(); await tick(); };
+  const frame = async data => { socket.onmessage({data: JSON.stringify(shortFrame(data))}); await tick(); await tick(); };
   await poll(Response.json({version: "k1", revision: sheet.revision, holds: 40, participants: [me, bela]}));
   const start = structuredClone(model("outside").position), from = sheet.revision;
   model("outside").position.x += 48;
@@ -1129,7 +1141,7 @@ await step("Gépelés közben nincs mentés: élő keret megy, a szöveg végén
   const wait = async ms => { await new Promise(resolve => setTimeout(resolve, ms)); await tick(); };
   await poll(Response.json({version: "t1", revision: sheet.revision, holds: 40, participants: [me, bela]}));
   const sent = [], typed = () => sent.filter(item => item.typing);
-  socket.send = data => sent.push(JSON.parse(data));
+  socket.send = data => sent.push(longFrame(JSON.parse(data)));
   socket.readyState = 1;
   await properties("one");
   await press("Címke szerkesztése");
@@ -1186,7 +1198,7 @@ await step("Más gépelt szövege élőben látszik (typing)", async () => {
   const me = {mine: true, id: "me", name: "admin", color: "#365bd6", node: null, viewing: false, away: false};
   const bela = (node, edge) => ({mine: false, id: "p2", name: "bela", color: "#d63636", node, edge, viewing: false, away: false});
   const poll = async reply => { finishPoll(reply); await tick(); await tick(); };
-  const frame = async data => { socket.onmessage({data: JSON.stringify(data)}); await tick(); await tick(); };
+  const frame = async data => { socket.onmessage({data: JSON.stringify(shortFrame(data))}); await tick(); await tick(); };
   // A vonal felirata a rajzolt vonal akadálymentes nevében is áll (felirat nélkül: „Vonal”).
   const shown = () => find(n => n.props?.["data-edge"] === "one" && n.props["aria-label"] != null)?.props["aria-label"] ?? "";
   const writesBefore = patchBodies.length, before = shown();
@@ -1564,7 +1576,7 @@ await step("Átméretezés", async () => {
     const cx = x + corner.props.x + 5, cy = y + corner.props.y + 5;
     const sent = [];
     socket.readyState = 1;
-    socket.send = text => sent.push(JSON.parse(text));
+    socket.send = text => sent.push(longFrame(JSON.parse(text)));
     await drag(corner, cx, cy, cx+40, cy+30, {altKey: true});
     await save();
     delete socket.send; delete socket.readyState;
@@ -1996,7 +2008,7 @@ await step("Fájlfeltöltés", async () => {
   // Escape-nél az eredeti szöveg áll vissza, mentés nélkül (2026-12-13).
   {
     const id = sheet.nodes.at(-1).id, sent = [];
-    socket.send = data => sent.push(JSON.parse(data));
+    socket.send = data => sent.push(longFrame(JSON.parse(data)));
     socket.readyState = 1;
     const pause = async ms => { await new Promise(resolve => setTimeout(resolve, ms)); await tick(); };
     // Van másik résztvevő is (közönség nélkül a keret nem megy ki).

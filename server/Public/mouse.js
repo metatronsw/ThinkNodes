@@ -19,12 +19,16 @@ import {screenMatrix} from "./screen-matrix.js";
 // fogás eltolását (`grip`: a mutató és a vég / sarok különbsége). A többieknél a mutató a szerkesztő által simítva
 // megjelenített dobozzal / véggel / sarokkal együtt rajzolódik (`follow(küldő, pont, horgony)`); felengedéskor
 // (`release`) a végső hely azonnal megy.
-export function sharedMouse(send, {pace = 100, follow = null} = {}) {
+// A mozgás közbeni keret tömör (`cursor`, `point`, horgony): a megjelenítés adatai (szín, avatar, fotó, vendégszám) csak a
+// mutató megjelenésekor jönnek; addig a legutóbbi marad, ennek hiányában a `who(azonosító)` adja (a jelenlét sora).
+export function sharedMouse(send, {pace = 100, follow = null, who = null} = {}) {
   const ns = "http://www.w3.org/2000/svg";
   // SVG-módban a jelölő elemek, canvas-módban {point, peer} leírók, küldőnként.
   const cursors = new Map();
   let layer, root, enabled = cursorSharing(), pending, timer, listeners, host = null, matrixSource = null;
-  let anchored = null, lastClient = null;
+  let anchored = null, lastClient = null, inside = false, sent = null;
+  // A saját kijelölő téglalap kezdőpontja (`mark`): a mutatókerettel együtt megy [x, y] (érintő módban [x, y, 1]).
+  let marquee = null, sentMarquee = null;
   // A megjelenített pont: a húzáshoz kötött (`anchor`) mutatónál a szerkesztő számolja; ha (még) nem tudja, a legutóbb
   // megjelenített hely marad.
   function shownPoint(id, entry) {
@@ -65,7 +69,27 @@ export function sharedMouse(send, {pace = 100, follow = null} = {}) {
     entry.image.src = address;
     return null;
   }
+  // A többiek kijelölő téglalapja: a kezdőpont és a megjelenített (simított) mutató között, a küldő színével, úgy, mint
+  // a saját téglalap (halvány kitöltés, 1 px keret; érintő módban – balra / felfelé húzva vagy kérésre – szaggatott).
+  function paintMarquee(context, entry, point, {matrix, ratio, left, top}) {
+    const [sx, sy, forced] = entry.marquee;
+    const screen = (x, y) => [matrix.a * x + matrix.c * y + matrix.e - left, matrix.b * x + matrix.d * y + matrix.f - top];
+    const [ax, ay] = screen(sx, sy), [bx, by] = screen(point.x, point.y);
+    const x = Math.min(ax, bx), y = Math.min(ay, by), width = Math.abs(ax - bx), height = Math.abs(ay - by);
+    context.setTransform(ratio, 0, 0, ratio, 0, 0);
+    context.save();
+    context.fillStyle = entry.peer.color;
+    context.globalAlpha = .13;
+    context.fillRect(x, y, width, height);
+    context.globalAlpha = 1;
+    context.strokeStyle = entry.peer.color;
+    context.lineWidth = 1;
+    context.setLineDash(forced || point.x < sx || point.y < sy ? [6, 4] : []);
+    context.strokeRect(x, y, width, height);
+    context.restore();
+  }
   function paint(context, {matrix, ratio, left, top}) {
+    for (const [id, entry] of cursors) if (entry.marquee && !entry.anchor) paintMarquee(context, entry, shownPoint(id, entry), {matrix, ratio, left, top});
     for (const [id, entry] of cursors) {
       const point = shownPoint(id, entry), peer = entry.peer;
       // A mutató a képernyőn állandó méretű: a hegye a munkalap pontjának képernyőhelyén van.
@@ -139,10 +163,13 @@ export function sharedMouse(send, {pace = 100, follow = null} = {}) {
   }
   function hide() {
     anchored = null;
+    inside = false;
     clearTimeout(timer);
     timer = undefined;
-    if (pending) send(null);
+    if (pending || sent) send(null);
     pending = null;
+    sent = null;
+    sentMarquee = null;
   }
   function screenScale() {
     // A jelölők a vászonnal együtt skálázódnak; a képernyő-lépték a Safari-biztos leképezésből (screen-matrix.js).
@@ -187,11 +214,19 @@ export function sharedMouse(send, {pace = 100, follow = null} = {}) {
     pill.setAttribute("width", String(guest).length * 6.4 + 10);
   }
   // A szerver kerete → a megjelenítés adatai (vendégnél a vendégikon és a sorszám; a fotó csak bejelentkezett nézőnek).
-  const peerOf = frame => frame.guest
-    ? {avatar: "guest", guest: frame.guest, photo: null, color: frame.color || "#4168e9"}
-    : {avatar: frame.avatar, guest: null, photo: photoAddress(frame.photo), color: frame.color || "#4168e9"};
+  const looks = new Map();   // küldő → a legutóbbi teljes keret megjelenítési adatai
+  function peerOf(frame) {
+    let source = frame;
+    if (!frame.color) source = looks.get(frame.cursor) ?? who?.(frame.cursor);
+    else looks.set(frame.cursor, {color: frame.color, avatar: frame.avatar, photo: frame.photo, guest: frame.guest});
+    if (!source) return null;
+    return source.guest
+      ? {avatar: "guest", guest: source.guest, photo: null, color: source.color || "#4168e9"}
+      : {avatar: source.avatar, guest: null, photo: photoAddress(source.photo), color: source.color || "#4168e9"};
+  }
+  const validMarquee = value => Array.isArray(value) && value.length >= 2 && value.slice(0, 2).every(Number.isFinite) ? value : null;
   function receive(frame) {
-    if (!frame) glides.clear();
+    if (!frame) { glides.clear(); looks.clear(); }
     else if (!frame.point) glides.delete(frame.cursor);
     const anchor = frame?.point ? anchorOf(frame) : null;
     if (anchor) glides.delete(frame.cursor);
@@ -202,8 +237,10 @@ export function sharedMouse(send, {pace = 100, follow = null} = {}) {
         // Húzáshoz kötött mutató: nincs saját simítás (a simított doboz / vég / sarok viszi); utána a megjelenített
         // helyről úszik tovább.
         const known = cursors.get(frame.cursor), shown = known && shownPoint(frame.cursor, known);
-        cursors.set(frame.cursor, anchor ? {point: frame.point, peer: peerOf(frame), anchor, last: shown}
-          : {point: glideTo(frame.cursor, shown, frame.point), peer: peerOf(frame)});
+        const peer = peerOf(frame) ?? known?.peer;
+        if (!peer) { host.invalidate(); return; }
+        cursors.set(frame.cursor, anchor ? {point: frame.point, peer, anchor, last: shown}
+          : {point: glideTo(frame.cursor, shown, frame.point), peer, marquee: validMarquee(frame.marquee)});
       }
       host.invalidate();
       return;
@@ -219,7 +256,8 @@ export function sharedMouse(send, {pace = 100, follow = null} = {}) {
       cursors.delete(frame.cursor);
       return;
     }
-    const peer = peerOf(frame), shown = marker && shownPoint(frame.cursor, marker);
+    const peer = peerOf(frame) ?? marker?.peer, shown = marker && shownPoint(frame.cursor, marker);
+    if (!peer) return;
     if (!marker) {
       marker = document.createElementNS(ns, "g");
       marker.setAttribute("class", "peer-cursor");
@@ -306,13 +344,35 @@ export function sharedMouse(send, {pace = 100, follow = null} = {}) {
     const {x, y} = new DOMPoint(clientX, clientY).matrixTransform(matrix.inverse());
     return {x, y};
   }
+  // A munkalappont a küldés pillanatában számolódik az utolsó képernyőhelyből: ha közben a nézet változott (pásztázás,
+  // nagyítás, a kijelöléskor nyíló panel miatt átméreteződő vászon), a többiek már a mostani pontot kapják.
+  function flush() {
+    timer = undefined;
+    if (anchored || !inside || !lastClient || !enabled || !layer || document.hidden) return;
+    const point = worldPoint(...lastClient);
+    if (!point) return;
+    if (sent && Math.abs(sent.x - point.x) < .05 && Math.abs(sent.y - point.y) < .05 && sentMarquee === marquee) return;
+    pending = sent = point;
+    sentMarquee = marquee;
+    send(point, null, marquee);
+  }
+  // A kijelölő téglalap kezdete / vége (`start`: munkalappont, `touching`: érintő mód kérésre); a következő mutatókeret viszi.
+  function mark(start, touching = false) {
+    const next = start ? [start.x, start.y, ...(touching ? [1] : [])] : null;
+    if (JSON.stringify(next) === JSON.stringify(marquee)) return;
+    marquee = next;
+    if (inside && !anchored && !timer) timer = setTimeout(flush, start ? pace : 0);
+  }
   function track(clientX, clientY) {
     lastClient = [clientX, clientY];
     if (anchored || !enabled || !layer || document.hidden || !document.hasFocus()) return;
-    const point = worldPoint(clientX, clientY);
-    if (!point) return;
-    pending = point;
-    if (!timer) timer = setTimeout(() => { timer = undefined; send(pending); }, pace);
+    inside = true;
+    if (!timer) timer = setTimeout(flush, pace);
+  }
+  // A nézet változott, az egér áll: a mutató munkalappontja más lett. Korábban csak a következő egérmozdulat javította,
+  // addig a többieknél a mutató a régi (valótlan) helyen állt.
+  function retrack() {
+    if (inside && !anchored && !timer && lastClient) timer = setTimeout(flush, pace);
   }
   // Húzás kezdete (vagy a horgony változása): a pont (a lenyomás helye) és a horgony megy; a húzás végéig nincs több
   // üzenet, csak ha a horgony változik (pl. a húzott vonalvég dobozra kerül, majd onnan le).
@@ -324,6 +384,7 @@ export function sharedMouse(send, {pace = 100, follow = null} = {}) {
     timer = undefined;
     anchored = key;
     pending = point;
+    sent = null;
     send(point, how);
   }
   // A húzás vége: a mutató mostani helye azonnal megy (a többieknél innen folytatódik).
@@ -331,7 +392,7 @@ export function sharedMouse(send, {pace = 100, follow = null} = {}) {
     if (!anchored) return;
     anchored = null;
     const point = lastClient && enabled && layer && !document.hidden ? worldPoint(...lastClient) : null;
-    if (point) { pending = point; send(point); }
+    if (point) { pending = sent = point; send(point); }
   }
   // A húzott doboz megjelenített eltolása változott: a hozzá kötött mutatók újrarajzolása.
   function refresh() {
@@ -345,5 +406,5 @@ export function sharedMouse(send, {pace = 100, follow = null} = {}) {
     if (!host) return;
     for (const person of people ?? []) if (person?.avatar && !person.mine) avatarImage(person.avatar, person.color);
   }
-  return {bind, receive, rescale, paintOn, track, preload, anchor, release, refresh, stop() { hide(); listeners?.abort(); receive(null); }};
+  return {bind, receive, rescale, retrack, mark, paintOn, track, preload, anchor, release, refresh, stop() { hide(); listeners?.abort(); receive(null); }};
 }

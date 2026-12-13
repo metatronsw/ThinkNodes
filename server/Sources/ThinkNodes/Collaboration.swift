@@ -138,6 +138,8 @@ struct LiveState: Content {
     /// A kérőnek szóló, még élő meghívók (meghívás a munkalapra): a WebSocket is hozza őket, ez a lekérdezéses út és
     /// az újracsatlakozás tartaléka.
     var invites: [SheetInvite]? = nil
+    /// A tétlen foglalás ideje másodpercben (`Collaboration.idleHold`): ennyi tétlenség után vehető át más kijelölése.
+    var idleHold: Int? = nil
 }
 
 /// Meghívás a munkalapra (docs/google-avatar-plan.md, 9. pont): a küldő arra a lapra hívja a címzettet, ahol ő van.
@@ -200,9 +202,28 @@ final class Collaboration: @unchecked Sendable {
         var follow: String? = nil
         var grip: [Double]? = nil
         var corner: [Int]? = nil
+        /// Kijelölő téglalap húzása közben (horgony nélkül): a téglalap kezdőpontja [x, y], a másik sarka maga a mutató;
+        /// harmadik elemként 1, ha érintő módban jelöl (szaggatott keret). A téglalap a mutatóval együtt megy, külön keret nélkül.
+        var marquee: [Double]? = nil
+        enum CodingKeys: String, CodingKey {
+            case cursor = "c", color = "k", name = "nm", avatar = "a", photo = "ph", guest = "gu", point = "p", follow = "f", grip = "gp", corner = "cr"
+            case marquee = "mq"
+        }
 
         var message: String {
             String(decoding: try! JSONEncoder().encode(self), as: UTF8.self)
+        }
+        /// Tömör alak a mozgás közbeni keretekhez: a küldő azonosítója, a pont és a horgony; a megjelenítés adatai (szín,
+        /// avatar, fotó, vendégszám) csak a mutató megjelenésekor és az újracsatlakozó pótlásában mennek (`message`), a
+        /// fogadó megjegyzi őket (mouse.js).
+        var compact: String {
+            struct Compact: Encodable { let c: String; let p: Point?; let f: String?; let gp: [Double]?; let cr: [Int]?; let mq: [Double]? }
+            return String(decoding: try! JSONEncoder().encode(Compact(c: cursor, p: point, f: follow, gp: grip, cr: corner, mq: marquee)), as: UTF8.self)
+        }
+        /// Ugyanaz a résztvevő, ugyanazzal a megjelenéssel (a tömör keret elég).
+        func sameLook(_ other: Cursor?) -> Bool {
+            guard let other else { return false }
+            return other.cursor == cursor && other.color == color && other.name == name && other.avatar == avatar && other.photo == photo && other.guest == guest
         }
     }
 
@@ -220,6 +241,7 @@ final class Collaboration: @unchecked Sendable {
         let node: String
         let color: String
         var range: Range?
+        enum CodingKeys: String, CodingKey { case cells = "ce", node = "n", color = "k", range = "rg" }
 
         var message: String {
             String(decoding: try! JSONEncoder().encode(self), as: UTF8.self)
@@ -227,7 +249,13 @@ final class Collaboration: @unchecked Sendable {
     }
 
     private struct Peer {
-        let cursorID = UUID().uuidString
+        /// A résztvevő nyilvános azonosítója (foglalás-, mutató-, mozgáskeretek, jelenlét): rövid, mert minden kerettel megy
+        /// (a 36 karakteres UUID helyett 6 karakter; egy szobában az ütközés esélye elhanyagolható, és nem titok).
+        let cursorID = Peer.shortID()
+        static func shortID() -> String {
+            let letters = Array("abcdefghijklmnopqrstuvwxyz0123456789")
+            return String((0..<6).map { _ in letters.randomElement()! })
+        }
         var cursor: Cursor?
         var cells: CellMark?
 
@@ -270,6 +298,8 @@ final class Collaboration: @unchecked Sendable {
         /// Csoportzár (5. fázis): a többes kijelölés húzásának idejére lefoglalt dobozok. Más nem jelölheti ki és nem
         /// módosíthatja őket; elengedéskor, kapcsolatbontáskor és `Room.grabHold` tétlenség után felszabadul.
         var grab: Set<String> = [] { didSet { if grab.isEmpty { wires = [] } } }
+        /// Húzott csoportja van: dobozok és / vagy (csak vonalakból álló kijelölésnél) szabad végű vonalak.
+        var dragging: Bool { !grab.isEmpty || !wires.isEmpty }
         /// A húzott csoport szabad végű vonalai (tájékoztató; a csoportzárral együtt szűnik meg).
         var wires: [String] = []
         /// Válaszra váró kijelölés-elkérés (MCP `request_selection`).
@@ -301,8 +331,8 @@ final class Collaboration: @unchecked Sendable {
 
         func message(from peer: Peer) -> String? {
             guard let rect else { return nil }
-            struct Frame: Encodable { let present: String; let rect: [Double] }
-            return (try? JSONEncoder().encode(Frame(present: peer.cursorID, rect: rect))).map { String(decoding: $0, as: UTF8.self) }
+            struct Frame: Encodable { let pr: String; let rc: [Double] }
+            return (try? JSONEncoder().encode(Frame(pr: peer.cursorID, rc: rect))).map { String(decoding: $0, as: UTF8.self) }
         }
     }
 
@@ -351,6 +381,9 @@ final class Collaboration: @unchecked Sendable {
             struct Frame: Encodable {
                 let hold: String; let seq: Int; let node: String?; let edge: String?; let viewing: Bool; let grab: [String]?; let wires: [String]?
                 let group: [String]?; let groupEdges: [String]?
+                enum CodingKeys: String, CodingKey {
+                    case hold = "h", seq = "q", node = "n", edge = "e", viewing = "v", grab = "g", wires = "w", group = "gn", groupEdges = "ge"
+                }
             }
             let frame = Frame(hold: peer.cursorID, seq: seq, node: peer.node, edge: peer.edge, viewing: peer.viewing,
                               grab: peer.grab.isEmpty ? nil : peer.grab.sorted(), wires: peer.wires.isEmpty ? nil : peer.wires,
@@ -432,7 +465,7 @@ final class Collaboration: @unchecked Sendable {
             }
             if !expired.isEmpty || idleChanged { changed() }
             // Beragadt csoportzár (a húzás mozgáskeretei frissítik a tevékenységet): tétlenség után felszabadul.
-            for (id, peer) in peers where !peer.grab.isEmpty && peer.active.duration(to: .now) >= Room.grabHold {
+            for (id, peer) in peers where peer.dragging && peer.active.duration(to: .now) >= Room.grabHold {
                 peers[id]?.grab = []
                 announceHold(id)
             }
@@ -795,10 +828,17 @@ final class Collaboration: @unchecked Sendable {
                             room.announceHold(key)
                         }
                     }
-                    // A csoporttal húzott szabad végű vonalak (legfeljebb 500, a lapon lévők): csak a látványhoz.
+                    // A csoporttal húzott szabad végű vonalak (legfeljebb 500, a lapon lévők): a látványhoz. Csak vonalakból
+                    // álló kijelölésnél ezek adják a húzott csoportot (dobozok nélkül). Ami más húzott csoportjában vagy
+                    // (nem tétlen) kijelölésében van, kimarad.
                     let lines = Set(board.edges.map(\.id))
+                    var held = Set<String>()
+                    for (key, peer) in room.peers where key != client && !peer.viewing {
+                        held.formUnion(peer.wires)
+                        if !peer.isIdle(idleHold) { held.formUnion(peer.groupEdges); if let edge = peer.edge { held.insert(edge) } }
+                    }
                     var seen = Set<String>()
-                    let wires = wanted.isEmpty ? [] : (edges ?? []).prefix(500).filter { lines.contains($0) && seen.insert($0).inserted }
+                    let wires = (edges ?? []).prefix(500).filter { lines.contains($0) && !held.contains($0) && seen.insert($0).inserted }
                     if room.peers[client]?.grab != wanted || room.peers[client]?.wires != wires {
                         room.peers[client]?.grab = wanted
                         room.peers[client]?.wires = wires
@@ -917,8 +957,8 @@ final class Collaboration: @unchecked Sendable {
                     guard let target, target.utf8.count <= 2000, target.hasPrefix("/"), !target.hasPrefix("//"), !target.contains("\\"),
                           !target.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) }) else { throw Abort(.badRequest) }
                     guard room.presentation?.client == client, let sender = room.peers[client] else { throw Abort(.forbidden) }
-                    struct Relay: Encodable { let present: String; let goto: String }
-                    let data = try JSONEncoder().encode(Relay(present: sender.cursorID, goto: target))
+                    struct Relay: Encodable { let pr: String; let go: String }
+                    let data = try JSONEncoder().encode(Relay(pr: sender.cursorID, go: target))
                     for (id, receiver) in room.peers where id != client { receiver.socket?.send(String(decoding: data, as: UTF8.self)) }
                 }
                 if action == "unpresent" {
@@ -1056,6 +1096,7 @@ final class Collaboration: @unchecked Sendable {
             }
             state.server = instance
             state.holds = room.holds
+            state.idleHold = Int(idleHold.components.seconds)
             state.synced = room.peers[client]?.synced
             state.drift = drift
             if restarting { state.restarting = true }
@@ -1214,6 +1255,10 @@ final class Collaboration: @unchecked Sendable {
                     if let edge = peer.edge, restoring || !edges.contains(edge) { room.peers[id]?.edge = nil; presenceChanged = true }
                     if !peer.grab.isEmpty, restoring || !peer.grab.isSubset(of: ids) {
                         room.peers[id]?.grab = restoring ? [] : peer.grab.intersection(ids)
+                        presenceChanged = true
+                    }
+                    if !peer.wires.isEmpty, restoring || peer.wires.contains(where: { !edges.contains($0) }) {
+                        room.peers[id]?.wires = restoring ? [] : peer.wires.filter(edges.contains)
                         presenceChanged = true
                     }
                     if !peer.group.isEmpty, restoring || peer.group.contains(where: { !ids.contains($0) }) {
@@ -1464,23 +1509,35 @@ final class Collaboration: @unchecked Sendable {
                 self?.noteActivity(path, client: client, socket: socket)
                 return
             }
-            struct Pointer: Decodable { let mouse: Bool; let point: Point?; let follow: String?; let grip: [Double]?; let corner: [Int]? }
+            struct Pointer: Decodable {
+                let mouse: Bool; let point: Point?; let follow: String?; let grip: [Double]?; let corner: [Int]?; let marquee: [Double]?
+                init(from decoder: any Decoder) throws {
+                    let c = try decoder.container(keyedBy: FrameKey.self)
+                    mouse = try c.need("m"); point = try c.field("p"); follow = try c.field("f")
+                    grip = try c.field("gp"); corner = try c.field("cr"); marquee = try c.field("mq")
+                }
+            }
             if let pointer = try? JSONDecoder().decode(Pointer.self, from: Data(text.utf8)) {
                 guard pointer.mouse, pointer.point?.isValid != false else { return }
                 let follow = pointer.point != nil && ["box", "source", "target", "corner"].contains(pointer.follow ?? "") ? pointer.follow : nil
-                let grip = follow == nil ? nil : pointer.grip.flatMap { $0.count == 2 && $0.allSatisfy({ $0.isFinite && abs($0) <= 1_000_000 }) ? $0 : nil }
+                let grip = follow == nil ? nil : pointer.grip.flatMap { $0.count == 2 && $0.allSatisfy({ $0.isFinite && abs($0) <= 1_000_000 }) ? $0.map(tenth) : nil }
                 let corner = follow == "corner" ? pointer.corner.flatMap { $0.count == 2 && $0.allSatisfy({ $0 == 1 || $0 == -1 }) ? $0 : nil } : nil
+                let marquee = follow == nil && pointer.point != nil ? pointer.marquee.flatMap { values -> [Double]? in
+                    guard values.count == 2 || (values.count == 3 && values[2] == 1),
+                          values.prefix(2).allSatisfy({ $0.isFinite && abs($0) <= 1_000_000 }) else { return nil }
+                    return values.prefix(2).map(tenth) + values.dropFirst(2)
+                } : nil
                 self?.withRoom(path.url) { slot in
                     // Vendég kurzora csak akkor megy, ha szerkesztheti a lapot (van színe): a vendégikonnal és a sorszámával.
                     guard let room = slot, let peer = room.peers[client], peer.name != nil || (peer.guest != nil && !peer.color.isEmpty),
                           peer.socket === socket, peer.seen.duration(to: .now) < .seconds(45),
                           !peer.away || pointer.point == nil else { return }
                     let cursor = Cursor(cursor: peer.cursorID, color: peer.color, name: peer.name ?? "Vendég", avatar: peer.name == nil ? nil : peer.avatar ?? 1,
-                                        photo: peer.photo, guest: peer.name == nil ? peer.guest : nil, point: pointer.point,
-                                        follow: follow, grip: grip, corner: corner)
+                                        photo: peer.photo, guest: peer.name == nil ? peer.guest : nil, point: pointer.point.map(tenth),
+                                        follow: follow, grip: grip, corner: corner, marquee: marquee)
+                    let message = pointer.point != nil && cursor.sameLook(peer.cursor) ? cursor.compact : cursor.message
                     slot?.peers[client]?.cursor = pointer.point == nil ? nil : cursor
                     if pointer.point != nil { slot?.peers[client]?.active = .now }
-                    let message = cursor.message
                     for (id, other) in room.peers where id != client { other.socket?.send(message) }
                 }
                 return
@@ -1489,7 +1546,14 @@ final class Collaboration: @unchecked Sendable {
             // küldő színével mennek a többieknek. `kind`: "marker" (filc) vagy hiányzik (lézer); `clear`: a filcvonás új rajzot
             // kezd, a küldő előző filcrajza törlődik. A lézer nem tárolódik; a filcrajz a résztvevő mellett, a memóriában
             // (`Peer.marker`: a később belépő is látja). A nem aktív (más ablakot néző) résztvevőé nem megy tovább.
-            struct Laser: Decodable { let laser: Bool; let stroke: Int; let points: [Double]; let end: Bool?; let kind: String?; let clear: Bool? }
+            struct Laser: Decodable {
+                let laser: Bool; let stroke: Int; let points: [Double]; let end: Bool?; let kind: String?; let clear: Bool?
+                init(from decoder: any Decoder) throws {
+                    let c = try decoder.container(keyedBy: FrameKey.self)
+                    laser = try c.need("l"); stroke = try c.need("st"); points = try c.need("ps")
+                    end = try c.field("x"); kind = try c.field("kd"); clear = try c.field("cl")
+                }
+            }
             if let frame = try? JSONDecoder().decode(Laser.self, from: Data(text.utf8)) {
                 guard frame.laser, frame.points.count <= 64, frame.points.count % 2 == 0, frame.kind == nil || frame.kind == "marker",
                       frame.points.allSatisfy({ $0.isFinite && abs($0) <= 100_000 }) else { return }
@@ -1498,7 +1562,9 @@ final class Collaboration: @unchecked Sendable {
                           sender.socket === socket, !sender.away, sender.seen.duration(to: .now) < .seconds(45),
                           slot?.peers[client]?.laser.take() == true else { return }
                     struct Relay: Encodable { let laser: String; let color: String; let stroke: Int; let points: [Double]; let end: Bool?
-                                              let kind: String?; let clear: Bool? }
+                                              let kind: String?; let clear: Bool?
+                        enum CodingKeys: String, CodingKey { case laser = "l", color = "k", stroke = "st", points = "ps", end = "x", kind = "kd", clear = "cl" }
+                    }
                     guard let data = try? JSONEncoder().encode(Relay(laser: sender.cursorID, color: sender.color, stroke: frame.stroke,
                                                                      points: frame.points, end: frame.end, kind: frame.kind,
                                                                      clear: frame.clear)) else { return }
@@ -1533,7 +1599,13 @@ final class Collaboration: @unchecked Sendable {
                 return
             }
             // Előadás kerete: csak az előadótól; eltárolódik (a később belépők is megkapják) és megy a többieknek.
-            struct Present: Decodable { let present: Bool; let rect: [Double] }
+            struct Present: Decodable {
+                let present: Bool; let rect: [Double]
+                init(from decoder: any Decoder) throws {
+                    let c = try decoder.container(keyedBy: FrameKey.self)
+                    present = try c.need("pr"); rect = try c.need("rc")
+                }
+            }
             if let frame = try? JSONDecoder().decode(Present.self, from: Data(text.utf8)) {
                 guard frame.present, frame.rect.count == 4, frame.rect.allSatisfy({ $0.isFinite && abs($0) <= 1_000_000 }),
                       frame.rect[2] > 0, frame.rect[3] > 0 else { return }
@@ -1546,7 +1618,13 @@ final class Collaboration: @unchecked Sendable {
                 }
                 return
             }
-            struct Cells: Decodable { let cells: Bool; let node: String; let range: CellMark.Range? }
+            struct Cells: Decodable {
+                let cells: Bool; let node: String; let range: CellMark.Range?
+                init(from decoder: any Decoder) throws {
+                    let c = try decoder.container(keyedBy: FrameKey.self)
+                    cells = try c.need("ce"); node = try c.need("n"); range = try c.field("rg")
+                }
+            }
             if let frame = try? JSONDecoder().decode(Cells.self, from: Data(text.utf8)) {
                 guard frame.cells, frame.range?.isValid != false else { return }
                 self?.withRoom(path.url) { slot in
@@ -1605,35 +1683,59 @@ final class Collaboration: @unchecked Sendable {
             }
             // Görgetés élő követése: aki a dobozt fogja, annak a görgetési helyzete megy a többieknek (a mentés külön, a
             // munkalappal történik). Nem tárolódik.
-            struct Scroll: Codable { let scroll: Bool; let node: String; let x: Double; let y: Double }
+            struct Scroll: Decodable {
+                let scroll: Bool; let node: String; let x: Double; let y: Double
+                init(from decoder: any Decoder) throws {
+                    let c = try decoder.container(keyedBy: FrameKey.self)
+                    scroll = try c.need("sc"); node = try c.need("n"); x = try c.need("x"); y = try c.need("y")
+                }
+            }
+            struct ScrollRelay: Encodable { let sc: Bool; let n: String; let x: Double; let y: Double }
             if let frame = try? JSONDecoder().decode(Scroll.self, from: Data(text.utf8)) {
                 guard frame.scroll, frame.x.isFinite, frame.y.isFinite, (0...100_000).contains(frame.x), (0...100_000).contains(frame.y) else { return }
                 self?.withRoom(path.url) { slot in
                     guard let room = slot, let sender = room.peers[client], sender.socket === socket,
-                          !sender.viewing, sender.node == frame.node, sender.seen.duration(to: .now) < .seconds(45) else { return }
+                          !sender.viewing, sender.node == frame.node, sender.seen.duration(to: .now) < .seconds(45),
+                          let data = try? JSONEncoder().encode(ScrollRelay(sc: true, n: frame.node, x: tenth(frame.x), y: tenth(frame.y))) else { return }
                     slot?.peers[client]?.active = .now
-                    for (id, other) in room.peers where id != client { other.socket?.send(text) }
+                    let message = String(decoding: data, as: UTF8.self)
+                    for (id, other) in room.peers where id != client { other.socket?.send(message) }
                 }
                 return
             }
-            struct Motion: Codable {
+            struct Motion: Decodable {
                 let node: String
                 let revision: Int
                 let delta: Point?
                 /// Élő átméretezés (6. fázis): a fogott doboz közepe és mérete (x, y, szélesség, magasság).
                 let rect: [Double]?
+                init(from decoder: any Decoder) throws {
+                    let c = try decoder.container(keyedBy: FrameKey.self)
+                    node = try c.need("n"); revision = try c.need("r")
+                    delta = try c.field("d"); rect = try c.field("rc")
+                }
+                /// A továbbított alak: rövid kulcsok, tizedre kerekített koordináták.
+                struct Relay: Encodable { let n: String; let r: Int; let d: Point?; let rc: [Double]? }
+                var relay: Relay { Relay(n: node, r: revision, d: delta.map(tenth), rc: rect?.map(tenth)) }
             }
             // A húzott csoport (csoportzár) közös eltolása: egyetlen `delta`, nem dobozonkénti adat. A fogadók a küldő
             // csoportját a foglalás-keretből (`hold` … `grab`) ismerik. `delta` nélkül: a mozgás vége.
-            struct GroupMotion: Decodable { let grab: Bool; let revision: Int; let delta: Point? }
+            // Rövid kulcsok: `g` (csoport), `r` (lapsorszám), `d` (eltolás).
+            struct GroupMotion: Decodable {
+                let grab: Bool; let revision: Int; let delta: Point?
+                init(from decoder: any Decoder) throws {
+                    let c = try decoder.container(keyedBy: FrameKey.self)
+                    grab = try c.need("g"); revision = try c.need("r"); delta = try c.field("d")
+                }
+            }
             if let frame = try? JSONDecoder().decode(GroupMotion.self, from: Data(text.utf8)) {
                 guard frame.grab, frame.delta.map({ abs($0.x) <= 200_000 && abs($0.y) <= 200_000 }) ?? true else { return }
                 self?.withRoom(path.url) { slot in
                     guard let room = slot, let sender = room.peers[client], sender.socket === socket,
-                          !sender.viewing, !sender.grab.isEmpty || frame.delta == nil,
+                          !sender.viewing, sender.dragging || frame.delta == nil,
                           sender.seen.duration(to: .now) < .seconds(45) else { return }
-                    struct Relay: Encodable { let grab: String; let revision: Int; let delta: Point? }
-                    guard let data = try? JSONEncoder().encode(Relay(grab: sender.cursorID, revision: frame.revision, delta: frame.delta)) else { return }
+                    struct Relay: Encodable { let g: String; let r: Int; let d: Point? }
+                    guard let data = try? JSONEncoder().encode(Relay(g: sender.cursorID, r: frame.revision, d: frame.delta.map(tenth))) else { return }
                     let message = String(decoding: data, as: UTF8.self)
                     slot?.peers[client]?.active = .now
                     for (id, peer) in room.peers where id != client && peer.seen.duration(to: .now) < .seconds(45) { peer.socket?.send(message) }
@@ -1650,10 +1752,11 @@ final class Collaboration: @unchecked Sendable {
                 guard let room = slot,
                       let sender = room.peers[client], sender.socket === socket, !sender.viewing, sender.node == frame.node,
                       sender.seen.duration(to: .now) < .seconds(45) else { return }
-                guard let data = try? JSONEncoder().encode(frame) else { return }
+                guard let data = try? JSONEncoder().encode(frame.relay) else { return }
                 slot?.peers[client]?.active = .now
+                let message = String(decoding: data, as: UTF8.self)
                 for (id, peer) in room.peers where id != client && peer.seen.duration(to: .now) < .seconds(45) {
-                    peer.socket?.send(String(decoding: data, as: UTF8.self))
+                    peer.socket?.send(message)
                 }
             }
         }
@@ -1675,7 +1778,7 @@ final class Collaboration: @unchecked Sendable {
                     }
                     slot?.peers[client]?.socket = nil
                     slot?.peers[client]?.disconnected = .now
-                    if slot?.peers[client]?.grab.isEmpty == false {
+                    if slot?.peers[client]?.dragging == true {
                         slot?.peers[client]?.grab = []
                         slot?.announceHold(client)
                     }
@@ -2127,7 +2230,20 @@ struct MessageBudget {
 /// pont (`point`: [x, y]). `edge`: meglévő vonal végének áthelyezésekor a vonal azonosítója (a fogadónál maga a vonal
 /// mozog). A vég üzenete (`wire: false`) `commit: true`-val: a húzásból vonal lett. A továbbított üzenet a küldő kurzorazonosítóját és színét kapja.
 struct WireFrame: Decodable, Equatable {
-    struct End: Codable, Equatable { let node: String?; let anchor: String?; let at: [Double]?; let point: [Double]? }
+    struct End: Codable, Equatable {
+        let node: String?; let anchor: String?; let at: [Double]?; let point: [Double]?
+        init(node: String?, anchor: String?, at: [Double]?, point: [Double]?) { self.node = node; self.anchor = anchor; self.at = at; self.point = point }
+        init(from decoder: any Decoder) throws {
+            let c = try decoder.container(keyedBy: FrameKey.self)
+            node = try c.field("n"); anchor = try c.field("an"); at = try c.field("at"); point = try c.field("p")
+        }
+        enum CodingKeys: String, CodingKey { case node = "n", anchor = "an", at, point = "p" }
+    }
+    init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: FrameKey.self)
+        wire = try c.need("wi"); from = try c.field("fr"); to = try c.field("to")
+        edge = try c.field("e"); commit = try c.field("cm"); split = try c.field("sp")
+    }
     let wire: Bool
     let from: End?
     let to: End?
@@ -2154,14 +2270,38 @@ struct WireFrame: Decodable, Equatable {
 
     /// A továbbítandó üzenet a küldő azonosítójával és színével (a szerver újrakódolja: ismeretlen mező nem megy tovább).
     func relay() -> ((String, String) -> String)? {
-        struct Relay: Encodable { let wire: String; let color: String; let from: End?; let to: End?; let edge: String?; let split: [Double]?; let end: Bool?; let commit: Bool? }
+        struct Relay: Encodable {
+            let wire: String; let color: String; let from: End?; let to: End?; let edge: String?; let split: [Double]?; let end: Bool?; let commit: Bool?
+            enum CodingKeys: String, CodingKey { case wire = "wi", color = "k", from = "fr", to, edge = "e", split = "sp", end = "x", commit = "cm" }
+        }
+        // A szabad vég pontja és a kettéválasztás helye tizedre kerekítve (rövidebb keret; a végső hely a mentésből jön).
+        func rounded(_ end: End?) -> End? { end.map { End(node: $0.node, anchor: $0.anchor, at: $0.at, point: $0.point?.map(tenth)) } }
         return { id, color in
-            let relay = wire ? Relay(wire: id, color: color, from: from, to: to, edge: edge, split: split, end: nil, commit: nil)
+            let relay = wire ? Relay(wire: id, color: color, from: rounded(from), to: rounded(to), edge: edge, split: split?.map(tenth), end: nil, commit: nil)
                              : Relay(wire: id, color: color, from: nil, to: nil, edge: nil, split: nil, end: true, commit: commit == true ? true : nil)
             return (try? JSONEncoder().encode(relay)).map { String(decoding: $0, as: UTF8.self) } ?? ""
         }
     }
 }
+
+/// A WebSocket-keretek kulcsai rövidek (Public/frame-keys.js: ugyanezek a nevek, a jelentésükkel). `FrameKey`: tetszőleges
+/// kulcs a kézzel írt dekódolókhoz (`need`: kötelező, `field`: elhagyható).
+struct FrameKey: CodingKey {
+    let stringValue: String
+    init(_ name: String) { stringValue = name }
+    init?(stringValue: String) { self.stringValue = stringValue }
+    var intValue: Int? { nil }
+    init?(intValue: Int) { nil }
+}
+extension KeyedDecodingContainer where K == FrameKey {
+    func field<T: Decodable>(_ key: String) throws -> T? { try decodeIfPresent(T.self, forKey: FrameKey(key)) }
+    func need<T: Decodable>(_ key: String) throws -> T { try decode(T.self, forKey: FrameKey(key)) }
+}
+
+/// A mozgáskeretek koordinátái tizedre kerekítve: a legnagyobb nagyításnál (8×) is legfeljebb 0,4 képpont eltérés, és
+/// a végleges hely úgyis a mentésből jön; a keret így rövidebb (nem 15–17 jegyű számok).
+func tenth(_ value: Double) -> Double { (value * 10).rounded() / 10 }
+func tenth(_ point: Point) -> Point { Point(x: tenth(point.x), y: tenth(point.y)) }
 
 /// Az élő weboldalak átmeneti kerete a közös szerkesztésben (docs/web-elo-ablak-plan.md 5.9).
 /// `{"webNav": "<doboz>", "path": "<útvonal a .web-en belül>", "scroll": [x, y]}`: az előadó élő ablakának aloldala és
@@ -2340,12 +2480,12 @@ struct PatchOutcome: Encodable, Sendable {
     }
 }
 
-/// Gépelt szöveg élő kerete a WebSocketen (`{"typing":true,…}`): a fogott doboz (`node`) vagy a kijelölt vonal (`edge`)
+/// Gépelt szöveg élő kerete a WebSocketen (`{"ty":true,…}`; a rövid kulcsok jelentése: Public/frame-keys.js): a fogott doboz (`node`) vagy a kijelölt vonal (`edge`)
 /// egy szövegmezőjének (`key`) eltérése a MENTETT szövegtől – az `at` helytől `cut` hosszú rész helyére az `add` kerül
 /// (UTF-16 egységekben, ahogy a böngésző számol). `size` és `sum`: a mentett szöveg hossza és kódja; a fogadó csak
 /// akkor alkalmazza, ha nála is ez a mentett szöveg. A szerver a tartalmat nem értelmezi és nem tárolja.
 struct TypingFrame: Codable, Equatable {
-    static let prefix = "{\"typing\":true,"
+    static let prefix = "{\"ty\":true,"
     /// A keret (és ezzel a motion-WebSocket kereteinek) legnagyobb mérete bájtban.
     static let limit = 8192
     /// A szerkesztő mezőnevei (a doboz neve ott `name`).
@@ -2361,6 +2501,13 @@ struct TypingFrame: Codable, Equatable {
     let add: String
     let size: Int
     let sum: UInt32
+
+    init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: FrameKey.self)
+        typing = try c.need("ty"); node = try c.field("n"); edge = try c.field("e")
+        key = try c.need("ky"); at = try c.need("at"); cut = try c.need("ct"); add = try c.need("ad")
+        size = try c.need("sz"); sum = try c.need("su")
+    }
 
     var isValid: Bool {
         guard typing, (node == nil) != (edge == nil), validSlug(node ?? edge ?? ""),
@@ -2380,7 +2527,7 @@ struct TypingFrame: Codable, Equatable {
 
     private struct Relay: Encodable {
         let frame: TypingFrame
-        private enum Keys: String, CodingKey { case node, edge, key, at, cut, add, size, sum }
+        private enum Keys: String, CodingKey { case node = "n", edge = "e", key = "ky", at, cut = "ct", add = "ad", size = "sz", sum = "su" }
         func encode(to encoder: any Encoder) throws {
             var fields = encoder.container(keyedBy: Keys.self)
             try fields.encodeIfPresent(frame.node, forKey: .node)

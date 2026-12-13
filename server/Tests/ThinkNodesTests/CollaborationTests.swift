@@ -762,26 +762,26 @@ import ThinkMcp
 /// Éppen húzott vonal (WireFrame): alak, továbbítás a küldő azonosítójával és színével.
 @Test func wireFramesAreValidatedAndRelayed() throws {
     func frame(_ text: String) -> WireFrame? { try? JSONDecoder().decode(WireFrame.self, from: Data(text.utf8)) }
-    let drawn = try #require(frame(#"{"wire":true,"from":{"node":"a1"},"to":{"point":[10.5,-20]}}"#))
+    let drawn = try #require(frame(#"{"wi":true,"fr":{"n":"a1"},"to":{"p":[10.5,-20]}}"#))
     #expect(drawn.isValid)
     let relay = try #require(drawn.relay())
     let relayed = relay("c1", "#ff0000")
-    #expect(relayed.contains(#""wire":"c1""#) && relayed.contains("#ff0000") && relayed.contains("10.5"))
-    #expect(frame(##"{"wire":true,"from":{"node":"w","anchor":"#cim","at":[0.5,0.5]},"to":{"node":"b"}}"##)?.isValid == true)
-    #expect(frame(#"{"wire":true,"from":{"node":"a1"}}"#)?.isValid == false, "a másik vég hiányzik")
-    #expect(frame(#"{"wire":true,"edge":"e-1","from":{"node":"a1"},"to":{"node":"b"}}"#)?.isValid == true)
-    #expect(frame(#"{"wire":true,"edge":"E 1","from":{"node":"a1"},"to":{"node":"b"}}"#)?.isValid == false)
-    #expect(frame(#"{"wire":true,"from":{"point":[0,1]},"to":{"point":[0,200000]}}"#)?.isValid == false)
-    #expect(frame(#"{"wire":true,"from":{"node":"a1","at":[2,0]},"to":{"point":[0,0]}}"#)?.isValid == false)
-    #expect(frame(##"{"wire":true,"from":{"point":[0,0],"anchor":"#x"},"to":{"point":[0,0]}}"##)?.isValid == false)
-    let ended = try #require(frame(#"{"wire":false}"#))
+    #expect(relayed.contains(#""wi":"c1""#) && relayed.contains("#ff0000") && relayed.contains("10.5"))
+    #expect(frame(##"{"wi":true,"fr":{"n":"w","an":"#cim","at":[0.5,0.5]},"to":{"n":"b"}}"##)?.isValid == true)
+    #expect(frame(#"{"wi":true,"fr":{"n":"a1"}}"#)?.isValid == false, "a másik vég hiányzik")
+    #expect(frame(#"{"wi":true,"e":"e-1","fr":{"n":"a1"},"to":{"n":"b"}}"#)?.isValid == true)
+    #expect(frame(#"{"wi":true,"e":"E 1","fr":{"n":"a1"},"to":{"n":"b"}}"#)?.isValid == false)
+    #expect(frame(#"{"wi":true,"fr":{"p":[0,1]},"to":{"p":[0,200000]}}"#)?.isValid == false)
+    #expect(frame(#"{"wi":true,"fr":{"n":"a1","at":[2,0]},"to":{"p":[0,0]}}"#)?.isValid == false)
+    #expect(frame(##"{"wi":true,"fr":{"p":[0,0],"an":"#x"},"to":{"p":[0,0]}}"##)?.isValid == false)
+    let ended = try #require(frame(#"{"wi":false}"#))
     let endRelay = try #require(ended.relay())
     #expect(ended.isValid)
-    #expect(endRelay("c1", "#000").contains(#""end":true"#))
-    #expect(frame(#"{"wire":true,"edge":"e1","split":[5,6],"from":{"node":"a1"},"to":{"node":"b"}}"#)?.isValid == true)
-    #expect(frame(#"{"wire":true,"split":[5,6],"from":{"node":"a1"},"to":{"node":"b"}}"#)?.isValid == false, "split vonal nélkül")
-    let committed = try #require(frame(#"{"wire":false,"commit":true}"#)?.relay())
-    #expect(committed("c1", "#000").contains(#""commit":true"#))
+    #expect(endRelay("c1", "#000").contains(#""x":true"#))
+    #expect(frame(#"{"wi":true,"e":"e1","sp":[5,6],"fr":{"n":"a1"},"to":{"n":"b"}}"#)?.isValid == true)
+    #expect(frame(#"{"wi":true,"sp":[5,6],"fr":{"n":"a1"},"to":{"n":"b"}}"#)?.isValid == false, "split vonal nélkül")
+    let committed = try #require(frame(#"{"wi":false,"cm":true}"#)?.relay())
+    #expect(committed("c1", "#000").contains(#""cm":true"#))
 }
 
 /// Módosításalapú szinkron, 2. fázis (docs/szinkron-modositasok-plan.md): a mentés különbsége a szobanaplóba kerül, a
@@ -1384,7 +1384,8 @@ private extension PatchRoom {
 }
 
 /// A csoporttal húzott vonalak listája (a többiek látványához) a csoportzárral együtt él: csak a lapon lévő vonalak,
-/// ismétlés nélkül; nem foglal (más módosíthatja a vonalat); elengedéskor megszűnik.
+/// ismétlés nélkül; elengedéskor megszűnik. Csak vonalakból álló kijelölés húzásánál dobozok nélkül is (2026-12-13):
+/// ekkor is megy a közös eltolás, és a vonalat más nem veheti a saját húzásába.
 @Test func groupGrabCarriesItsWires() async throws {
     let room = try PatchRoom()
     defer { room.cleanUp() }
@@ -1392,8 +1393,12 @@ private extension PatchRoom {
     let grabbed = try room.grab("a", ["egy"], wires: ["vonal", "nincs-ilyen", "vonal"])
     #expect(grabbed.participants.first { $0.mine }?.wires == ["vonal"])
     #expect(try room.state("b").participants.first { !$0.mine }?.wires == ["vonal"])
-    // Csoport nélkül nincs vonallista.
-    #expect(try room.grab("a", [], wires: ["vonal"]).participants.first { $0.mine }?.wires == nil)
+    // Csak vonalak: a lista megmarad; más húzása nem kapja meg a vonalat.
+    #expect(try room.grab("a", [], wires: ["vonal"]).participants.first { $0.mine }?.wires == ["vonal"])
+    #expect(try room.state("b").participants.first { !$0.mine }?.wires == ["vonal"])
+    #expect(try room.grab("b", [], wires: ["vonal"]).participants.first { $0.mine }?.wires == nil)
+    // Elengedés (üres foglalás): megszűnik.
+    #expect(try room.grab("a", []).participants.first { $0.mine }?.wires == nil)
     #expect(try room.state("b").participants.first { !$0.mine }?.wires == nil)
 }
 
@@ -1524,27 +1529,27 @@ private extension PatchRoom {
 @Test func typingFrameValidation() throws {
     func frame(_ json: String) -> TypingFrame? { try? JSONDecoder().decode(TypingFrame.self, from: Data(json.utf8)) }
     func valid(_ json: String) -> Bool { frame(json)?.isValid == true }
-    let ok = try #require(frame(#"{"typing":true,"node":"n1","key":"text","at":3,"cut":2,"add":"é🙂 \"/","size":10,"sum":4000000000}"#))
+    let ok = try #require(frame(#"{"ty":true,"n":"n1","ky":"text","at":3,"ct":2,"ad":"é🙂 \"/","sz":10,"su":4000000000}"#))
     #expect(ok.isValid)
     let message = try #require(ok.message)
     #expect(message.hasPrefix(TypingFrame.prefix) && message.utf8.count < TypingFrame.limit)
     #expect(frame(message) == ok)
-    #expect(valid(#"{"typing":true,"edge":"e1","key":"label","at":0,"cut":0,"add":"","size":0,"sum":0}"#))
-    #expect(valid(#"{"typing":true,"node":"n1","key":"comment","at":0,"cut":4,"add":"x","size":4,"sum":1}"#))
+    #expect(valid(#"{"ty":true,"e":"e1","ky":"label","at":0,"ct":0,"ad":"","sz":0,"su":0}"#))
+    #expect(valid(#"{"ty":true,"n":"n1","ky":"comment","at":0,"ct":4,"ad":"x","sz":4,"su":1}"#))
     // A doboz neve a szerkesztő mezőnevén (`name`) megy; a modell belső neve (`boxName`) nem mezőnév a vezetéken.
-    #expect(valid(#"{"typing":true,"node":"n1","key":"name","at":0,"cut":0,"add":"Név","size":0,"sum":0}"#))
-    #expect(!valid(#"{"typing":true,"node":"n1","key":"boxName","at":0,"cut":0,"add":"Név","size":0,"sum":0}"#))
+    #expect(valid(#"{"ty":true,"n":"n1","ky":"name","at":0,"ct":0,"ad":"Név","sz":0,"su":0}"#))
+    #expect(!valid(#"{"ty":true,"n":"n1","ky":"boxName","at":0,"ct":0,"ad":"Név","sz":0,"su":0}"#))
     // Érvénytelen: nem szövegmező, vonalnál dobozmező, mindkét / egyik célpont sem, a szövegen túli hely, negatív érték.
-    for bad in [#"{"typing":true,"node":"n1","key":"type","at":0,"cut":0,"add":"x","size":0,"sum":0}"#,
-                #"{"typing":true,"edge":"e1","key":"text","at":0,"cut":0,"add":"x","size":0,"sum":0}"#,
-                #"{"typing":true,"node":"n1","edge":"e1","key":"text","at":0,"cut":0,"add":"x","size":0,"sum":0}"#,
-                #"{"typing":true,"key":"text","at":0,"cut":0,"add":"x","size":0,"sum":0}"#,
-                #"{"typing":true,"node":"N 1","key":"text","at":0,"cut":0,"add":"x","size":0,"sum":0}"#,
-                #"{"typing":true,"node":"n1","key":"text","at":5,"cut":0,"add":"x","size":4,"sum":0}"#,
-                #"{"typing":true,"node":"n1","key":"text","at":2,"cut":3,"add":"x","size":4,"sum":0}"#,
-                #"{"typing":true,"node":"n1","key":"text","at":-1,"cut":0,"add":"x","size":4,"sum":0}"#,
-                #"{"typing":false,"node":"n1","key":"text","at":0,"cut":0,"add":"x","size":4,"sum":0}"#] {
+    for bad in [#"{"ty":true,"n":"n1","ky":"type","at":0,"ct":0,"ad":"x","sz":0,"su":0}"#,
+                #"{"ty":true,"e":"e1","ky":"text","at":0,"ct":0,"ad":"x","sz":0,"su":0}"#,
+                #"{"ty":true,"n":"n1","e":"e1","ky":"text","at":0,"ct":0,"ad":"x","sz":0,"su":0}"#,
+                #"{"ty":true,"ky":"text","at":0,"ct":0,"ad":"x","sz":0,"su":0}"#,
+                #"{"ty":true,"n":"N 1","ky":"text","at":0,"ct":0,"ad":"x","sz":0,"su":0}"#,
+                #"{"ty":true,"n":"n1","ky":"text","at":5,"ct":0,"ad":"x","sz":4,"su":0}"#,
+                #"{"ty":true,"n":"n1","ky":"text","at":2,"ct":3,"ad":"x","sz":4,"su":0}"#,
+                #"{"ty":true,"n":"n1","ky":"text","at":-1,"ct":0,"ad":"x","sz":4,"su":0}"#,
+                #"{"ty":false,"n":"n1","ky":"text","at":0,"ct":0,"ad":"x","sz":4,"su":0}"#] {
         #expect(!valid(bad), "\(bad)")
     }
-    #expect(!valid(#"{"typing":true,"node":"n1","key":"text","at":0,"cut":0,"add":""# + String(repeating: "a", count: 100_001) + #"","size":0,"sum":0}"#))
+    #expect(!valid(#"{"ty":true,"n":"n1","ky":"text","at":0,"ct":0,"ad":""# + String(repeating: "a", count: 100_001) + #"","sz":0,"su":0}"#))
 }

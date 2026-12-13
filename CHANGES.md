@@ -1,5 +1,12 @@
 # Változások
 
+## 2026-12-14 – Közös szerkesztés: kijelölő téglalap a többieknél, rövidebb foglalási üzenetek
+
+- **A kijelölő téglalap a többieknél is látszik** a felhasználó színével, ugyanúgy, mint a saját szerkesztőben (érintő módban szaggatott), ha a mutatómegosztás be van kapcsolva.
+- **A csak vonalakból álló többes kijelölés húzása** is élőben látszik a többieknél (eddig csak egy vonalnál vagy dobozzal együtt).
+- **A foglalási üzenetek** („… már kijelölte ezt a dobozt”, „… átvette a dobozt”) kiírják, mennyi tétlenség után vehető át a kijelölés, és 3 mp után eltűnnek.
+- **A többiek egérmutatója nem csúszik el**, ha az egér áll, de a nézet változik (pásztázás, nagyítás, a kijelöléskor nyíló panel).
+
 ## 2026-12-13 – Közös szerkesztés: foglaló kijelölések, sima egérmutató
 
 - **A többes kijelölés és a kijelölt vonal is foglal**: amit valaki kijelölt (dobozok, vonalak), azt más nem jelölheti ki és nem mozgathatja, amíg az első kijelölő tevékeny; a többiek a kijelölő színével látják nyugalmi állapotban is (eddig csak egy kijelölt doboznál). A tétlen kijelölés átvehető.

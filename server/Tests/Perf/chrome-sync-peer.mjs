@@ -35,7 +35,7 @@ function watch(chrome) {
     } else if (message.method === "Network.responseReceived") log.statuses.push({name: urls.get(p.requestId) ?? "?", status: p.response.status});
     else if (message.method === "Network.webSocketFrameReceived" || message.method === "Network.webSocketFrameSent") {
       let kind = "?";
-      try { const frame = JSON.parse(p.response.payloadData); kind = frame.patch ? "patch" : frame.hold ? "hold" : frame.rect ? "rect" : frame.grab ? "grab" : frame.ping ? "ping" : frame.node ? "motion" : Object.keys(frame)[0] ?? "?"; } catch {}
+      try { const frame = JSON.parse(p.response.payloadData); kind = frame.patch ? "patch" : frame.hold ? "hold" : frame.rect ? "rect" : (frame.grab || frame.g) ? "grab" : frame.ping ? "ping" : frame.node ? "motion" : Object.keys(frame)[0] ?? "?"; } catch {}
       (message.method.endsWith("Sent") ? log.sent : log.frames).push({kind, bytes: p.response.payloadData.length});
     } else if (message.method === "Runtime.exceptionThrown") log.errors.push(p.exceptionDetails.exception?.description ?? p.exceptionDetails.text);
     else if (message.method === "Runtime.consoleAPICalled" && p.type === "error") log.errors.push("console.error: " + p.args.map(a => a.value ?? a.description ?? "").join(" ").slice(0, 300));

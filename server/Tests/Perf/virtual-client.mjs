@@ -5,6 +5,7 @@
 // fiókkal: TN_USER és TN_PASSWORD környezeti változó (a jelszót a futtató adja meg, a szkript nem tárolja).
 import {applyPatch, decodePatch, diffSheet, emptyPatch, encodePatch, printDifference, printHash, sameContent, sheetPrint} from "../../Public/sheet-patch.js";
 import {decodeWorksheet, encodeWorksheet} from "../../Public/worksheet-json.js";
+import {longFrame, shortFrame} from "../../Public/frame-keys.js";
 
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 const copy = value => JSON.parse(JSON.stringify(value));
@@ -175,7 +176,7 @@ export class VirtualClient {
     const socket = this.socket = new WebSocket(url);
     socket.onopen = () => socket.send(this.client);
     socket.onmessage = event => {
-      const frame = JSON.parse(event.data);
+      const frame = longFrame(JSON.parse(event.data));
       const kind = frame.patch ? "WebSocket: különbség" : frame.hold ? "WebSocket: foglalás" : frame.cursor ? "WebSocket: kurzor" : frame.typing ? "WebSocket: gépelés" : frame.delta || frame.node ? "WebSocket: mozgás" : "WebSocket: egyéb";
       this.bytes("received", kind, Buffer.byteLength(event.data));
       this.count(kind);
@@ -190,7 +191,7 @@ export class VirtualClient {
   }
   send(kind, frame) {
     if (this.socket?.readyState !== 1) return false;
-    const text = JSON.stringify(frame);
+    const text = JSON.stringify(shortFrame(frame));
     this.bytes("sent", kind, Buffer.byteLength(text));
     this.socket.send(text);
     return true;

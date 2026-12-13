@@ -1,3 +1,4 @@
+import {longFrame, shortFrame} from "./frame-keys.js?v=2";
 // Reapply only local field edits onto an acknowledged server revision. Entity arrays
 // use stable IDs so independent insertions, removals and edits can arrive together.
 const equal = (a, b) => JSON.stringify(a) === JSON.stringify(b);
@@ -142,6 +143,17 @@ export function forfeitNodes(list, base, ids) {
 // `onRestart`: a szerver frissítés miatt leállni készül (a hosszú lekérdezés `restarting`-gal válaszol). A szerkesztő ilyenkor
 // azonnal elküldi a mentetlen változásait; utána a kapcsolat „ready”-t jelez (a szerver legfeljebb néhány mp-et vár erre),
 // és az `onError` a frissítésről szóló hibával hívódik, amíg az új szerver nem válaszol (más `server` azonosítóval).
+// A koordináták tizedre kerekítve mennek (Collaboration.swift `tenth`): a legnagyobb nagyításnál is képpont alatti eltérés,
+// a végleges hely a mentésből jön.
+const tenth = value => Math.round(value * 10) / 10;
+function roundedMotion(frame) {
+  const result = {...frame};
+  if (frame.delta) result.delta = {x: tenth(frame.delta.x), y: tenth(frame.delta.y)};
+  if (frame.rect) result.rect = frame.rect.map(tenth);
+  return result;
+}
+// A gyakori keretek rövid kulcsokkal mennek (frame-keys.js); a webes keretek (webNav, webAct) nem.
+const encoded = frame => JSON.stringify(shortFrame(frame));
 export function liveConnection(path, csrf, onState, onError, {editing = false, onMotion, onCursor, onCells, onScroll, onWire, onLaser, onPresent, onChat, onPeople, onInvite, onWeb, onRestart, onMoved, onPatch, onHold, onTyping, pollFields, rate = 100} = {}) {
   const client = Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, "0")).join("");
   const headers = {"Content-Type": "application/json", "X-CSRF-Token": csrf, "X-Worksheet-Client": client};
@@ -151,7 +163,7 @@ export function liveConnection(path, csrf, onState, onError, {editing = false, o
   let nextFrame = 0;
   let timer;
   let pending;
-  let cursorPoint, cursorAnchor = null;
+  let cursorPoint, cursorAnchor = null, cursorMarquee = null;
   // Nem nézi a lapot (rejtett fül, vagy másik ablak van fókuszban): a többiek szürkén látják. Minden hosszú lekérdezés
   // viszi, változáskor külön „status” kérés is megy. A beágyazott keret (pl. webes előnézet) fókusza nem számít távollétnek.
   let away = false, awayWatch;
@@ -183,20 +195,25 @@ export function liveConnection(path, csrf, onState, onError, {editing = false, o
     away = isAway();
   }
   // `anchor`: húzás közben a mutató a húzott dobozhoz / vonalvéghez / sarokhoz kötött (mouse.js `anchor`).
-  function cursor(point, anchor = null) {
+  // `marquee`: a kijelölő téglalap kezdőpontja ([x, y] vagy érintő módban [x, y, 1]), a mutatóval egy keretben.
+  function cursor(point, anchor = null, marquee = null) {
     if (!onCursor) return;
     cursorPoint = point;
     cursorAnchor = anchor;
-    if (socket?.readyState === 1) socket.send(JSON.stringify({mouse: true, point, ...(anchor && point ? anchor : {})}));
+    cursorMarquee = marquee;
+    const shown = point && {x: tenth(point.x), y: tenth(point.y)};
+    const held = anchor && point ? {...anchor, ...(anchor.grip ? {grip: anchor.grip.map(tenth)} : {})} : {};
+    const marked = marquee && point && !anchor ? {marquee: [tenth(marquee[0]), tenth(marquee[1]), ...marquee.slice(2)]} : {};
+    if (socket?.readyState === 1) socket.send(encoded({mouse: true, point: shown, ...held, ...marked}));
   }
   function openSocket() {
     if (socket || !onMotion || !window.WebSocket) return;
     const url = new URL("/api/motion/" + path, location.href);
     url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
     const opened = socket = new WebSocket(url);
-    opened.onopen = () => { opened.send(client); if (cursorPoint) cursor(cursorPoint, cursorAnchor); };
+    opened.onopen = () => { opened.send(client); if (cursorPoint) cursor(cursorPoint, cursorAnchor, cursorMarquee); };
     opened.onmessage = event => { if (socket !== opened) return;
-      const frame = JSON.parse(event.data);
+      const frame = longFrame(JSON.parse(event.data));
       if (frame.moved) onMoved?.(frame.moved);   // a lapot áthelyezték / átnevezték: az új címe
       else if (frame.patch) onPatch?.(frame.patch);   // más mentésének különbsége (sheet-patch.js)
       else if (frame.hold) onHold?.(frame);   // más résztvevő foglalása változott (kijelölt, elengedett)
@@ -230,7 +247,7 @@ export function liveConnection(path, csrf, onState, onError, {editing = false, o
       cellTimer = null;
       const frame = cellFrame;
       cellFrame = null;
-      if (frame && socket?.readyState === 1) socket.send(JSON.stringify(frame));
+      if (frame && socket?.readyState === 1) socket.send(encoded(frame));
     }, range ? 80 : 0);
   }
   // Görgetési helyzet a fogott dobozban, élőben a többieknek: csak az utolsó érték megy ki, a mozgás ütemében (`rate`,
@@ -244,7 +261,7 @@ export function liveConnection(path, csrf, onState, onError, {editing = false, o
       const frame = scrollFrame;
       scrollFrame = null;
       scrollSent = performance.now();
-      if (frame && socket?.readyState === 1) socket.send(JSON.stringify(frame));
+      if (frame && socket?.readyState === 1) socket.send(encoded(frame));
     }, Math.max(0, scrollSent + rate - performance.now()));
   }
   // Éppen húzott vonal (új vonal vagy áthelyezett vonalvég) a többieknek: a két vég ({node, anchor, at} vagy {point}),
@@ -254,9 +271,9 @@ export function liveConnection(path, csrf, onState, onError, {editing = false, o
     if (!ends) {
       if (wireTimer != null) { clearTimeout(wireTimer); wireTimer = null; }
       // Elkészült vonalnál a még el nem küldött utolsó helyzet előbb megy (a többiek a végső helyén látják).
-      if (commit && wireFrame && socket?.readyState === 1) socket.send(JSON.stringify(wireFrame));
+      if (commit && wireFrame && socket?.readyState === 1) socket.send(encoded(wireFrame));
       wireFrame = null; wireSent = -Infinity;
-      if (socket?.readyState === 1) socket.send(JSON.stringify(commit ? {wire: false, commit: true} : {wire: false}));
+      if (socket?.readyState === 1) socket.send(encoded(commit ? {wire: false, commit: true} : {wire: false}));
       return;
     }
     wireFrame = {wire: true, ...ends};
@@ -266,7 +283,7 @@ export function liveConnection(path, csrf, onState, onError, {editing = false, o
       const frame = wireFrame;
       wireFrame = null;
       wireSent = performance.now();
-      if (frame && socket?.readyState === 1) socket.send(JSON.stringify(frame));
+      if (frame && socket?.readyState === 1) socket.send(encoded(frame));
     }, Math.max(0, wireSent + rate - performance.now()));
   }
   // Élő weboldal (docs/web-elo-ablak-plan.md): előadás közben a vezető aloldala / görgetése
@@ -279,7 +296,7 @@ export function liveConnection(path, csrf, onState, onError, {editing = false, o
     const frame = pending;
     pending = null;
     if (!frame || socket?.readyState !== 1 || socket.bufferedAmount > 4096) return;
-    socket.send(JSON.stringify(frame));
+    socket.send(encoded(roundedMotion(frame)));
     nextFrame = performance.now() + rate;
   }
   function motion(frame) {
@@ -296,21 +313,21 @@ export function liveConnection(path, csrf, onState, onError, {editing = false, o
   // erről ismeri fel). false: most nem küldhető (nincs kapcsolat) – a hívó ilyenkor ment.
   function typing(frame) {
     if (socket?.readyState !== 1) return false;
-    if (audience) socket.send(JSON.stringify({typing: true, ...frame}));
+    if (audience) socket.send(encoded({typing: true, ...frame}));
     return true;
   }
   function endMotion(node, revision) {
     clearTimeout(timer);
     timer = null;
     pending = null;
-    if (socket?.readyState === 1 && audience) socket.send(JSON.stringify({node, revision}));
+    if (socket?.readyState === 1 && audience) socket.send(encoded({node, revision}));
   }
   // A húzott csoport (csoportzár) mozgásának vége: a többieknél a közös eltolás megszűnik.
   function endGroupMotion(revision) {
     clearTimeout(timer);
     timer = null;
     pending = null;
-    if (socket?.readyState === 1 && audience) socket.send(JSON.stringify({grab: true, revision}));
+    if (socket?.readyState === 1 && audience) socket.send(encoded({grab: true, revision}));
   }
   // Minden kérés időkorlátos (docs/szinkron-modositasok-plan.md, 3b fázis): egy válasz nélkül maradt kérés ne állítsa
   // meg a szerkesztő sorát (kijelölés, mentés). A hosszú lekérdezés a szerveren 12 mp-ig vár, a korlátja ezért 30 mp.
@@ -397,11 +414,11 @@ export function liveConnection(path, csrf, onState, onError, {editing = false, o
   }
   // Lézer pointer vonásának pontjai (laser.js); kapcsolat nélkül elvesznek, csak a helyi rajz látszik.
   function laser(frame) {
-    if (socket?.readyState === 1) socket.send(JSON.stringify(frame));
+    if (socket?.readyState === 1) socket.send(encoded(frame));
   }
   // Előadás: a keret az előadótól a WebSocketen megy (munkalap-koordinátában: [x, y, szélesség, magasság]).
   function present(rect) {
-    if (socket?.readyState === 1) socket.send(JSON.stringify({present: true, rect}));
+    if (socket?.readyState === 1) socket.send(encoded({present: true, rect}));
   }
   // A szerver újraindulása után (a munkamenet memóriában volt) új CSRF-token jár; a kapcsolat ezt veszi át, újratöltés nélkül.
   const setToken = token => { headers["X-CSRF-Token"] = token; };

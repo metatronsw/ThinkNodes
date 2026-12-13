@@ -1,3 +1,8 @@
+- 2026-12-14 · A foglalási üzenetek (más kijelölte / fogja, elvették tőlem) 3 mp után eltűnnek, és kiírják, mennyi tétlenség után vehető át a kijelölés.
+- 2026-12-14 · A megosztott mutató nem csúszik el, ha az egér áll, de a nézet változik (pásztázás, nagyítás, a kijelöléskor nyíló panel): a mutató munkalappontja ilyenkor is újra megy.
+- 2026-12-14 · A kijelölő téglalap a többieknél is látszik a felhasználó színével (a mutatómegosztással együtt, ugyanabban a keretben).
+- 2026-12-14 · A gyakori WebSocket-keretek rövid kulcsokkal (Public/frame-keys.js), tizedre kerekített koordinátákkal és 6 karakteres résztvevő-azonosítóval mennek; a mutatókeret a megjelenés adatait csak az első alkalommal viszi (pl. mutató 189 → 42 bájt).
+- 2026-12-14 · A csak vonalakból álló többes kijelölés húzása is élőben látszik a többieknél (eddig csak egy vonalnál vagy dobozzal együtt).
 - 2026-12-13 · A megosztott mutató vonalvég, új vonal, szabad vonal, kettéválasztás és átméretezés húzásakor is a húzott véghez / sarokhoz kötve, a többiek simított mozgásával együtt jelenik meg.
 - 2026-12-13 · MCP: a `selections` a többes kijelölés vonalait is visszaadja (`lines`), a `request_selection` eredménye is.
 - 2026-12-13 · A kilépések a többiek várakozó lekérdezését összevonva (150 ms-on belül egyszer) ébresztik, nem kilépésenként.
