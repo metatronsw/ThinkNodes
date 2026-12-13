@@ -95,7 +95,7 @@ export function forfeitNodes(list, base, ids) {
 // `onRestart`: a szerver frissítés miatt leállni készül (a hosszú lekérdezés `restarting`-gal válaszol). A szerkesztő ilyenkor
 // azonnal elküldi a mentetlen változásait; utána a kapcsolat „ready”-t jelez (a szerver legfeljebb néhány mp-et vár erre),
 // és az `onError` a frissítésről szóló hibával hívódik, amíg az új szerver nem válaszol (más `server` azonosítóval).
-export function liveConnection(path, csrf, onState, onError, {editing = false, onMotion, onCursor, onCells, onScroll, onWire, onLaser, onPresent, onChat, onPeople, onWeb, onRestart, onMoved, rate = 100} = {}) {
+export function liveConnection(path, csrf, onState, onError, {editing = false, onMotion, onCursor, onCells, onScroll, onWire, onLaser, onPresent, onChat, onPeople, onWeb, onRestart, onMoved, onPatch, rate = 100} = {}) {
   const client = Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, "0")).join("");
   const headers = {"Content-Type": "application/json", "X-CSRF-Token": csrf, "X-Worksheet-Client": client};
   let controller;
@@ -149,6 +149,7 @@ export function liveConnection(path, csrf, onState, onError, {editing = false, o
     opened.onmessage = event => { if (socket !== opened) return;
       const frame = JSON.parse(event.data);
       if (frame.moved) onMoved?.(frame.moved);   // a lapot áthelyezték / átnevezték: az új címe
+      else if (frame.patch) onPatch?.(frame.patch);   // más mentésének különbsége (sheet-patch.js)
       else if (frame.cursor) onCursor?.(frame);
       else if (frame.laser) onLaser?.(frame);
       else if (frame.present) onPresent?.(frame);

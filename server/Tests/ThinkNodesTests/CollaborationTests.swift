@@ -750,3 +750,114 @@ import ThinkMcp
     let committed = try #require(frame(#"{"wire":false,"commit":true}"#)?.relay())
     #expect(committed("c1", "#000").contains(#""commit":true"#))
 }
+
+/// Módosításalapú szinkron, 2. fázis (docs/szinkron-modositasok-plan.md): a mentés különbsége a szobanaplóba kerül, a
+/// lemaradt kliens onnan pótol; a mentés csak a WebSocket nélküli résztvevő hosszú lekérdezését ébreszti, a jelenlét
+/// változata nem változik; visszaállításnál a napló megszakad.
+@Test func savesAreLoggedAsPatchesForCatchUp() async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent("thinknodes-patchlog-\(UUID())")
+    defer { try? FileManager.default.removeItem(at: root) }
+    let store = try WorksheetStore(root: root)
+    let live = Collaboration(store: store)
+    let path = try WorksheetPath(["naplo"])
+    let user = User(name: "anna", role: .admin, passwordHash: "")
+    var sheet = try store.open(path, user: user)
+    let loop = MultiThreadedEventLoopGroup.singleton.next()
+    func poll(_ client: String, since: String? = nil) throws -> (LiveState, EventLoopFuture<Void>?) {
+        try live.presence(path, user: user, client: client, action: "poll", node: nil, since: since, loop: loop, editing: true)
+    }
+    let first = sheet.revision
+    // Mentés előtt: a mostani sorszámnál nincs pótolnivaló, régebbinél a teljes lap kell (410).
+    #expect(try live.changes(path, since: first, user: user).patches.isEmpty)
+    #expect(throws: Abort.self) { try live.changes(path, since: first - 1, user: user) }
+    _ = try poll("a")
+    let joined = try poll("b").0
+    let initial = sheet
+    sheet.nodes = [Idea(id: "egy", text: "Egy", position: Point(x: 0, y: 0))]
+    sheet = try live.update(path, sheet: sheet, user: user, client: "a")
+    // A WebSocket nélküli „b” hosszú lekérdezése a mentésre visszatér; a jelenlét változata marad.
+    let waiting = try #require(try poll("b", since: joined.version).1)
+    sheet.nodes[0].position = Point(x: 64, y: 32)
+    sheet.title = "Új cím"
+    sheet = try live.update(path, sheet: sheet, user: user, client: "a")
+    try await waiting.get()
+    let after = try poll("b").0
+    #expect(after.version == joined.version && after.revision == sheet.revision)
+    let all = try live.changes(path, since: first, user: user)
+    #expect(all.revision == sheet.revision)
+    #expect(all.patches.map(\.from) == [first, first + 1] && all.patches.map(\.rev) == [first + 1, first + 2])
+    #expect(all.patches[0].nodes.map(\.id) == ["egy"] && all.patches[0].sheet == nil)
+    #expect(all.patches[1].nodes.first?.position == Point(x: 64, y: 32) && all.patches[1].sheet?.title == "Új cím")
+    // A különbségek sorban alkalmazva a mentett lapot adják.
+    var rebuilt = all.patches.reduce(initial) { $1.applied(to: $0) }
+    rebuilt.revision = sheet.revision
+    #expect(rebuilt == sheet)
+    // Részleges pótlás, naprakész kliens, ismeretlen sorszám.
+    #expect(try live.changes(path, since: first + 1, user: user).patches.map(\.rev) == [first + 2])
+    #expect(try live.changes(path, since: sheet.revision, user: user).patches.isEmpty)
+    #expect(throws: Abort.self) { try live.changes(path, since: first - 1, user: user) }
+    #expect(throws: Abort.self) { try live.changes(path, since: sheet.revision + 1, user: user) }
+    // A szétküldött keret a különbséget viszi, oda-vissza egyezően.
+    struct Frame: Decodable { let patch: WorksheetPatch }
+    let frame = try #require(Collaboration.patchFrame(all.patches[1]))
+    #expect(try JSONDecoder().decode(Frame.self, from: Data(frame.utf8)).patch == all.patches[1])
+    // Belső író (kliens nélkül, pl. MCP): ugyanúgy a naplóba kerül.
+    sheet.nodes.append(Idea(id: "ketto", text: "Kettő", position: Point(x: 300, y: 0)))
+    sheet = try live.update(path, sheet: sheet, user: user, client: nil)
+    #expect(try live.changes(path, since: first, user: user).patches.count == 3)
+    // Visszaállítás: a napló megszakad, a jelenlét változata is új (mindenki a teljes lapot tölti le).
+    let before = sheet.revision
+    var restored = initial
+    restored.revision = sheet.revision
+    sheet = try live.update(path, sheet: restored, user: user, client: nil, restoring: true)
+    #expect(sheet.resetRevision == sheet.revision)
+    #expect(throws: Abort.self) { try live.changes(path, since: before, user: user) }
+    #expect(try live.changes(path, since: sheet.revision, user: user).patches.isEmpty)
+    #expect(try poll("b").0.version != joined.version)
+    // A visszaállítás utáni mentés új láncot kezd.
+    sheet.title = "Folytatás"
+    let resumed = sheet.revision
+    sheet = try live.update(path, sheet: sheet, user: user, client: "a")
+    #expect(try live.changes(path, since: resumed, user: user).patches.map(\.rev) == [sheet.revision])
+    // A szoba bezárásával a napló megszűnik.
+    _ = try live.presence(path, user: user, client: "a", action: "leave", node: nil, since: nil, loop: loop)
+    _ = try live.presence(path, user: user, client: "b", action: "leave", node: nil, since: nil, loop: loop)
+    #expect(throws: Abort.self) { try live.changes(path, since: resumed, user: user) }
+    #expect(try live.changes(path, since: sheet.revision, user: user).patches.isEmpty)
+}
+
+/// A pótlás-végpont (`GET /api/worksheet-changes/…?since=`): jogosultság, mint a lap letöltésénél; 410, ha a napló nem ér vissza.
+@Test func worksheetChangesEndpoint() async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent("thinknodes-changes-\(UUID())")
+    defer { try? FileManager.default.removeItem(at: root) }
+    let store = try WorksheetStore(root: root)
+    let password = UUID().uuidString
+    try store.setUser(name: "admin", role: .admin, passwordHash: try Bcrypt.hash(password, cost: 4))
+    let admin = try #require(try store.user(named: "admin"))
+    var sheet = try store.open(try WorksheetPath(["zart"]), user: admin)
+    let first = sheet.revision
+    try await withApp(configure: { app in configure(app, store: store) }) { app in
+        let browser = try app.testing()
+        let session = try await login(browser, name: "admin", password: password, path: "zart")
+        let client = String(repeating: "a", count: 32)
+        let headers: HTTPHeaders = ["Cookie": session.cookie, "X-CSRF-Token": session.csrf, "X-Worksheet-Client": client]
+        struct Poll: Content { var action = "poll"; var editing = true }
+        let joined = try await browser.sendRequest(.POST, "/api/presence/\(sheetURL("zart"))", headers: headers) { try $0.content.encode(Poll()) }
+        verify(joined.status == .ok, "\(joined.status)")
+        sheet.nodes = [Idea(id: "egy", text: "Egy", position: Point(x: 0, y: 0))]
+        var saveHeaders = headers
+        saveHeaders.add(name: "If-Match", value: "\"\(sheet.revision)\"")
+        let saved = try await browser.sendRequest(.PUT, "/api/worksheet/\(sheetURL("zart"))", headers: saveHeaders) { try $0.content.encode(sheet) }
+        verify(saved.status == .ok, "\(saved.status)")
+        struct Changes: Decodable { let revision: Int; let patches: [WorksheetPatch] }
+        let found = try await get(browser, "/api/worksheet-changes/\(sheetURL("zart"))?since=\(first)", headers: ["Cookie": session.cookie])
+        verify(found.status == .ok && found.headers.first(name: .cacheControl) == "no-store", "\(found.status)")
+        let changes = try JSONDecoder().decode(Changes.self, from: Data(found.body.string.utf8))
+        verify(changes.revision == first + 1 && changes.patches.map(\.rev) == [first + 1] && changes.patches[0].nodes.map(\.id) == ["egy"])
+        // A napló nem ér vissza: 410; hiányzó `since`: 400; belépés nélkül a zárt lap nem olvasható.
+        verify(try await get(browser, "/api/worksheet-changes/\(sheetURL("zart"))?since=\(first - 1)", headers: ["Cookie": session.cookie]).status == .gone)
+        verify(try await get(browser, "/api/worksheet-changes/\(sheetURL("zart"))", headers: ["Cookie": session.cookie]).status == .badRequest)
+        let anonymous = try await get(browser, "/api/worksheet-changes/\(sheetURL("zart"))?since=\(first)")
+        verify(anonymous.status != .ok && !anonymous.body.string.contains("\"egy\""), "\(anonymous.status)")
+    }
+}

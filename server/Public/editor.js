@@ -7,7 +7,8 @@ import {chooseRemoval, openFileBrowser} from "./file-browser.js";
 import {askName} from "./name-dialog.js";
 import {askTags} from "./tag-dialog.js";
 import {chooseZip, exportPackage, importPackage, isPackageZip} from "./package.js";
-import {decodeWorksheet, encodeWorksheet, sharedPart, instanceOwnKeys} from "./worksheet-json.js?v=3";
+import {decodeWorksheet, encodeWorksheet, sharedPart, instanceOwnKeys} from "./worksheet-json.js?v=4";
+import {applyPatch, decodePatch} from "./sheet-patch.js?v=1";
 import {sharedMouse} from "./mouse.js?v=7";
 import {cursorSharing, useAccountCursorSharing} from "./presence.js?v=2";
 import {sharedLaser} from "./laser.js?v=6";
@@ -21,7 +22,7 @@ import {sketchSeed, sketchOutline, sketchPaths, sketchShift, stickyColor} from "
 import {showTooltip, hideTooltip} from "./tooltip.js";
 import "./peer-popup.js?v=3";
 import {justifyRows, justifyShifts} from "./justify.js?v=7";
-import {forfeitNodes, liveConnection, rebaseWorksheet} from "./collaboration.js?v=8";
+import {forfeitNodes, liveConnection, rebaseWorksheet} from "./collaboration.js?v=9";
 import {worksheetLink, linkIcons, openExternalLink} from "./links.js";
 import {indentLines} from "./text-indent.js?v=1";
 import {centeringShift, commandGhost, commandRows as listCommandRows, completeCommand, duplicateGroups, isolatedBoxes, linesOf, objectKinds, objectsOfKind, parseCommand, shiftSheet, shortestPaths} from "./commands.js?v=6";
@@ -2359,8 +2360,8 @@ createApp({
       return next;
     }
 
-    async function refresh() {
-      const latest = decodeWorksheet(await (await checked(await fetch(endpoint))).json());
+    // A szerver lapjának (`latest`) átvétele: a helyi, még nem mentett módosítások ráépülnek (rebaseWorksheet).
+    function adoptLatest(latest) {
       if (latest.revision <= baseline.revision) return;
       if (latest.resetRevision > baseline.revision) { discardDrafts(latest); return; }
       alignForfeited(baseline);
@@ -2383,6 +2384,42 @@ createApp({
         preview.value = null;
       }
       if (selected.value && !(selected.value.kind === "node" ? nodeMap : edgeMap).value.has(selected.value.id)) clearSelection();
+    }
+    // A teljes lap letöltése (megnyitás utáni újraszinkron, visszaállítás, és ha a különbségek nem érhetők el).
+    async function refresh() {
+      adoptLatest(decodeWorksheet(await (await checked(await fetch(endpoint))).json()));
+    }
+    // Módosításalapú szinkron (docs/szinkron-modositasok-plan.md, 2. fázis): más mentése különbségként érkezik a
+    // WebSocketen (`from` → `rev`), és hálózati letöltés nélkül épül a nyugtázott lapra. Csak a soron következő
+    // alkalmazható; kimaradt különbségnél pótlás a szobanaplóból (catchUp). `tnPerf.sync: "full"`: a régi út (minden
+    // változásnál a teljes lap letöltése).
+    function adoptPatch(patch) {
+      if (patch.from !== baseline.revision) return false;
+      const latest = applyPatch(baseline, decodePatch(patch));
+      latest.revision = patch.rev;
+      adoptLatest(latest);
+      return true;
+    }
+    // Pótlás: a lemaradt lap a szobanaplóból (csak a különbségek); ha a napló nem ér vissza addig (410), a teljes lap.
+    async function catchUp() {
+      if (perfOptions.sync !== "full") {
+        const response = await fetch("/api/worksheet-changes/" + path + "?since=" + baseline.revision, {cache: "no-store"});
+        if (response.ok) {
+          const {revision, patches} = await response.json();
+          for (const patch of patches) adoptPatch(patch);
+          if (baseline.revision >= revision) return;
+        }
+      }
+      await refresh();
+    }
+    function receivePatch(patch) {
+      enqueue(async () => {
+        if (patch.rev <= baseline.revision) return;
+        if (perfOptions.sync === "full" || !adoptPatch(patch)) await catchUp();
+        settleWires();
+        motions.value = new Map([...motions.value].filter(([id, frame]) =>
+          frame.revision === board.value.revision && occupied(id)));
+      }).catch(() => {});   // hálózati hiba: a hosszú lekérdezés következő állapota újra pótol
     }
 
     // A kurzormegosztás bejelentkezve a fiókhoz kötődik (UserPreferences.cursorShare), minden böngészőben ugyanaz.
@@ -2755,7 +2792,7 @@ createApp({
       receivePresentation(state.presentation);
       resumePresentation(state);
       if (state.revision > baseline.revision) await enqueue(async () => {
-        if (state.revision > baseline.revision) { await refresh(); settleWires(); }
+        if (state.revision > baseline.revision) { await catchUp(); settleWires(); }
       });
       motions.value = new Map([...motions.value].filter(([id, frame]) =>
         frame.revision === board.value.revision && occupied(id)));
@@ -2784,7 +2821,7 @@ createApp({
       if (inspector.value?.kind === "node") inspectNothing();
       // A hálózati hiba (böngészőnként más nyers szöveg) egy közös üzenet; az ismétlődő újrapróbálás ugyanazt írja.
       problem.value = networkFailure.test(error.message ?? "") ? connectionLost : error.message;
-    }, {editing: !readOnly, onCursor: mouse?.receive, onLaser: laser.receive, onPresent: receivePresentFrame, onChat: chat?.receive, onPeople: list => { projectPeople.value = list; }, onMotion: receiveMotion, onCells: receiveCells, onScroll: receiveScroll, onWire: receiveWire, onWeb: receiveWeb, onRestart: flushBeforeRestart, onMoved: sheetMoved, rate: Number(perfOptions.rate) || Number(motionRate) || 100});
+    }, {editing: !readOnly, onCursor: mouse?.receive, onLaser: laser.receive, onPresent: receivePresentFrame, onChat: chat?.receive, onPeople: list => { projectPeople.value = list; }, onMotion: receiveMotion, onCells: receiveCells, onScroll: receiveScroll, onWire: receiveWire, onWeb: receiveWeb, onRestart: flushBeforeRestart, onMoved: sheetMoved, onPatch: receivePatch, rate: Number(perfOptions.rate) || Number(motionRate) || 100});
 
     // Az éppen húzott vonal a többieknek (új vonal, vonalvég áthelyezése; bármely dobozok között): a két vég – doboz, a
     // dobozon belüli horgony (élő .web elem) és hely, vagy szabad pont –, a küldés ütemében (`rate`). Változatlan végeknél
@@ -2902,7 +2939,7 @@ createApp({
             heldEdge = edge;
             held.value = id;
             takeParticipants(state);
-            if (state.revision > baseline.revision) await refresh();
+            if (state.revision > baseline.revision) await catchUp();
           }
           if (ticket !== selectionRequest) return false;
           if (id) selected.value = {kind: "node", id};
@@ -6459,7 +6496,7 @@ createApp({
           const result = await fetch(endpoint, {method: "PUT", headers: {"Content-Type": "application/json",
             "X-CSRF-Token": csrf, "X-Worksheet-Client": live.client, "If-Match": '"' + baseline.revision + '"'},
             body: JSON.stringify(encodeWorksheet(submitted))});
-          if (result.status === 412) { await refresh(); continue; }
+          if (result.status === 412) { await catchUp(); continue; }
           if (result.status === 409 || result.status === 423) {
             const state = await live.snapshot();
             takeParticipants(state);

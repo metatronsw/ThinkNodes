@@ -220,11 +220,36 @@ final class Collaboration: @unchecked Sendable {
         var revision = 0
         var version = UUID().uuidString
         var peers: [String: Peer] = [:]
+        /// Szobanapló (docs/szinkron-modositasok-plan.md, 2. fázis): az utolsó mentések különbségei, hézag nélküli
+        /// `from` → `rev` láncban. A lemaradt kliens ebből pótol (`changes`); ha a lánc megszakad (visszaállítás, a
+        /// szobát megkerülő írás), a napló kiürül, és a kliens a teljes lapot tölti le.
+        var log: [WorksheetPatch] = []
+        static let logLimit = 500
+        /// A naplóban tartott dobozok és vonalak felső korlátja (egy nagy csoportos mozgatás sok objektumot visz).
+        static let logWeight = 20_000
+
+        mutating func record(_ patch: WorksheetPatch) {
+            if let last = log.last, last.rev != patch.from { log.removeAll() }
+            log.append(patch)
+            var weight = log.reduce(0) { $0 + $1.nodes.count + $1.edges.count }
+            while log.count > 1 && (log.count > Room.logLimit || weight > Room.logWeight) {
+                weight -= log[0].nodes.count + log[0].edges.count
+                log.removeFirst()
+            }
+        }
 
         mutating func changed() {
             version = UUID().uuidString
             for id in Array(peers.keys) {
                 peers[id]?.waiter?.succeed(())
+                peers[id]?.waiter = nil
+            }
+        }
+
+        /// Csak a megadott résztvevők hosszú lekérdezése tér vissza; a szoba változata marad (a jelenlét nem változott).
+        mutating func wake(_ matching: (Peer) -> Bool) {
+            for (id, peer) in peers where matching(peer) {
+                peer.waiter?.succeed(())
                 peers[id]?.waiter = nil
             }
         }
@@ -438,6 +463,7 @@ final class Collaboration: @unchecked Sendable {
                         checkpoint.revision = board.revision
                         board = try store.update(path, worksheet: checkpoint, user: user, restoring: true, unlocks: unlocks)
                         room.revision = board.revision
+                        room.log.removeAll()
                         pages.publish(.content, at: path)
                         store.scheduleThumbnail(path)
                         for id in Array(room.peers.keys) {
@@ -662,7 +688,9 @@ final class Collaboration: @unchecked Sendable {
             var snapshotsBefore: [String: String] = [:]
             // Az AI ügynök által átvett kijelölések (résztvevő → doboz); csak sikeres mentés után szűnnek meg.
             var taken: [(peer: String, node: String)] = []
+            var before: Worksheet?
             let saved = try store.update(path, worksheet: sheet, user: user, restoring: restoring, unlocks: unlocks) { current in
+                before = current
                 snapshotsBefore = Self.webSnapshots(current)
                 // Visszaállításkor a más által kijelölt dobozok nem akadályoznak; a kijelölések alább megszűnnek.
                 if restoring { return }
@@ -697,9 +725,11 @@ final class Collaboration: @unchecked Sendable {
                 room.revision = saved.revision
                 let ids = Set(saved.nodes.map(\.id))
                 let edges = Set(saved.edges.map(\.id))
+                // Változott-e a jelenlét (foglalás, átvétel): csak ekkor kell mindenkinek új állapot a hosszú lekérdezésen.
+                var presenceChanged = false
                 for (id, peer) in room.peers {
-                    if let node = peer.node, restoring || !ids.contains(node) { room.peers[id]?.node = nil }
-                    if let edge = peer.edge, restoring || !edges.contains(edge) { room.peers[id]?.edge = nil }
+                    if let node = peer.node, restoring || !ids.contains(node) { room.peers[id]?.node = nil; presenceChanged = true }
+                    if let edge = peer.edge, restoring || !edges.contains(edge) { room.peers[id]?.edge = nil; presenceChanged = true }
                 }
                 for item in taken where room.peers[item.peer]?.node == item.node {
                     let own = room.peers[item.peer]?.name == user?.name
@@ -707,9 +737,27 @@ final class Collaboration: @unchecked Sendable {
                     room.peers[item.peer]?.edge = nil
                     room.peers[item.peer]?.idle = false
                     room.peers[item.peer]?.lost = LostHold(node: item.node, by: user?.name ?? "", agent: true, own: own ? true : nil)
+                    presenceChanged = true
                 }
-                if !room.peers.values.contains(where: \.editing) { room.checkpoint = nil }
-                room.changed()
+                if room.checkpoint != nil, !room.peers.values.contains(where: \.editing) { room.checkpoint = nil; presenceChanged = true }
+                // A mentés különbsége a többieknek a WebSocketen megy (a mentő a választ kapja); a hosszú lekérdezés csak
+                // annál tér vissza, akinek nincs élő WebSocketje (ő a naplóból pótol: `changes`). Visszaállításnál és túl
+                // nagy különbségnél nincs keret: a napló megszakad, mindenki a teljes lapot tölti le (mint eddig).
+                var frame: String?
+                if !restoring, let before, before.revision + 1 == saved.revision {
+                    var patch = WorksheetPatch.between(before, saved)
+                    patch.from = before.revision
+                    patch.rev = saved.revision
+                    frame = Self.patchFrame(patch)
+                    if frame != nil { room.record(patch) }
+                }
+                if let frame {
+                    for (id, peer) in room.peers where id != client { peer.socket?.send(frame) }
+                    if presenceChanged { room.changed() } else { room.wake { $0.socket == nil } }
+                } else {
+                    room.log.removeAll()
+                    room.changed()
+                }
                 rooms[path.url] = room
             }
             pages.publish(.content, at: path)
@@ -717,6 +765,31 @@ final class Collaboration: @unchecked Sendable {
             // akkor is, ha valaki bent van a lapon (az oldaltérkép .web dobozán a pillanatkép látszik).
             store.scheduleThumbnail(path, urgent: Self.webSnapshots(saved) != snapshotsBefore)
             return saved
+        }
+    }
+
+    /// A szétküldött keret: `{"patch": {"from": 41, "rev": 42, …}}` (a kliens: collaboration.js `onPatch`). 1 MiB fölött
+    /// nincs keret (a teljes lap letöltése olcsóbb, mint egy ekkora különbség feldolgozása minden kliensen).
+    static func patchFrame(_ patch: WorksheetPatch) -> String? {
+        struct Frame: Encodable { let patch: WorksheetPatch }
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.withoutEscapingSlashes]
+        guard let data = try? encoder.encode(Frame(patch: patch)), data.count <= 1 << 20 else { return nil }
+        return String(decoding: data, as: UTF8.self)
+    }
+
+    /// A `since` sorszám óta történt mentések különbségei a szobanaplóból (a lemaradt vagy WebSocket nélküli kliens
+    /// pótlása). 410, ha a napló már nem ér vissza addig (vagy megszakadt): a kliens a teljes lapot tölti le.
+    func changes(_ path: WorksheetPath, since: Int, user: User?, unlocks: Set<String> = []) throws -> (revision: Int, patches: [WorksheetPatch]) {
+        // Jogosultság: mint a lap letöltésénél.
+        let board = try store.load(path, user: user, unlocks: unlocks)
+        return try lock.withLock {
+            let log = rooms[path.url]?.log ?? []
+            if let last = log.last, let revision = last.rev {
+                if since == revision { return (revision, []) }
+                if let first = log.firstIndex(where: { $0.from == since }) { return (revision, Array(log[first...])) }
+            } else if since == board.revision { return (board.revision, []) }
+            throw Abort(.gone)
         }
     }
 

@@ -988,6 +988,24 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
         return response
     }
 
+    // A `since` sorszám óta történt mentések különbségei (docs/szinkron-modositasok-plan.md 4.4): a lemaradt kliens
+    // pótlása a szobanaplóból; 410, ha a napló nem ér vissza addig (a kliens ekkor a teljes lapot kéri).
+    app.get("api", "worksheet-changes", "**") { req async throws -> Response in
+        struct Changes: Encodable { let revision: Int; let patches: [WorksheetPatch] }
+        let identity = try session(req, store: store)
+        let path = try await store.sheetPath(req)
+        guard let since = req.query[Int.self, at: "since"] else { throw Abort(.badRequest) }
+        let found = try await req.application.threadPool.runIfActive {
+            try live.changes(path, since: since, user: identity.user, unlocks: identity.unlocks)
+        }
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.withoutEscapingSlashes]
+        let result = response(String(decoding: try encoder.encode(Changes(revision: found.revision, patches: found.patches)), as: UTF8.self),
+                              type: "application/json; charset=utf-8")
+        result.headers.replaceOrAdd(name: .cacheControl, value: "no-store")
+        return result
+    }
+
     application.webSocket("api", "motion", "**", maxFrameSize: 512) { req, socket in
         guard let path = try? store.sheetPath(req.parameters.getCatchall()) else { socket.close(promise: nil); return }
         socket.onText { socket, client in live.attach(socket, path: path, client: client) }

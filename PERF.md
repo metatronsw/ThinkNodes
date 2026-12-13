@@ -176,6 +176,7 @@ lenyomástól a következő kirajzolt képkockáig.
 | `webSuspended` | `24` | A felfüggesztett (memóriában tartott, megállított, rejtett) .web ablakok legnagyobb száma; `0`: a kijelölésből kikerült ablak azonnal kiürül (kép). |
 | `webBudget` | a gép memóriájából | A betöltött .web ablakok becsült memóriakerete MB-ban (alapból `navigator.deviceMemory` × 100, 200–800; Safariban 400). Ablakonként 25 MB + 20 MB / 1000 elem; efölött a legrégebben használt passzív lesz. |
 | `motionLerp` | `true` | `false`: más felhasználó dobozmozgatása simítás nélkül, üzenetenként ugrik (a 2026-12-03 előtti működés). |
+| `sync` | `"patch"` | `"full"`: más mentése után a teljes lap letöltése (a 2026-12-13 előtti működés); alapból a mentés különbsége a WebSocketen érkezik, és letöltés nélkül épül a lapra (`server/docs/szinkron-modositasok-plan.md`). |
 | `rate` | – | A mozgásüzenetek üteme ms-ban ezen a kliensen (próbához; alapból a szerver `--rate` értéke). |
 | `webProbe` | – | `true`: mérőfelület a próbaszkripteknek (`window.__webProbe`: állapotok, pillanatkép; `web-states-probe.mjs`, `safari-web-states.py`). |
 

@@ -152,6 +152,8 @@ let sheet = {schemaVersion: 3, appearance: {theme:1,palette:1}, creator: "admin"
   node("outside", 340, 0, 100, 80), {...node("auto", -420, 0, 120, 60), fitText: true},
 ], edges: [{id: "one", source: "outside", target: {point: {x: 400, y: 230}}, type: "straight", appearance: "plain"}]};
 let socket, finishPoll, fetchWorksheet;
+let changesReply = null, sheetDownloads = 0;
+const changeRequests = [];
 globalThis.location = new URL("http://localhost/test");
 globalThis.WebSocket = window.WebSocket = class {
   constructor() { socket = this; }
@@ -206,6 +208,12 @@ globalThis.fetch = async (url, options) => {
       checkpointChanged: sheet.revision !== checkpoint.revision,
       participants: [{mine: true, name: "admin", color: "#365bd6", node: selectedNode}]});
   }
+  // Pótlás a szobanaplóból (sheet-patch): alapból nem érhető el (410), ekkor a szerkesztő a teljes lapot tölti le.
+  if (url.startsWith("/api/worksheet-changes/")) {
+    changeRequests.push(url);
+    return changesReply ? Response.json(changesReply) : new Response(null, {status: 410});
+  }
+  if (url.startsWith("/api/worksheet/") && !options?.method) sheetDownloads++;
   if (url.includes("text/canvas")) return Response.json({
     blocks: JSON.parse(options.body).sources.map(source => [{kind: "body", runs: [{text: source}]}]),
   });
@@ -359,6 +367,51 @@ await step("Revízió-értesítés húzás közben", async () => {
   await tick();
   checkpoint = structuredClone(sheet);
 
+});
+
+await step("Más mentése különbségként érkezik (patch)", async () => {
+  // docs/szinkron-modositasok-plan.md, 2. fázis: a WebSocketen érkező különbség letöltés nélkül épül a lapra.
+  const moveTo = x => {
+    const from = sheet.revision;
+    model("outside").position.x = x;
+    sheet.revision++;
+    return {from, rev: sheet.revision, nodes: encodeWorksheet({nodes: [model("outside")]}).nodes};
+  };
+  const receive = async patch => { socket.onmessage({data: JSON.stringify({patch})}); await tick(); await tick(); };
+  const downloads = sheetDownloads, requests = changeRequests.length;
+  await receive(moveTo(400));
+  assert.equal(graphic("outside").props.transform, "translate(400 0)", "a különbség a lapra került");
+  assert.equal(sheetDownloads, downloads, "nincs teljes letöltés");
+  assert.equal(changeRequests.length, requests, "a soron következő különbséghez pótlás sem kell");
+  // Kimaradt egy különbség: a hiányzó a szobanaplóból jön (egy kérés), teljes letöltés nélkül.
+  const missed = moveTo(410), late = moveTo(420);
+  changesReply = {revision: sheet.revision, patches: [missed, late]};
+  await receive(late);
+  assert.equal(graphic("outside").props.transform, "translate(420 0)", "pótlás a naplóból");
+  assert.equal(sheetDownloads, downloads);
+  assert.equal(changeRequests.length, requests + 1);
+  assert.ok(changeRequests.at(-1).endsWith("?since=" + missed.from), changeRequests.at(-1));
+  // Régi (már ismert) különbség: nem történik semmi.
+  await receive(missed);
+  assert.equal(graphic("outside").props.transform, "translate(420 0)");
+  assert.equal(changeRequests.length, requests + 1);
+  // A napló nem ér vissza (410): a teljes lap töltődik le.
+  changesReply = null;
+  moveTo(430);
+  await receive(moveTo(340));
+  assert.equal(graphic("outside").props.transform, "translate(340 0)", "teljes letöltés a hézag után");
+  assert.equal(sheetDownloads, downloads + 1);
+  // A hosszú lekérdezés állapota újabb sorszámmal: ugyanez a pótlás (itt a naplóból).
+  const polled = moveTo(350);
+  changesReply = {revision: sheet.revision, patches: [polled]};
+  finishPoll(Response.json({participants: [], version: "4", revision: sheet.revision}));
+  await tick(); await tick();
+  assert.equal(graphic("outside").props.transform, "translate(350 0)", "a lekérdezés utáni pótlás");
+  assert.equal(sheetDownloads, downloads + 1);
+  changesReply = null;
+  await receive(moveTo(340));
+  assert.equal(graphic("outside").props.transform, "translate(340 0)");
+  checkpoint = structuredClone(sheet);
 });
 
 const oneWire = () => find(n => n.tag === "g" && n.props["data-edge"] === "one");
