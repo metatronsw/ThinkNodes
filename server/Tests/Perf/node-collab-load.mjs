@@ -10,6 +10,8 @@
 //     --lag=80,40         rossz hálózat proxyn át: késés ± szórás ms (net-proxy.mjs)
 //     --stall=8000,2500   véletlen megakadás: átlagosan ennyi ms-onként, legfeljebb ennyi ms-ig
 //     --drop=10000        a WebSocket bontása átlagosan ennyi ms-onként
+//     --drop-any          távoli HTTPS-célnál a --drop bármelyik kapcsolatot bonthatja (titkosítva a WebSocket nem ismerhető
+//                         fel; nélküle ott nincs bontás). A virtuális résztvevő a megszakadt HTTP-kérést még nem tűri.
 //     --pause=400         szünet egy résztvevő két mozdulata között (ms, átlag)
 //     --type=3            az első ennyi résztvevő húzás helyett gépel: egy fogott doboz szövegét fél másodpercenként élő
 //                         keretként küldi, és a szöveg végén (10 keret után) menti; --type-save: a régi út (minden ütem mentés)
@@ -17,8 +19,10 @@
 //                         szinkronellenőrzésnek észre kell vennie, és a résztvevőnek magától helyre kell állnia
 //     --seed=1            a véletlen választások (doboz, elmozdulás, szünet) magja: azonos maggal hasonló terhelés
 //     --json              a végén egy „JSON {…}” sor az összesítéssel (sync-measure.mjs olvassa)
-//   A cél: TN_BASE (alapból http://localhost:8888); távoli szerverhez pl. TN_BASE=https://példa.hu (ekkor proxy nincs).
+//   A cél: TN_BASE (alapból http://localhost:8888); távoli szerverhez pl. TN_BASE=https://példa.hu (a rontó proxy
+//   távoli HTTPS-cél előtt is megy: a titkosított forgalmat késlelteti, a szerver neve a helyi proxyra oldódik fel).
 // A lap dobozai elmozdulnak: csak próbalapon futtasd (test/szinkron alatt).
+import dns from "node:dns";
 import {startProxy} from "./net-proxy.mjs";
 import {VirtualClient, timing} from "./virtual-client.mjs";
 
@@ -43,8 +47,26 @@ let base = process.env.TN_BASE ?? "http://localhost:8888", proxy = null;
 if (flag("lag") || flag("stall") || flag("drop")) {
   const [delay = 0, jitter = 0] = numbers("lag"), [stallEvery = 0, stallMax = 2500] = numbers("stall"), [dropEvery = 0] = numbers("drop");
   const target = new URL(base);
-  proxy = await startProxy({port: 8890 + (process.pid % 50), target: Number(target.port || 80), host: target.hostname, delay, jitter, stallEvery, stallMax, dropEvery});
-  base = proxy.base;
+  const remote = !["localhost", "127.0.0.1", "[::1]"].includes(target.hostname);
+  if (remote) {
+    // Távoli cél (HTTPS mögötti szerver, előtte névalapú fordított proxyval): a résztvevőknek a szerver SAJÁT nevén és
+    // alapportján kell kérniük (a titkosítás neve, a tanúsítvány és a port nélküli Host fejléc így a valódi). Ezért a
+    // rontó proxy a helyi gép azonos portján figyel, a szerver neve pedig ebben a folyamatban a helyi gépre oldódik
+    // fel; a proxy a szerver IP-címére csatlakozik, és a titkosított forgalmat késlelteti. (macOS-en 1024 alatti
+    // portot rendszergazdai jog nélkül csak minden címen figyelve lehet nyitni.)
+    const port = Number(target.port || (target.protocol === "https:" ? 443 : 80));
+    const address = (await dns.promises.lookup(target.hostname, {family: 4})).address;
+    proxy = await startProxy({port, listen: port < 1024 ? "0.0.0.0" : "127.0.0.1", target: port, host: address, delay, jitter, stallEvery, stallMax, dropEvery, dropAny: !!flag("drop-any")});
+    const lookup = dns.lookup;
+    dns.lookup = (name, options, callback) => {
+      if (name !== target.hostname) return lookup(name, options, callback);
+      if (typeof options === "function") { callback = options; options = {}; }
+      return options?.all ? callback(null, [{address: "127.0.0.1", family: 4}]) : callback(null, "127.0.0.1", 4);
+    };
+  } else {
+    proxy = await startProxy({port: 8890 + (process.pid % 50), target: Number(target.port || 80), host: target.hostname, delay, jitter, stallEvery, stallMax, dropEvery});
+    base = proxy.base;
+  }
 }
 
 const clients = [];

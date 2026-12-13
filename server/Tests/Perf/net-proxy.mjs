@@ -8,8 +8,8 @@
 import net from "node:net";
 import {pathToFileURL} from "node:url";
 
-export function startProxy({port = 8899, target = Number(process.env.TN_PORT ?? 8888), host = "127.0.0.1", delay = 80, jitter = 40,
-                            stallEvery = 0, stallMax = 2500, dropEvery = 0} = {}) {
+export function startProxy({port = 8899, listen = "127.0.0.1", target = Number(process.env.TN_PORT ?? 8888), host = "127.0.0.1", delay = 80, jitter = 40,
+                            stallEvery = 0, stallMax = 2500, dropEvery = 0, dropAny = false} = {}) {
   const stats = {connections: 0, stalls: 0, stalled: 0, drops: 0};
   const sockets = new Set();   // élő WebSocket-kapcsolatok (kliens oldali csatlakozó)
   let stallUntil = 0, closed = false;
@@ -61,7 +61,10 @@ export function startProxy({port = 8899, target = Number(process.env.TN_PORT ?? 
       sockets.add(client);
       client.on("close", () => sockets.delete(client));
     };
-    client.on("data", spot);
+    // Titkosított forgalomban (távoli HTTPS-cél) a WebSocket nem ismerhető fel: `dropAny` mellett bármelyik kapcsolat
+    // bontható – a hosszú lekérdezésé és a folyamatban lévő mentésé is (ez keményebb próba).
+    if (dropAny) { sockets.add(client); client.on("close", () => sockets.delete(client)); }
+    else client.on("data", spot);
     pipe(client, upstream);
     pipe(upstream, client);
     upstream.on("error", () => client.destroy());
@@ -75,7 +78,7 @@ export function startProxy({port = 8899, target = Number(process.env.TN_PORT ?? 
   });
   return new Promise((resolve, reject) => {
     server.once("error", reject);
-    server.listen(port, "127.0.0.1", () => resolve({port, base: "http://localhost:" + port, stats, close}));
+    server.listen(port, listen, () => resolve({port, base: "http://localhost:" + port, stats, close}));
   });
 }
 

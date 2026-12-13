@@ -500,3 +500,58 @@ Tesztek: a teljes `./test.sh --swift` kör 368 teszt rendben (új: `typingFrameV
 editor` rendben; `gestures.mjs` 47 szakasz (új: „Gépelés közben nincs mentés: élő keret megy, a szöveg végén egy
 mentés”, „Más gépelt szövege élőben látszik (typing)”); `live-frames-check.mjs` rendben (új: a gépelt keret csak a
 fogott doboz szövegmezőjére megy át, 512 bájtnál nagyobb is, a lap sorszáma nem változik).
+
+### Próba a másodlagos Fedora szerveren, valódi hálózaton (2026-12-13, 1.78, `029898c`)
+
+Hol: `thinknodes.nete.hu` (másodlagos szerver; systemd-nspawn konténer osztott gépen: 2 × Xeon Silver 4110, 32 szál,
+a konténernek nincs processzor- vagy memóriakorlátja; a gép terhelése a próba alatt 10–18 volt, jórészt más
+konténerektől). Release build (a szerver saját fordítása), előtte névalapú fordított proxy (HTTPS). A Mac és a szerver
+között a körút kb. 16 ms (ping 9–25 ms). Az éles szolgáltatás a próba idejére (17:19–17:27) tesztmódban futott
+(`--test --host:0.0.0.0`, `THINKNODES_SAVE_LOG=1`), utána visszaállt az eredeti indításra. A virtuális résztvevők a
+Macről futottak (`TN_BASE=https://thinknodes.nete.hu node Tests/Perf/node-collab-load.mjs …`), a próbalapok futásonként
+frissen feltöltve (`test/szinkron`).
+
+| futás | mentett | forgalom / mozdulat | kijelölés: átlag / 95% / max (ms) | mentés: átlag / 95% / max (ms) | pótlás | konvergencia, szinkron |
+|---|---|---|---|---|---|---|
+| A: 5 résztvevő, 300 doboz, 15 mp | 87 | 13,3 KB | 40,3 / 61,5 / 112 | 53,3 / 75,8 / 114,2 | 0 | rendben, 5 / 5 |
+| C: 10 résztvevő, 1000 doboz, 15 mp | 142 | 39,5 KB | 96 / 212 / 923,2 | 132,9 / 233,7 / 998,3 | 1 | rendben, 10 / 10 |
+| C megismételve | 154 | 37,9 KB | 72,9 / 144,8 / 373,9 | 105,1 / 211 / 379,6 | 2 | rendben, 10 / 10 |
+| T: 10 gépelő, 1000 doboz, 20 mp | 40 mentés, 359 élő keret | – | 141,8 / 253,4 / 253,4 | 131,9 / 251,9 / 269,3 | 0 | rendben, 10 / 10 |
+| B: A rontó proxyn át (80 ± 40 ms, megakadás), 20 mp | 58 | 17,2 KB | 316,2 / 920,2 / 1954,9 | 372,1 / 1329 / 1906,1 | 9 | rendben, 5 / 5 |
+| C rontó proxyn át, 20 mp | 104 | 51,7 KB | 364,1 / 1297,4 / 1669,3 | 415,5 / 1462 / 1657,1 | 25 | rendben, ítélet nem érkezett (0 / 10, eltérés 0) |
+| T rontó proxyn át, 20 mp | 40 mentés | – | 334,6 / 435,8 / 435,8 | 563,9 / 1258,1 / 1289,8 | 0 | rendben, 10 / 10 |
+
+Sorszám-ütközés (412), elutasított vagy feladott mentés egyik futásban sem volt; teljes lap csak megnyitáskor ment
+(résztvevőnként egy). A helyi (debug szerver, hálózat nélkül) megfelelő számok: A 95 mozdulat, 12,7 KB; C 165 mozdulat,
+35,2 KB, kijelölés 52,7 / 129,1 ms, mentés 93,4 / 194,6 ms.
+
+A szerver saját mentésideje a naplóból (`save:` sorok, a próba minden futása együtt):
+
+| | 300 doboz (145 mentés) átlag / 95% / max | 1000 doboz (520 mentés) átlag / 95% / max |
+|---|---|---|
+| a teljes különbség-mentés | 22,9 / 37,5 / 81,1 ms | 59,7 / 132,2 / 796,7 ms |
+| ebből várakozás a lap zárjára | 1,9 / 11,7 / 50,4 ms | 21,4 / 84,2 / 740,6 ms |
+| a tároló mentése | 12,1 / 18,3 / 28,6 ms | 24,0 / 36,0 / 692,5 ms |
+| ebből a közös zár alatt (jog, sorszám + rögzítés) | 3,5 + 4,1 ms | 6,0 + 5,0 ms |
+
+A szolgáltatás a próba 7 perc 46 mp-e alatt 2 perc 12 mp processzoridőt használt, a memória csúcsa 269,5 MB.
+
+Megfigyelések:
+
+- **Egy kiugró mentés** a nagy lap első futásának elején (17:19:49): a tároló mentése 692,5 ms, ebből 638,3 ms a közös
+  zár megszerzése (jog, sorszám) – valami ennyi ideig fogta a tároló zárját (ekkor készült a lap előnézete /
+  bélyegképe: `.doboz-1000.preview-dark.svg`, 1,4 MB). A megismételt futásban nem jött elő. Kivizsgálandó (TODO.md).
+- **A lap zárjára várás** tíz egyszerre mentő résztvevőnél átlag 21 ms, 95%-ban 84 ms: a mentések a lapon belül
+  sorban mennek, ez a nagy lap felső korlátja.
+- **Külső lapcsere nyitott szerkesztő alatt:** a próba közben egy valódi Safari is nyitva tartotta a
+  `test/szinkron/doboz-1000` lapot; amikor a futás a lapfájlt frissre cserélte (a sorszám visszaesett), a böngésző
+  26 mentésére 412 jött, a pótlására ötször 410 (17:23–17:24). Ez a próba mellékhatása (a fájlt a szerver alatt
+  cseréltem), de a szerkesztő viselkedése ilyenkor megnézendő (BUGS.md).
+- **`tc netem` nem ment:** a konténerben a `netem` nem tölthető be („Specified qdisc kind is unknown”), a gazdagép
+  `sch_netem` kernelmodulja kell hozzá (a `tc` csomag, `iproute-tc`, fel van telepítve). A rontás ezért a Mac-oldali
+  proxyval készült (`--lag=80,40 --stall=4000,2000`), amely a TCP újraküldéseit nem hozza elő.
+- **A rontó proxy távoli HTTPS-cél előtt:** a szerver előtti fordított proxy a gépnév alapján irányít (porttal írt
+  Host fejlécre 404-et ad), ezért a proxy a Mac 443-as portján figyel, és a szerver neve a próba folyamatában a helyi
+  gépre oldódik fel. A WebSocket bontása (`--drop`) titkosított forgalomban nem célozható; a `--drop-any` bármelyik
+  kapcsolatot bontja, de a virtuális résztvevő a megszakadt HTTP-kérést még nem tűri („fetch failed”) – TODO.md.
+

@@ -15,6 +15,10 @@ Jelölés – minden tétel ezzel kezdődik:
 - Gyanú: minden szobaváltozás (`room.changed`) minden résztvevő hosszú lekérdezését felébreszti, és mindegyik újra betölti és összeveti a teljes lapot. A szálkészlet a Vapor alapértéke (magszám), kis VPS-en ez kevés.
 * A javítás iránya a módosításalapú szinkron (`server/docs/szinkron-modositasok-plan.md`; a 4. fázis óta a mentés nem ír teljes fájlt a közös zár alatt, a zár maga még egy). A hiba oka ettől még nincs bizonyítva: helyi terheléses reprodukció (0. fázis) vagy szerveres lassúságnapló kell hozzá.
 - 2026-12-13: a `server` ágon elkészült a módosításalapú szinkron, a laponkénti zár és a gépelés élő kerete (helyben mérve: egy terhelt lap már nem lassítja a többit); az éles szerveren még nincs kipróbálva (Fedora-próba később, engedéllyel).
+- 2026-12-13: a másodlagos Fedora szerveren (thinknodes.nete.hu, 1.78) virtuális résztvevőkkel valódi hálózaton lefutott: 10 résztvevő az 1000 dobozos lapon, kijelölés átlag 73–96 ms, mentés 105–133 ms, minden futás konvergált, 412 és elutasítás nélkül (`server/docs/szinkron-meresek-plan.md`). Valódi böngészőkkel, több emberrel még nincs megerősítve (TODO.md `+`).
+
+### Külső lapcsere nyitott szerkesztő alatt: ismétlődő 412 (2026-12-13)
+- A Fedora-próbán egy nyitott Safari alatt a lapfájlt frissre cseréltem (a lap sorszáma visszaesett): a böngésző 26 mentésére 412 jött kb. egy perc alatt, a pótlására (`worksheet-changes?since=86`) ötször 410. Normál használatban ilyen csere ritka (kézi fájlmásolás, visszaállítás mentésből), de megnézendő: a szerkesztő 410 után teljes lapot tölt-e, és nem ragad-e ismétlődő mentésbe, ha a szerver sorszáma kisebb az övénél.
 
 ### Időzítésre érzékeny Swift-tesztek a teljes körben (2026-12-13)
 - A teljes `./test.sh --swift` körben, terhelt gépen a `shutdownReleasesLongPolls` (1 mp-es korlát) egyszer 1,65 mp-et mért, a `idleHoldsCanBeTakenAndDisconnectedPeersLeave` pedig a tartalékok növelése előtt többször elcsúszott; külön futtatva mindkettő rendben. A korlátok terheléstől függetlenné teendők.
