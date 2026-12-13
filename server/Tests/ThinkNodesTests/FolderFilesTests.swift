@@ -763,6 +763,14 @@ private func backdateFolders(_ root: URL) throws {
     try backdateFolders(folder)
     #expect(list() == ["uj.txt"] && made == 4)
     #expect(list() == ["uj.txt"] && made == 4)
+    // Nanoszekundumos időnél (APFS, ext4, xfs) a várakozás 50 ms: utána a frissen változott mappa is tárolódik.
+    try Data("y".utf8).write(to: folder.appendingPathComponent("masik.txt"))
+    let time = try #require(ProjectMemo.time(folder.path))
+    #expect(DirectoryListings<[String]>.settle(time) == 0.05)
+    #expect(DirectoryListings<[String]>.settle(Date(timeIntervalSince1970: 1_700_000_000)) == 1)
+    Thread.sleep(forTimeInterval: 0.08)
+    #expect(list() == ["masik.txt", "uj.txt"] && made == 5)
+    #expect(list() == ["masik.txt", "uj.txt"] && made == 5)
 }
 
 /// A tartósan megjegyzett mappalisták mellett a lap feloldása és a lapszámok a tárolón át és kívülről létrehozott,
@@ -836,6 +844,36 @@ private func backdateFolders(_ root: URL) throws {
     #expect(drawn.count == 6 && Set(drawn).count == 1 && drawn[0].contains("<svg"))
 }
 
+/// Az előnézet záron kívüli rajzolása alatt a lap megváltozik: a kiírt (régi) előnézet nem számít frissnek, a következő
+/// kérés az új lapot rajzolja.
+@Test func previewChangedWhileDrawing() throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent("thinknodes-previews-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: root) }
+    let store = try WorksheetStore(root: root)
+    let admin = User(name: "admin", role: .admin, passwordHash: "")
+    let project = try WorksheetPath(["proj"])
+    var sheet = try store.open(project, user: admin)
+    sheet.nodes = [Idea(id: "a", text: "Elso", position: Point(x: 0, y: 0))]
+    sheet = try store.update(project, worksheet: sheet, user: admin)
+    var edited = sheet
+    edited.nodes[0].text = "Masodik"
+    let changed = edited
+    final class Once: @unchecked Sendable { var done = false }
+    let once = Once()
+    store.previewDrawn.withLock { $0 = {
+        guard !once.done else { return }
+        once.done = true
+        Thread.sleep(forTimeInterval: 0.02)
+        do { _ = try store.update(project, worksheet: changed, user: admin) } catch { Issue.record(error) }
+    } }
+    defer { store.previewDrawn.withLock { $0 = nil } }
+    let stale = try store.preview(project, user: admin)
+    #expect(stale.contains("Elso") && !stale.contains("Masodik"))
+    let fresh = try store.preview(project, user: admin)
+    #expect(fresh.contains("Masodik") && !fresh.contains("Elso"))
+    #expect(try store.preview(project, user: admin) == fresh)
+}
+
 /// A kérések közötti gyorsítótár (ProjectMemo) a tárolón át menő változást a következő hívásban mutatja: új lap,
 /// almappa, elrejtett lap (beállítás), mentés (utolsó szerkesztés), fájldoboz (nincs lapon).
 @Test func projectMemoFollowsChanges() throws {
@@ -855,6 +893,9 @@ private func backdateFolders(_ root: URL) throws {
     #expect(try store.childSheetCount(project, user: admin) == 3)
     _ = try store.manage(try store.sheetPath(["proj", "egy"]), operation: DocumentAction(scope: "sheet", action: "hide", value: nil), user: admin, unlocks: [])
     #expect(try store.childSheetCount(project, user: nil) == 2)
+    // Almappában elrejtett lap: a mappánként megjegyzett szám is követi.
+    _ = try store.manage(try store.sheetPath(["proj", "al", "ketto"]), operation: DocumentAction(scope: "sheet", action: "hide", value: nil), user: admin, unlocks: [])
+    #expect(try store.childSheetCount(project, user: nil) == 1)
     // Mentés: az utolsó szerkesztés ideje és a lapon használt fájlok.
     let before = try #require(store.lastEdited(project: "proj"))
     #expect(!store.linkedFiles(project: "proj").contains("proj/al/jegyzet.txt"))

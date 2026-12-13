@@ -474,7 +474,7 @@ struct McpServer: @unchecked Sendable {
                     "max_steps": ["type": "integer", "minimum": 1, "maximum": 100, "description": "Longest path to look for (default 50)."]],
             required: ["from", "to"])),
         ("selections", false, pathTool("selections", "What people have selected",
-            "Shows who is working in the editor right now and what they have selected: `box` is the box a person holds for editing (or `line`), `boxes` the boxes of a multiple selection (frame or Shift-click), each with the start of its text (`texts`). `you: true` marks your own user (the owner of this token): when the user says \"this box\", \"the current box\" or \"the selected boxes\", these are the boxes meant. With a project path it lists every sheet where someone is working; `user` keeps one person (user name or display name). To change boxes someone else has selected, call request_selection first.",
+            "Shows who is working in the editor right now and what they have selected: `box` is the box a person holds for editing (or `line`), `boxes` and `lines` the boxes and lines of a multiple selection (frame or Shift-click), the boxes each with the start of its text (`texts`). `you: true` marks your own user (the owner of this token): when the user says \"this box\", \"the current box\" or \"the selected boxes\", these are the boxes meant. With a project path it lists every sheet where someone is working; `user` keeps one person (user name or display name). Selected boxes and lines are held: to change boxes or lines someone else has selected, call request_selection first.",
             note: "Sheet path starting with the project (a folder path means its main sheet), or the project alone: then every sheet where someone is working.",
             extra: ["user": ["type": "string", "description": "Only this person (user name or display name)."]])),
         ("list_present_users", false, pathTool("list_present_users", "Who is in the project right now",
@@ -486,7 +486,7 @@ struct McpServer: @unchecked Sendable {
             extra: ["user": ["type": "string", "description": "The person (user name or display name, as list_present_users lists them)."]],
             required: ["user"])),
         ("request_selection", true, pathTool("request_selection", "Ask a person to hand over their selection",
-            "Asks a person for their selection so that you may change those boxes: their editor shows the question (hand over / no) and the call waits for the answer. The selection of your own user and an inactive selection (about a minute without activity) come over at once without asking. Result: `granted: true` with `boxes` (the held box and the multiple selection), then change them (edit_sheet …); `granted: false` with `reason`: declined (leave the boxes alone and tell the user), timeout (no answer in time) or nothing (the person has nothing selected on that sheet). With a project path it finds the sheet where the person has a selection.",
+            "Asks a person for their selection so that you may change those boxes: their editor shows the question (hand over / no) and the call waits for the answer. The selection of your own user and an inactive selection (about a minute without activity) come over at once without asking. Result: `granted: true` with `boxes` (the held box and the multiple selection) and `lines` (the held line and the selected lines), then change them (edit_sheet …); `granted: false` with `reason`: declined (leave the boxes alone and tell the user), timeout (no answer in time) or nothing (the person has nothing selected on that sheet). With a project path it finds the sheet where the person has a selection.",
             note: "Sheet path starting with the project (a folder path means its main sheet), or the project alone: then the sheet where the person has something selected.",
             destructive: false,
             extra: ["user": ["type": "string", "description": "The person (user name or display name, as selections lists them)."],
@@ -1387,6 +1387,7 @@ struct McpServer: @unchecked Sendable {
                         entry["boxes"] = item.boxes
                         for id in item.boxes.prefix(200) { texts[id] = short(nodes[id]?.text ?? "") }
                     }
+                    if !item.lines.isEmpty { entry["lines"] = item.lines }
                     if !texts.isEmpty { entry["texts"] = texts }
                     if item.viewing { entry["read_only"] = true }
                     if item.idle { entry["idle"] = true }
@@ -1396,7 +1397,7 @@ struct McpServer: @unchecked Sendable {
                 var result: [String: Any] = ["path": segments.joined(separator: "/"), "selections": list]
                 if list.isEmpty {
                     result["note"] = wantedName.map { "\($0) is not working in the editor here right now." } ?? "Nobody is working in the editor here right now."
-                } else if !list.contains(where: { $0["box"] != nil || $0["boxes"] != nil || $0["line"] != nil }) {
+                } else if !list.contains(where: { $0["box"] != nil || $0["boxes"] != nil || $0["line"] != nil || $0["lines"] != nil }) {
                     result["note"] = "Nobody has anything selected."
                 }
                 return result
@@ -1407,7 +1408,7 @@ struct McpServer: @unchecked Sendable {
                 guard let value = (raw as? NSNumber)?.doubleValue, (5...60).contains(value) else { throw OutlineError("`wait` must be a number of seconds from 5 to 60.") }
                 wait = value
             }
-            let holding = found.filter { !$0.viewing && ($0.box != nil || !$0.boxes.isEmpty) }
+            let holding = found.filter { !$0.viewing && ($0.box != nil || $0.line != nil || !$0.boxes.isEmpty || !$0.lines.isEmpty) }
             let sheets = Array(Set(holding.map(\.path.url))).sorted()
             guard let target = place ?? holding.first?.path else {
                 return ["granted": false, "reason": "nothing", "note": "\(wantedName) has nothing selected in the editor " + (segments.count > 1 ? "on this sheet." : "in this project.")]
@@ -1418,10 +1419,15 @@ struct McpServer: @unchecked Sendable {
             guard let read = sheetOf(target), try store.access(target, sheet: read, user: user, unlocks: []).editable else { throw Abort(.forbidden) }
             let person = holding.first(where: { $0.path.url == target.url })?.user ?? found.first?.user ?? wantedName
             var result: [String: Any] = ["sheet": Self.relative(target), "user": person]
+            // A vonalak (a fogott és a többes kijelölésé) a kérés előtti állapotból: az átadás a dobozokkal együtt őket is elengedi.
+            var seenLines = Set<String>()
+            let lines = holding.filter { $0.path.url == target.url && $0.user == person }
+                .flatMap { ($0.line.map { [$0] } ?? []) + $0.lines }.filter { seenLines.insert($0).inserted }
             switch live.requestSelection(target, from: person, by: user, wait: wait) {
             case .granted(let boxes, let how):
                 result["granted"] = true
                 result["boxes"] = boxes
+                if !lines.isEmpty { result["lines"] = lines }
                 result["how"] = how
                 result["note"] = how == "given" ? "\(person) handed the selection over: you may change these boxes now." : how == "own"
                     ? "This is your own user's selection: you may change these boxes now (the editor was told)." : "The selection was inactive and came over: you may change these boxes now (\(person) was told)."

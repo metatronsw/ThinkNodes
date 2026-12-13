@@ -354,7 +354,8 @@ private func temporaryStore(_ label: String) throws -> (WorksheetStore, URL) {
     live.shutdown()
     try await pending.get()
     _ = try await pageWait.value
-    #expect(started.duration(to: .now) < .seconds(1), "a várakozók azonnal elengednek")
+    // A korlát a 12 mp-es lekérdezési időkorláthoz mér: a teljes tesztkörben az await folytatása mp-eket késhet.
+    #expect(started.duration(to: .now) < .seconds(5), "a várakozók azonnal elengednek")
     let (_, later) = try live.presence(path, user: anna, client: "tab", action: "poll", node: nil, since: first.version, loop: loop)
     #expect(later == nil, "leállás közben új lekérdezés nem vár")
 }

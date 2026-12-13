@@ -10,11 +10,30 @@ import {screenMatrix} from "./screen-matrix.js";
 // `paintOn(host)` után a vászon fölötti canvasra (laser.js `addPainter`). A szerkesztő vászon-SVG-jében minden
 // kurzormozdulat (másodpercenként ~20 üzenet résztvevőnként) az egész vászon festését és rétegezését váltotta ki; a
 // canvasra rajzolt mutató nem ér a vászonhoz.
-export function sharedMouse(send) {
+// Ütem (`pace`, ms): a szerver `--rate` értéke (alapból 100), mint a dobozmozgásé, a vonalhúzásé és a görgetésé. A saját
+// mutató ennyi időnként megy; a többiek mutatója két üzenet között simítva (lineárisan) úszik át, mint a más által
+// mozgatott doboz (editor.js `glideMotion`).
+//
+// Húzás közben a mutató nem megy külön (`anchor`): a küldő megmondja, mihez kötött (`follow`: "box" – a húzott doboz,
+// csoport; "source" / "target" – a húzott vonal vége; "corner" – az átméretezett doboz sarka, `corner` irányában), és a
+// fogás eltolását (`grip`: a mutató és a vég / sarok különbsége). A többieknél a mutató a szerkesztő által simítva
+// megjelenített dobozzal / véggel / sarokkal együtt rajzolódik (`follow(küldő, pont, horgony)`); felengedéskor
+// (`release`) a végső hely azonnal megy.
+export function sharedMouse(send, {pace = 100, follow = null} = {}) {
   const ns = "http://www.w3.org/2000/svg";
   // SVG-módban a jelölő elemek, canvas-módban {point, peer} leírók, küldőnként.
   const cursors = new Map();
   let layer, root, enabled = cursorSharing(), pending, timer, listeners, host = null, matrixSource = null;
+  let anchored = null, lastClient = null;
+  // A megjelenített pont: a húzáshoz kötött (`anchor`) mutatónál a szerkesztő számolja; ha (még) nem tudja, a legutóbb
+  // megjelenített hely marad.
+  function shownPoint(id, entry) {
+    if (!entry.anchor) return entry.point;
+    const point = follow?.(id, entry.point, entry.anchor);
+    if (point) entry.last = point;
+    return entry.last ?? entry.point;
+  }
+  const anchorOf = frame => frame.follow ? {follow: frame.follow, ...(frame.grip ? {grip: frame.grip} : {}), ...(frame.corner ? {corner: frame.corner} : {})} : null;
   // A címke helye a nyíl hegyéhez képest (képernyőpontban): az avatar, vendégnél utána a sorszám.
   const AVATAR = {x: 11, y: 13, size: 20}, PILL = {x: 33, y: 16, height: 17};
   // --- Canvas-mód ---
@@ -47,7 +66,8 @@ export function sharedMouse(send) {
     return null;
   }
   function paint(context, {matrix, ratio, left, top}) {
-    for (const {point, peer} of cursors.values()) {
+    for (const [id, entry] of cursors) {
+      const point = shownPoint(id, entry), peer = entry.peer;
       // A mutató a képernyőn állandó méretű: a hegye a munkalap pontjának képernyőhelyén van.
       const x = matrix.a * point.x + matrix.c * point.y + matrix.e - left, y = matrix.b * point.x + matrix.d * point.y + matrix.f - top;
       context.setTransform(ratio, 0, 0, ratio, ratio * x, ratio * y);
@@ -85,11 +105,40 @@ export function sharedMouse(send) {
     return false;
   }
   // A mutatók ezentúl a `host` canvasára rajzolódnak (laser.js `addPainter`); a kötés (bind) előtt hívandó.
+  // Simítás küldőnként: {fromX, fromY, toX, toY, start, duration, last}. Az átúszás ideje a két utolsó üzenet távolsága
+  // (legfeljebb a kétszeres ütem); hosszú szünet után az ütem. Rejtett lapon nincs simítás.
+  const glides = new Map();
+  let glideFrame = null;
+  function glideTo(id, shown, target) {
+    const now = performance.now(), known = glides.get(id);
+    if (!shown || document.hidden || typeof requestAnimationFrame !== "function") { glides.delete(id); return target; }
+    const gap = known ? now - known.last : Infinity;
+    const duration = gap > 3 * pace ? pace : Math.min(2 * pace, Math.max(16, gap));
+    glides.set(id, {fromX: shown.x, fromY: shown.y, toX: target.x, toY: target.y, start: now, duration, last: now});
+    if (glideFrame == null) glideFrame = requestAnimationFrame(stepGlides);
+    return {x: shown.x, y: shown.y};
+  }
+  function stepGlides(now) {
+    glideFrame = null;
+    let running = false;
+    const scale = host ? 1 : screenScale();
+    for (const [id, glide] of glides) {
+      const entry = cursors.get(id);
+      if (!entry) { glides.delete(id); continue; }
+      const t = Math.min(1, Math.max(0, (now - glide.start) / glide.duration));
+      entry.point = {x: glide.fromX + (glide.toX - glide.fromX) * t, y: glide.fromY + (glide.toY - glide.fromY) * t};
+      if (!host) place(entry, scale);
+      if (t < 1) running = true;
+    }
+    if (host) host.invalidate();
+    if (running) glideFrame = requestAnimationFrame(stepGlides);
+  }
   function paintOn(target) {
     host = target;
     host.addPainter({active: () => cursors.size > 0, paint});
   }
   function hide() {
+    anchored = null;
     clearTimeout(timer);
     timer = undefined;
     if (pending) send(null);
@@ -101,7 +150,7 @@ export function sharedMouse(send) {
     return matrix?.a ? 1 / matrix.a : 1;
   }
   function place(marker, scale = screenScale()) {
-    const {x, y} = marker.point;
+    const {x, y} = shownPoint(marker.cursorId, marker);
     marker.setAttribute("transform", "translate(" + x + " " + y + ") scale(" + scale + ")");
   }
   // A kurzor melletti címke: a fotó (kerek, a felhasználó színével keretezve) vagy az avatar ikon (a felhasználó
@@ -142,10 +191,20 @@ export function sharedMouse(send) {
     ? {avatar: "guest", guest: frame.guest, photo: null, color: frame.color || "#4168e9"}
     : {avatar: frame.avatar, guest: null, photo: photoAddress(frame.photo), color: frame.color || "#4168e9"};
   function receive(frame) {
+    if (!frame) glides.clear();
+    else if (!frame.point) glides.delete(frame.cursor);
+    const anchor = frame?.point ? anchorOf(frame) : null;
+    if (anchor) glides.delete(frame.cursor);
     if (host) {
       if (!frame) cursors.clear();
       else if (!frame.point) cursors.delete(frame.cursor);
-      else cursors.set(frame.cursor, {point: frame.point, peer: peerOf(frame)});
+      else {
+        // Húzáshoz kötött mutató: nincs saját simítás (a simított doboz / vég / sarok viszi); utána a megjelenített
+        // helyről úszik tovább.
+        const known = cursors.get(frame.cursor), shown = known && shownPoint(frame.cursor, known);
+        cursors.set(frame.cursor, anchor ? {point: frame.point, peer: peerOf(frame), anchor, last: shown}
+          : {point: glideTo(frame.cursor, shown, frame.point), peer: peerOf(frame)});
+      }
       host.invalidate();
       return;
     }
@@ -160,7 +219,7 @@ export function sharedMouse(send) {
       cursors.delete(frame.cursor);
       return;
     }
-    const peer = peerOf(frame);
+    const peer = peerOf(frame), shown = marker && shownPoint(frame.cursor, marker);
     if (!marker) {
       marker = document.createElementNS(ns, "g");
       marker.setAttribute("class", "peer-cursor");
@@ -168,10 +227,13 @@ export function sharedMouse(send) {
       arrow.setAttribute("d", "M0 0L4 18L8 12L15 10Z");
       arrow.setAttribute("stroke", "white");
       marker.append(arrow);
+      marker.cursorId = frame.cursor;
       cursors.set(frame.cursor, marker);
       layer?.append(marker);
     }
-    marker.point = frame.point;
+    marker.anchor = anchor;
+    marker.last = anchor ? shown : undefined;
+    marker.point = anchor ? frame.point : glideTo(frame.cursor, shown, frame.point);
     if (JSON.stringify(marker.peer) !== JSON.stringify(peer)) {
       marker.peer = peer;
       marker.firstChild.setAttribute("fill", peer.color);
@@ -236,15 +298,46 @@ export function sharedMouse(send) {
     document.addEventListener("visibilitychange", () => { if (document.hidden) hide(); }, options);
     window.addEventListener("pagehide", hide, options);
   }
-  // A mutató képernyőhelye (a vászon fölött): a munkalap pontjaként megy a többieknek, legfeljebb 50 ms-onként. Az élő
+  // A mutató képernyőhelye (a vászon fölött): a munkalap pontjaként megy a többieknek, legfeljebb `pace` ms-onként. Az élő
   // weboldal fölött a vászon nem kap egéreseményt – onnan a szerkesztő hívja (editor.js onPointer, a híd jelzéséből).
-  function track(clientX, clientY) {
-    if (!enabled || !layer || document.hidden || !document.hasFocus()) return;
+  function worldPoint(clientX, clientY) {
     const matrix = matrixSource ? matrixSource() : screenMatrix(layer, root);
-    if (!matrix) return;
+    if (!matrix) return null;
     const {x, y} = new DOMPoint(clientX, clientY).matrixTransform(matrix.inverse());
-    pending = {x, y};
-    if (!timer) timer = setTimeout(() => { timer = undefined; send(pending); }, 50);
+    return {x, y};
+  }
+  function track(clientX, clientY) {
+    lastClient = [clientX, clientY];
+    if (anchored || !enabled || !layer || document.hidden || !document.hasFocus()) return;
+    const point = worldPoint(clientX, clientY);
+    if (!point) return;
+    pending = point;
+    if (!timer) timer = setTimeout(() => { timer = undefined; send(pending); }, pace);
+  }
+  // Húzás kezdete (vagy a horgony változása): a pont (a lenyomás helye) és a horgony megy; a húzás végéig nincs több
+  // üzenet, csak ha a horgony változik (pl. a húzott vonalvég dobozra kerül, majd onnan le).
+  function anchor(point, how = {follow: "box"}) {
+    if (!enabled || !layer || document.hidden || !point) return;
+    const key = JSON.stringify(how);
+    if (anchored === key) return;
+    clearTimeout(timer);
+    timer = undefined;
+    anchored = key;
+    pending = point;
+    send(point, how);
+  }
+  // A húzás vége: a mutató mostani helye azonnal megy (a többieknél innen folytatódik).
+  function release() {
+    if (!anchored) return;
+    anchored = null;
+    const point = lastClient && enabled && layer && !document.hidden ? worldPoint(...lastClient) : null;
+    if (point) { pending = point; send(point); }
+  }
+  // A húzott doboz megjelenített eltolása változott: a hozzá kötött mutatók újrarajzolása.
+  function refresh() {
+    if (host) { if ([...cursors.values()].some(entry => entry.anchor)) host.invalidate(); return; }
+    let scale;
+    for (const marker of cursors.values()) if (marker.anchor) place(marker, scale ??= screenScale());
   }
   // Canvas-módban a jelenlévők avatarja előre betöltődik (a jelenléti listából), így az első kurzormozdulatnál már kész:
   // korábban az első megjelenéskor az ikon betöltéséig csak a nyíl látszott.
@@ -252,5 +345,5 @@ export function sharedMouse(send) {
     if (!host) return;
     for (const person of people ?? []) if (person?.avatar && !person.mine) avatarImage(person.avatar, person.color);
   }
-  return {bind, receive, rescale, paintOn, track, preload, stop() { hide(); listeners?.abort(); receive(null); }};
+  return {bind, receive, rescale, paintOn, track, preload, anchor, release, refresh, stop() { hide(); listeners?.abort(); receive(null); }};
 }

@@ -1,3 +1,11 @@
+- 2026-12-13 · A megosztott mutató vonalvég, új vonal, szabad vonal, kettéválasztás és átméretezés húzásakor is a húzott véghez / sarokhoz kötve, a többiek simított mozgásával együtt jelenik meg.
+- 2026-12-13 · MCP: a `selections` a többes kijelölés vonalait is visszaadja (`lines`), a `request_selection` eredménye is.
+- 2026-12-13 · A kilépések a többiek várakozó lekérdezését összevonva (150 ms-on belül egyszer) ébresztik, nem kilépésenként.
+- 2026-12-13 · A főoldal lapszámlálása mappánként megjegyzett, a gyorsítótár érvényesítése a megjegyzett mappalistákon jár (fájlok listázása nélkül); a symlink-ellenőrzés is a mappalistából dolgozik.
+- 2026-12-13 · Az előnézet: ha a lap a záron kívüli rajzolás alatt változott, a régi kép már nem marad frissnek (az URL megjegyzett ideje miatt eddig igen); teszt is van rá.
+- 2026-12-13 · A többes kijelölés (dobozok és vonalak) és az egy kijelölt vonal is foglal, és a többiek a kijelölő színével látják; foglalt vonal nem jelölhető ki és nem húzható.
+- 2026-12-13 · A szabad (egyik végén sem kötött) vonal a középső harmadánál fogva húzható.
+- 2026-12-13 · A megosztott egérmutató a `--rate` ütemével megy és simítva látszik; doboz húzásakor csak a lenyomás helye megy, a többiek a dobozzal együtt rajzolják.
 - 2026-12-13 · Meghívó: az „Odamegyek” a lap szerkesztőjének címére visz (eddig a lap belső útjára mutatott, és 404 jött); az admin Jelenlévők laplinkjei is javítva.
 - 2026-12-13 · Admin Jelenlévők: eseményre frissül (projekt- vagy lapváltás, belépés, kilépés; hosszú lekérdezés), a 10 mp-es lekérdezés megszűnt.
 - 2026-12-13 · Admin Felhasználók: utolsó belépés és bejelentkezett idő (a `.logins.json` naplóból), „most is bent” jelzéssel.

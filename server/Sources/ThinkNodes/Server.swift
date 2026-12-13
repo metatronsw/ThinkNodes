@@ -1120,7 +1120,7 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
                                   node: form.node, edge: form.edge, since: since, loop: req.eventLoop, editing: form.editing == true,
                                   revision: form.revision, checkpointRevision: form.checkpointRevision, unlocks: documentUnlocks(data), point: form.point,
                                   away: action == "snapshot" ? nil : form.away, mode: form.mode, session: cookie.string, target: form.target,
-                                  nodes: form.nodes.map { Array($0.prefix(2_000)) }, edges: form.edges.map { Array($0.prefix(500)) },
+                                  nodes: form.nodes.map { Array($0.prefix(2_000)) }, edges: form.edges.map { Array($0.prefix(2_000)) },
                                   handover: form.handover, answer: form.answer,
                                   check: action == "poll" ? form.check : nil, healed: action == "poll" ? form.healed : nil,
                                   slim: form.slim == true)

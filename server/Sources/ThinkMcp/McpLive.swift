@@ -49,8 +49,9 @@ package struct McpSelection: Sendable {
     /// A fogott (szerkesztésre kijelölt) doboz, illetve vonal.
     package let box: String?
     package let line: String?
-    /// Többes kijelölés (keretezés, Shift-kattintás): a dobozok; nem foglal.
+    /// Többes kijelölés (keretezés, Shift-kattintás): a dobozok és a vonalak; foglalnak, mint a fogott doboz / vonal.
     package let boxes: [String]
+    package var lines: [String] = []
     package let idle: Bool
     package let away: Bool
     /// Csak olvasóként nézi a lapot (a kijelölése nem foglal).

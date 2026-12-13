@@ -1,5 +1,12 @@
 # Változások
 
+## 2026-12-13 – Közös szerkesztés: foglaló kijelölések, sima egérmutató
+
+- **A többes kijelölés és a kijelölt vonal is foglal**: amit valaki kijelölt (dobozok, vonalak), azt más nem jelölheti ki és nem mozgathatja, amíg az első kijelölő tevékeny; a többiek a kijelölő színével látják nyugalmi állapotban is (eddig csak egy kijelölt doboznál). A tétlen kijelölés átvehető.
+- **Szabad vonal húzása középen**: a mindkét végén szabad (dobozhoz nem kötött) vonal a középső harmadánál megfogva egészben áthelyezhető.
+- **A többiek egérmutatója simán mozog**, ugyanazzal az ütemmel, mint a dobozok (`--rate`, alapból 100 ms). Doboz, vonalvég, vonal vagy átméretezett sarok húzásakor a mutató a húzott objektumhoz kötve, vele együtt halad (nem rángatózik).
+- **MCP: a `selections` a kijelölt vonalakat is visszaadja** (`lines`), és jelzi, hogy a kijelölés foglal.
+
 ## 2026-12-13 – Google-profilkép, meghívás a munkalapra, admin jelenlévők
 
 - **A Google-profilkép lehet az avatar**: Google-belépéskor a szerver letölti, és ha nincs saját választott ikonod, ez lesz az avatarod mindenhol (szerkesztő, kurzor, csevegés, Log, oldaltérkép, fejléc, Fiókom, admin). Ikon választásával a kép törlődik; a Fiókom → Avatar és szín ablakban a „Google-profilkép” gombbal vissza lehet állni. Belépéskor magától frissül (új kép, vagy 30 naponta ellenőrizve). A képet csak bejelentkezett felhasználók látják; a Google-belépés ehhez a `profile` adatkört is kéri (a Google egyszer jóváhagyást kér).

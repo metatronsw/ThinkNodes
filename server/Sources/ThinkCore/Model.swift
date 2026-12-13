@@ -473,7 +473,10 @@ package final class WorksheetStore: @unchecked Sendable {
     /// 10 résztvevő) a `sheetPath` így 12,7 ms-ig tartotta a zárat, és kilépéskor a kérések 50–153 ms-ot vártak rá.
     /// Az előnézetek folyamatban lévő rajzolása (a tárolt kép útja szerint).
     let previewDraws = InFlight()
-    let listings = (entries: DirectoryListings<Set<String>>(), names: DirectoryListings<[String]>(), folders: DirectoryListings<[String]>())
+    /// Tesztekhez: a záron kívüli előnézet-rajzolás után, a kiírás előtt hívódik (a lap közben változhat).
+    let previewDrawn = Locked<(@Sendable () -> Void)?>(nil)
+    let listings = (entries: DirectoryListings<Set<String>>(), names: DirectoryListings<[String]>(), folders: DirectoryListings<[String]>(),
+                    links: DirectoryListings<Set<String>>())
 
     /// A mappa nem rejtett, nem hivatkozás almappái (név szerint; a mappa idejéhez kötve megjegyezve): a lapok bejárása
     /// (főoldal lapszámai, listák) mappánként ezt kérte a közös zár alatt, a fájlok tulajdonságaival együtt.
@@ -803,25 +806,33 @@ package final class WorksheetStore: @unchecked Sendable {
         // Csak neveket és jogokat olvas: az élő lapokat nem kell előtte kiírni.
         try lock.keepingLive { try scanning {
             var count = 0
-            func add(_ folder: [String], _ names: [String]) {
-                for name in names {
+            func counted(_ folder: [String], _ names: [String]) -> Int {
+                names.reduce(0) { total, name in
                     guard let path = try? namedSheetLocked(folder, name), let ctx = try? context(path),
-                          accessLocked(ctx, user: user, unlocks: unlocks).listed else { continue }
-                    count += 1
+                          accessLocked(ctx, user: user, unlocks: unlocks).listed else { return total }
+                    return total + 1
                 }
             }
+            // Mappánként megjegyezve (a mappa, az ősei, ezek beállításfájlja és a gyökér beállításai idejével): a projekt
+            // egy mappájának változása (pl. a szerkesztett lap naplója, előnézete) csak azt a mappát számoltatja újra.
+            let who = memoUser(user, unlocks)
             func visit(_ directory: URL, _ parts: [String]) throws {
                 for entry in try childDirectories(directory) {
-                    guard entry.pathExtension != "web",
-                          let folder = try? WorksheetPath(parts + [entry.lastPathComponent]), let ctx = try? context(folder) else { continue }
-                    add(folder.parts, sheetNamesLocked(folder.parts))
-                    if accessLocked(ctx, user: user, unlocks: unlocks).readable { try visit(entry, folder.parts) }
+                    guard entry.pathExtension != "web", let folder = try? WorksheetPath(parts + [entry.lastPathComponent]) else { continue }
+                    let tally = projectMemo.value("folder-count|" + folder.url + "|" + who, folders: memoChain(folder.parts)) { () -> FolderTally in
+                        guard let ctx = try? context(folder) else { return FolderTally(count: 0, readable: false, found: false) }
+                        return FolderTally(count: counted(folder.parts, sheetNamesLocked(folder.parts)),
+                                           readable: accessLocked(ctx, user: user, unlocks: unlocks).readable, found: true)
+                    }
+                    guard tally.found else { continue }
+                    count += tally.count
+                    if tally.readable { try visit(entry, folder.parts) }
                 }
             }
             let ctx = try context(parent)
             try authorize(accessLocked(ctx, user: user, unlocks: unlocks), user: user)
             let own = try sheetName(parent)
-            add(parent.parts, sheetNamesLocked(parent.parts).filter { $0 != own })
+            count += counted(parent.parts, sheetNamesLocked(parent.parts).filter { $0 != own })
             try visit(ctx.directory, parent.parts)
             return count
         } }
@@ -1517,6 +1528,7 @@ package final class WorksheetStore: @unchecked Sendable {
         defer { previewDraws.finish(job.cache.path) }
         let drawn = boardSVG(job.sheet, assetBase: "/" + path.url, linkBase: path.folderURL, mode: mode, aspect: PreviewRaster.aspect,
                              fileText: { $0.file.flatMap { job.texts[$0.textKey] } }, anchors: job.anchors, grid: false)
+        previewDrawn.withLock { $0 }?()
         return try lock.keepingLive {
             // Az előnézet önálló kép (<img>, librsvg): a dobozok képei beágyazva, mert külső címet egyik sem tölt be.
             let svg = embeddedImages(drawn, sheet: job.sheet, url: job.url, metadata: job.metadata, path: path, thumbs: job.links, webImages: job.webImages)
@@ -1524,7 +1536,8 @@ package final class WorksheetStore: @unchecked Sendable {
             try Data(svg.utf8).write(to: job.cache, options: .atomic)
             // A lap a rajzolás alatt megváltozott: a kiírt előnézet már régi. Az ideje a kiolvasott lapé lesz (nem
             // újabb a lapnál), így a következő kérés újrarajzolja – a kiírás pillanatával frissnek látszana.
-            let now = try? job.url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
+            // Új URL-példány: az URL megjegyzi az erőforrás-értékeit, a `job.url` a rajzolás előtti időt adná vissza.
+            let now = try? URL(fileURLWithPath: job.url.path).resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
             if now != job.modified {
                 try? files.setAttributes([.modificationDate: job.modified ?? .distantPast], ofItemAtPath: job.cache.path)
             }
@@ -5154,7 +5167,21 @@ package final class WorksheetStore: @unchecked Sendable {
         let link: Bool
         if let known = scan?.links[url.path] { link = known }
         else {
-            link = (try? url.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink) == true
+            // A szülőmappa hivatkozásainak neve (a mappa idejéhez kötve megjegyezve): útszintenként egy lemezhívás volt,
+            // kérésenként sok. A nevek kis- és nagybetűtől és Unicode-alaktól függetlenül vetődnek össze (a macOS
+            // fájlrendszere így keres): kétes esetben inkább tilt, hivatkozást soha nem enged át.
+            let parent = url.deletingLastPathComponent()
+            let fold = { (name: String) in name.precomposedStringWithCanonicalMapping.lowercased() }
+            if let names = try? listings.links.value(parent.path, make: { () throws -> Set<String> in
+                let keys: Set<URLResourceKey> = [.isSymbolicLinkKey]
+                return Set(try files.contentsOfDirectory(at: parent, includingPropertiesForKeys: Array(keys), options: []).compactMap { entry in
+                    (try? entry.resourceValues(forKeys: keys).isSymbolicLink) == true ? fold(entry.lastPathComponent) : nil
+                })
+            }) {
+                link = names.contains(fold(url.lastPathComponent))
+            } else {
+                link = (try? url.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink) == true
+            }
             scan?.links[url.path] = link
         }
         if link { throw Abort(.notFound) }
@@ -5437,9 +5464,14 @@ extension WorksheetStore {
 /// A mappa ideje minden bejegyzés hozzáadásakor, törlésekor és átnevezésekor változik. Linuxon a fájlidő durva
 /// szemcséjű (időszeletenként léptetett): ugyanabban a szeletben történt második változás nem léptetné. Ezért a
 /// `settle`-nél frissebb idejű mappa értéke nem tárolódik (a git „racy” szabálya): ami tárolva van, annak a mappájához
-/// azóta nyúlt változás már biztosan más időt adott.
+/// azóta nyúlt változás már biztosan más időt adott. A várakozás a fájlrendszer időfelbontásához igazodik: nanoszekundumos
+/// időnél (APFS, ext4, xfs: az idő tört része nem nulla) az időszelet néhány ezredmásodperc, ott 50 ms elég; egész
+/// másodperces időnél (régi fájlrendszerek) 1 mp. Így a gyakran változó mappa (a szerkesztett lapé: napló, előnézet,
+/// lapírás) is hamar újra tárolható.
 final class DirectoryListings<Value>: @unchecked Sendable {
-    static var settle: TimeInterval { 1 }
+    static func settle(_ time: Date) -> TimeInterval {
+        time.timeIntervalSince1970.truncatingRemainder(dividingBy: 1) == 0 ? 1 : 0.05
+    }
     private var entries: [String: (time: Date, value: Value)] = [:]
     private let lock = NSLock()
 
@@ -5453,7 +5485,7 @@ final class DirectoryListings<Value>: @unchecked Sendable {
             if let hit, hit.time == time { return hit.value }
         }
         let value = try make()
-        if let time, Date().timeIntervalSince(time) > Self.settle {
+        if let time, Date().timeIntervalSince(time) > Self.settle(time) {
             lock.lock()
             if entries.count > 20_000 { entries.removeAll() }
             entries[path] = (time, value)
@@ -5490,6 +5522,9 @@ final class InFlight: @unchecked Sendable {
         condition.unlock()
     }
 }
+
+/// Egy mappa saját lapjainak száma (a felhasználó által látottak) és hogy a mappa olvasható-e (lapszámlálás).
+struct FolderTally { let count: Int; let readable: Bool; let found: Bool }
 
 final class ProjectMemo: @unchecked Sendable {
     static let lifetime: TimeInterval = 30
@@ -5538,15 +5573,31 @@ extension WorksheetStore {
         var result = [root.appendingPathComponent(".settings.json", isDirectory: false).path]
         guard let directory = try? WorksheetPath([project]).parts.first.map({ root.appendingPathComponent($0, isDirectory: true) }) else { return result }
         result.append(directory.path)
-        guard let walker = FileManager.default.enumerator(at: directory, includingPropertiesForKeys: [.isDirectoryKey, .isSymbolicLinkKey],
-                                                         options: [.skipsHiddenFiles, .skipsPackageDescendants]) else { return result }
-        for case let url as URL in walker {
-            guard let info = try? url.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey]), info.isDirectory == true, info.isSymbolicLink != true else { continue }
-            if url.pathExtension == "web" { walker.skipDescendants(); continue }
-            result.append(url.path)
+        // A bejárás a megjegyzett almappa-listákon megy (childDirectories): csak a megváltozott mappák listázódnak újra,
+        // a fájlok nem (korábban a teljes fa minden fájlja, a főoldal fájlrendszer-hívásainak nagyobb része).
+        guard (try? childDirectories(directory)) != nil else { return result }
+        var queue = [directory]
+        while let next = queue.popLast() {
+            for child in (try? childDirectories(next)) ?? [] where child.pathExtension != "web" {
+                result.append(child.path)
+                queue.append(child)
+            }
         }
         // A mappák beállításfájlja is (helyben, nem atomi írással módosítva a mappa ideje nem változna).
         return result + result.dropFirst().map { $0 + "/.settings.json" }
+    }
+
+    /// Egy mappa saját lapszámának gyorsítótár-bélyegei: a mappa maga (lap létrehozása, törlése, átnevezése) és a jogokat
+    /// adó beállításfájlok – a gyökéré, majd a projekttől lefelé minden ősé és a mappáé. Az ősmappák ideje nem: az a
+    /// bennük írt előnézettől, naplótól is változik (minden mappa érvénytelenné válna); a beállítás atomi írása a
+    /// beállításfájl saját idejét is megváltoztatja, az ős átnevezése pedig más kulcsot ad.
+    func memoChain(_ parts: [String]) -> [String] {
+        var result = [root.appendingPathComponent(".settings.json", isDirectory: false).path]
+        for depth in 1...max(1, parts.count) {
+            result.append(memoDirectory(Array(parts.prefix(depth))) + "/.settings.json")
+        }
+        result.append(memoDirectory(parts))
+        return result
     }
 
     /// A mappa útja ellenőrzés nélkül (a gyorsítótár mappaidejéhez; nem létező mappánál az ideje nil).

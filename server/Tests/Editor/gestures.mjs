@@ -926,6 +926,17 @@ await step("Csoportzár és élő csoportos húzás (grab)", async () => {
   sheet.revision++;
   await frame({patch: {from: sheet.revision - 1, rev: sheet.revision, nodes: encodeWorksheet({nodes: [model("outside"), model("auto")]}).nodes}});
   assert.deepEqual(wireEnd(), restEnd, "elengedés után a vonal vége a helyén");
+  // Más többes kijelölése nyugalomban (2026-12-13): a dobozai és a vonalai a kijelölő színével jelöltek és foglaltak.
+  const peerGlow = () => !!find(n => n.tag === "g" && classList(n.props.class).includes("wire-glow"), oneWire());
+  assert.ok(!peerGlow());
+  await frame({hold: "p2", seq: 23, viewing: false, group: ["outside"], groupEdges: ["one"]});
+  assert.ok(classList(graphic("outside").props.class).includes("occupied"), "más többes kijelölésének doboza foglalt");
+  assert.ok(!classList(graphic("auto").props.class).includes("occupied"), "a kijelölésen kívüli doboz nem");
+  assert.ok(peerGlow(), "más többes kijelölésének vonala a kijelölő színével jelölt");
+  await frame({hold: "p2", seq: 24, viewing: false, edge: "one"});
+  assert.ok(peerGlow() && !classList(graphic("outside").props.class).includes("occupied"), "más egy kijelölt vonala is jelölt");
+  await frame({hold: "p2", seq: 25, viewing: false});
+  assert.ok(!peerGlow(), "elengedés után a vonal jelölése megszűnik");
 
   // Küldés: a többes kijelölés húzása lefoglalja a tagokat, közös eltolást küld, a mentés után elenged.
   const sent = [];
@@ -1527,6 +1538,13 @@ await step("Vonalvégek és csomópontok", async () => {
   assert.equal(sheet.nodes.some(node => node.type === "junction"), false);
   assert.deepEqual(edge(freeWireID).target, {node: "auto"});
   assert.ok(sheet.edges.some(e => e.source === "auto" && e.target.point?.x === -510 && e.target.point?.y === -315));
+  await press("Visszavonás"); await save();
+  assert.deepEqual(edge(freeWireID), wireBeforeSplit);
+  // Szabad (egyik végén sem kötött) vonal a középső harmadánál fogva, Ctrl nélkül: a két vége együtt mozdul (2026-12-13).
+  await drag(freeWire, -555, -317.5, -515, -287.5); await save();
+  const moved = edge(freeWireID), shiftX = moved.sourcePoint.x - wireBeforeSplit.sourcePoint.x, shiftY = moved.sourcePoint.y - wireBeforeSplit.sourcePoint.y;
+  assert.ok(shiftX !== 0 && shiftY !== 0, "a szabad vonal elmozdult");
+  assert.deepEqual(moved.target.point, {x: wireBeforeSplit.target.point.x + shiftX, y: wireBeforeSplit.target.point.y + shiftY}, "a két vége együtt mozdul");
   await press("Visszavonás"); await save();
   assert.deepEqual(edge(freeWireID), wireBeforeSplit);
 });

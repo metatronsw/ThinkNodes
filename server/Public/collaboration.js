@@ -151,7 +151,7 @@ export function liveConnection(path, csrf, onState, onError, {editing = false, o
   let nextFrame = 0;
   let timer;
   let pending;
-  let cursorPoint;
+  let cursorPoint, cursorAnchor = null;
   // Nem nézi a lapot (rejtett fül, vagy másik ablak van fókuszban): a többiek szürkén látják. Minden hosszú lekérdezés
   // viszi, változáskor külön „status” kérés is megy. A beágyazott keret (pl. webes előnézet) fókusza nem számít távollétnek.
   let away = false, awayWatch;
@@ -182,17 +182,19 @@ export function liveConnection(path, csrf, onState, onError, {editing = false, o
     for (const type of ["pointermove", "pointerdown", "keydown", "wheel", "touchstart", "input"]) window.addEventListener(type, noteActivity, passive);
     away = isAway();
   }
-  function cursor(point) {
+  // `anchor`: húzás közben a mutató a húzott dobozhoz / vonalvéghez / sarokhoz kötött (mouse.js `anchor`).
+  function cursor(point, anchor = null) {
     if (!onCursor) return;
     cursorPoint = point;
-    if (socket?.readyState === 1) socket.send(JSON.stringify({mouse: true, point}));
+    cursorAnchor = anchor;
+    if (socket?.readyState === 1) socket.send(JSON.stringify({mouse: true, point, ...(anchor && point ? anchor : {})}));
   }
   function openSocket() {
     if (socket || !onMotion || !window.WebSocket) return;
     const url = new URL("/api/motion/" + path, location.href);
     url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
     const opened = socket = new WebSocket(url);
-    opened.onopen = () => { opened.send(client); if (cursorPoint) cursor(cursorPoint); };
+    opened.onopen = () => { opened.send(client); if (cursorPoint) cursor(cursorPoint, cursorAnchor); };
     opened.onmessage = event => { if (socket !== opened) return;
       const frame = JSON.parse(event.data);
       if (frame.moved) onMoved?.(frame.moved);   // a lapot áthelyezték / átnevezték: az új címe
@@ -412,7 +414,7 @@ export function liveConnection(path, csrf, onState, onError, {editing = false, o
     // `slim`: a válasz csak a saját sort hozza (a többiek foglalásai a `hold` keretekből ismertek).
     select: (node, edge) => request("select", {node, edge, slim: true}),
     // Többes kijelölés dobozai (csak tájékoztató: az MCP `selections` látja, nem foglal).
-    group: nodes => request("group", {nodes}),
+    group: (nodes, edges) => request("group", edges?.length ? {nodes, edges} : {nodes}),
     // Csoportzár a húzás idejére (5. fázis): a többes kijelölés dobozainak lefoglalása; üres lista: elengedés. Ha
     // bármelyiket más fogja, a kérés 423-mal elutasítva.
     // `edges`: a csoporttal húzott szabad végű vonalak (nem foglal: a többieknél a csoport eltolásával mozognak).

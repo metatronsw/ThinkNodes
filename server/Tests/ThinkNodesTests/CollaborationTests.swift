@@ -50,6 +50,39 @@ import ThinkMcp
     #expect(try live.update(path, sheet: sheet, user: b, client: b.name).nodes[0].position.x == 40)
 }
 
+/// Kilépéskor a többiek várakozó lekérdezése összevonva, egyszer ébred (nem kilépésenként), az ezután érkező
+/// lekérdezés pedig rögtön visszatér (a szoba változata azonnal új).
+@Test func departuresWakeWaitersOnce() async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent("thinknodes-live-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: root) }
+    let store = try WorksheetStore(root: root)
+    let live = Collaboration(store: store)
+    let path = try WorksheetPath(["main", "lab"])
+    let a = User(name: "anna", role: .admin, passwordHash: "")
+    _ = try store.open(path, user: a)
+    let group = MultiThreadedEventLoopGroup(numberOfThreads: 1)
+    let loop = group.next()
+    let users = ["anna", "bela", "cili", "dani", "edit"].map { User(name: $0, role: .admin, passwordHash: "") }
+    var version = ""
+    for user in users { version = try live.presence(path, user: user, client: user.name, action: "select", node: nil, since: nil, loop: loop).0.version }
+    let waiting = try #require(try live.presence(path, user: users[0], client: users[0].name, action: "poll", node: nil, since: version, loop: loop).1)
+    let started = ContinuousClock.now
+    for user in users.dropFirst(2) { _ = try live.presence(path, user: user, client: user.name, action: "leave", node: nil, since: nil, loop: loop) }
+    // A még nem várakozó résztvevő régi változattal rögtön választ kap (nincs várakozó jövője).
+    #expect(try live.presence(path, user: users[1], client: users[1].name, action: "poll", node: nil, since: version, loop: loop).1 == nil)
+    // Az időt a teljesülés pillanatában (az eseményhurkon) méri: a teljes tesztkörben az await folytatása késhet.
+    final class Stamp: @unchecked Sendable { var at: ContinuousClock.Instant? }
+    let woke = Stamp()
+    waiting.whenComplete { _ in woke.at = .now }
+    try await waiting.get()
+    try await loop.submit {}.get()
+    let waited = try #require(woke.at).duration(to: started) * -1
+    #expect(waited >= .milliseconds(100) && waited < .seconds(5))
+    let now = try live.presence(path, user: users[0], client: users[0].name, action: "poll", node: nil, since: nil, loop: loop).0
+    #expect(now.participants.map(\.name).sorted() == ["anna", "bela"])
+    try await group.shutdownGracefully()
+}
+
 @Test func sharedSessionCheckpoint() throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent("thinknodes-checkpoint-\(UUID())")
     defer { try? FileManager.default.removeItem(at: root) }
@@ -1267,6 +1300,68 @@ private extension PatchRoom {
     func state(_ client: String) throws -> LiveState {
         try live.presence(path, user: user, client: client, action: "poll", node: nil, since: nil, loop: loop, editing: true).0
     }
+}
+
+private extension PatchRoom {
+    func group(_ client: String, _ nodes: [String], edges: [String]) throws -> LiveState {
+        try live.presence(path, user: user, client: client, action: "group", node: nil, since: nil, loop: loop, editing: true, nodes: nodes, edges: edges).0
+    }
+    func selectEdge(_ client: String, _ edge: String) throws {
+        _ = try live.presence(path, user: user, client: client, action: "select", node: nil, edge: edge, since: nil, loop: loop, editing: true)
+    }
+}
+
+/// A többes kijelölés (dobozok és vonalak) foglal, és a többiek látják: más nem jelölheti ki, nem veheti be a saját
+/// többes kijelölésébe (kimarad), nem foghatja meg húzásra és nem módosíthatja (különbségmentés: objektumonként kimarad,
+/// teljes mentés: elutasítva). Az egy kijelölt vonal is foglal.
+@Test func groupSelectionAndLinesHold() async throws {
+    let room = try PatchRoom()
+    defer { room.cleanUp() }
+    let picked = try room.group("a", ["egy", "ketto", "nincs-ilyen"], edges: ["vonal", "nincs-ilyen"])
+    let mine = try #require(picked.participants.first { $0.mine })
+    #expect(mine.group == ["egy", "ketto"] && mine.groupEdges == ["vonal"])
+    // Az AI ügynök (MCP `selections`) is látja a többes kijelölés vonalait.
+    #expect(room.live.selections(project: "feltoltes", sheet: nil).contains { $0.boxes == ["egy", "ketto"] && $0.lines == ["vonal"] })
+    let seen = try #require(try room.state("b").participants.first { !$0.mine })
+    #expect(seen.group == ["egy", "ketto"] && seen.groupEdges == ["vonal"])
+    #expect { try room.select("b", "egy") } throws: { ($0 as? Abort)?.status == .locked }
+    #expect { try room.selectEdge("b", "vonal") } throws: { ($0 as? Abort)?.status == .locked }
+    #expect { try room.grab("b", ["ketto"]) } throws: { ($0 as? Abort)?.status == .locked }
+    // A más által kijelöltek kimaradnak a többes kijelölésből (a válasz saját sora mutatja, mi maradt).
+    let other = try #require(try room.group("b", ["ketto", "harom"], edges: ["vonal"]).participants.first { $0.mine })
+    #expect(other.group == ["harom"] && other.groupEdges == [])
+    let attempt = try room.send("b", base: try room.current()) { $0.nodes[0].text = "Tilos"; $0.edges[0].width = 7; $0.nodes[2].text = "Szabad" }
+    #expect(attempt.rejected == PatchRejection(nodes: ["egy"], edges: ["vonal"]) && attempt.saved)
+    var whole = try room.current()
+    whole.edges[0].width = 9
+    #expect { try room.live.update(room.path, sheet: whole, user: room.user, client: "b") } throws: { ($0 as? Abort)?.status == .locked }
+    // Elengedés után szabad; ekkor „b” egy vonalat jelöl ki: az is foglal.
+    _ = try room.group("a", [], edges: [])
+    _ = try room.group("b", [], edges: [])
+    try room.selectEdge("b", "vonal")
+    #expect(try room.state("a").participants.first { !$0.mine }?.edge == "vonal")
+    #expect { try room.selectEdge("a", "vonal") } throws: { ($0 as? Abort)?.status == .locked }
+    #expect(try room.group("a", ["egy"], edges: ["vonal"]).participants.first { $0.mine }?.groupEdges == [])
+    let blocked = try room.send("a", base: try room.current()) { $0.edges[0].width = 5 }
+    #expect(blocked.rejected == PatchRejection(edges: ["vonal"]) && !blocked.saved)
+    try room.select("b", nil)
+    try room.selectEdge("a", "vonal")
+}
+
+/// A tétlen többes kijelölés és kijelölt vonal átvehető: kijelöléssel, illetve a saját többes kijelölésbe vételével.
+@Test func idleGroupSelectionAndLineCanBeTaken() async throws {
+    let room = try PatchRoom()
+    defer { room.cleanUp() }
+    room.live.idleHold = .milliseconds(300)
+    _ = try room.group("a", ["egy", "ketto"], edges: [])
+    try room.selectEdge("b", "vonal")
+    try await Task.sleep(for: .milliseconds(450))
+    try room.select("b", "egy")
+    #expect(try room.state("a").participants.first { $0.mine }?.group == ["ketto"])
+    try await Task.sleep(for: .milliseconds(450))
+    let taken = try #require(try room.group("a", ["ketto"], edges: ["vonal"]).participants.first { $0.mine })
+    #expect(taken.groupEdges == ["vonal"])
+    #expect(try room.state("b").participants.first { $0.mine }?.edge == nil)
 }
 
 /// A kijelölés szűkített válasza (`slim`) csak a kérő saját sorát hozza; a foglalás ettől még megtörténik, a teljes

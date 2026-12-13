@@ -9,7 +9,7 @@ import {askTags} from "./tag-dialog.js";
 import {chooseZip, exportPackage, importPackage, isPackageZip} from "./package.js";
 import {decodeWorksheet, encodeWorksheet, sharedPart, instanceOwnKeys} from "./worksheet-json.js?v=4";
 import {applyPatch, carryPrints, decodePatch, diffSheet, emptyPatch, encodePatch, forgetPrint, printDifference, printHash, sameContent, sheetPrint, touchedEdges as patchEdges, touchedNodes as patchNodes, warmPrints} from "./sheet-patch.js?v=2";
-import {sharedMouse} from "./mouse.js?v=8";
+import {sharedMouse} from "./mouse.js?v=11";
 import {avatarIcon, cursorSharing, guestName, photoAddress, useAccountCursorSharing, usePhotos} from "./presence.js?v=3";
 import {sharedLaser} from "./laser.js?v=6";
 import {csvFromReader, csvToReader, csvTopRow} from "./csv-scroll.js";
@@ -22,7 +22,7 @@ import {sketchSeed, sketchOutline, sketchPaths, sketchShift, stickyColor} from "
 import {showTooltip, hideTooltip} from "./tooltip.js";
 import "./peer-popup.js?v=3";
 import {justifyRows, justifyShifts} from "./justify.js?v=7";
-import {forfeitNodes, liveConnection, rebaseEntity, rebaseWorksheet, scopedChange} from "./collaboration.js?v=17";
+import {forfeitNodes, liveConnection, rebaseEntity, rebaseWorksheet, scopedChange} from "./collaboration.js?v=18";
 import {worksheetLink, linkIcons, openExternalLink} from "./links.js";
 import {indentLines} from "./text-indent.js?v=1";
 import {centeringShift, commandGhost, commandRows as listCommandRows, completeCommand, duplicateGroups, isolatedBoxes, linesOf, objectKinds, objectsOfKind, parseCommand, shiftSheet, shortestPaths} from "./commands.js?v=7";
@@ -1487,6 +1487,7 @@ createApp({
         if (t >= 1) entry.to = null; else running = true;
         applyRect(id, entry.shown);
       }
+      mouse?.refresh();
       if (running) rectFrame = requestAnimationFrame(stepRects);
     }
     // Az ideiglenes méret vége. `restore`: az eredeti áll vissza (nem jött mentés) – csak ha a doboz még az általunk
@@ -1519,7 +1520,7 @@ createApp({
         else target[entry.key] = value;
       }
     }
-    const textHolder = (kind, id) => kind === "edge" ? peers.value.find(peer => !peer.mine && !peer.viewing && peer.edge === id) : occupied(id);
+    const textHolder = (kind, id) => kind === "edge" ? peers.value.find(peer => !peer.mine && !peer.viewing && peer.edge === id) ?? edgeHolder(id) : occupied(id);
     function receiveTyping(frame) {
       const kind = typeof frame.edge === "string" ? "edge" : "node", id = kind === "edge" ? frame.edge : frame.node, key = frame.key;
       const item = (kind === "edge" ? edgeMap : nodeMap).value.get(id);
@@ -2398,7 +2399,7 @@ createApp({
         const known = new Map(peers.value.map(peer => [peer.id, peer]));
         list = list.map(peer => peer.mine || !known.has(peer.id) ? peer
           : {...peer, node: known.get(peer.id).node, edge: known.get(peer.id).edge, viewing: known.get(peer.id).viewing, idle: known.get(peer.id).idle,
-            grab: known.get(peer.id).grab, wires: known.get(peer.id).wires});
+            grab: known.get(peer.id).grab, wires: known.get(peer.id).wires, group: known.get(peer.id).group, groupEdges: known.get(peer.id).groupEdges});
       } else if (state.holds != null) holdSeq = state.holds;
       peers.value = list;
       if (Array.isArray(state.projectPeople)) projectPeople.value = state.projectPeople;
@@ -2564,7 +2565,27 @@ createApp({
       for (const peer of peers.value) if (!peer.mine && peer.grab) for (const id of peer.grab) holders.set(id, peer);
       return holders;
     });
-    const occupied = id => peers.value.find(p => !p.mine && !p.viewing && !p.idle && p.node === id) ?? grabHolders.value.get(id);
+    // Más (nem tétlen) többes kijelölése: a dobozai és vonalai foglaltak, mint az egy kijelölt doboz / vonal; a fogott vonalak
+    // közé más egy kijelölt vonala és a húzott csoportjának vonalai is beletartoznak (Collaboration.swift `group`, `select`).
+    const selectionHolders = computed(() => {
+      const nodes = new Map(), edges = new Map();
+      for (const peer of peers.value) {
+        if (peer.mine || peer.viewing) continue;
+        if (peer.grab && peer.wires) for (const id of peer.wires) edges.set(id, peer);
+        if (peer.idle) continue;
+        if (peer.edge) edges.set(peer.edge, peer);
+        for (const id of peer.group ?? []) nodes.set(id, peer);
+        for (const id of peer.groupEdges ?? []) edges.set(id, peer);
+      }
+      return {nodes, edges};
+    });
+    const occupied = id => peers.value.find(p => !p.mine && !p.viewing && !p.idle && p.node === id) ?? grabHolders.value.get(id) ?? selectionHolders.value.nodes.get(id);
+    const edgeHolder = id => selectionHolders.value.edges.get(id);
+    const edgeTaken = id => {
+      const holder = edgeHolder(id);
+      if (holder) problem.value = holder.name + " már kijelölte ezt a vonalat.";
+      return !!holder;
+    };
     // Más húzott csoportjának szabad végű vonalai (vonal → a résztvevő közös eltolásának kulcsa): a csoporttal mozognak.
     const grabWires = computed(() => {
       const wires = new Map();
@@ -2729,10 +2750,12 @@ createApp({
       if (index < 0) return;   // még ismeretlen résztvevő: a jelenlét következő állapota hozza
       const peer = peers.value[index], node = frame.node ?? null, edge = frame.edge ?? null, viewing = !!frame.viewing;
       const grab = frame.grab?.length ? frame.grab : undefined, wires = grab && frame.wires?.length ? frame.wires : undefined;
+      const group = frame.group?.length ? frame.group : undefined, groupEdges = frame.groupEdges?.length ? frame.groupEdges : undefined;
+      const same = (a, b) => (a ?? []).join("\n") === (b ?? []).join("\n");
       if ((peer.node ?? null) === node && (peer.edge ?? null) === edge && !!peer.viewing === viewing && !peer.idle
-          && (peer.grab ?? []).join("\n") === (grab ?? []).join("\n") && (peer.wires ?? []).join("\n") === (wires ?? []).join("\n")) return;
+          && same(peer.grab, grab) && same(peer.wires, wires) && same(peer.group, group) && same(peer.groupEdges, groupEdges)) return;
       const next = peers.value.slice();
-      next[index] = {...peer, node, edge, viewing, idle: false, grab, wires};
+      next[index] = {...peer, node, edge, viewing, idle: false, grab, wires, group, groupEdges};
       peers.value = next;
       pruneMotions();
     }
@@ -2750,7 +2773,60 @@ createApp({
 
     // A kurzormegosztás bejelentkezve a fiókhoz kötődik (UserPreferences.cursorShare), minden böngészőben ugyanaz.
     if (user && pageRole !== "guest") useAccountCursorSharing(preferences.cursorShare, () => savePreferences());
-    const mouse = sharedMouse(point => live.cursor(point));
+    // Más húzás közbeni mutatója (mouse.js `anchor`): a simítva megjelenített húzott dobozhoz (csoporthoz), vonalvéghez
+    // vagy átméretezett sarokhoz kötve, így vele pontosan együtt mozog. `null`: (még) nem ismert – a mutató marad.
+    function cursorFollow(cursorId, point, anchor) {
+      const grip = anchor.grip ?? [0, 0];
+      const holder = () => peers.value.find(peer => peer.id === cursorId && !peer.mine);
+      if (anchor.follow === "box") {
+        const grab = motions.value.get("@" + cursorId), node = grab ? null : holder()?.node;
+        const motion = grab ?? (node ? motions.value.get(node) : null);
+        const delta = motion?.delta ? shownDelta(motion) : null;
+        return delta ? {x: point.x + delta.x, y: point.y + delta.y} : null;
+      }
+      if (anchor.follow === "source" || anchor.follow === "target") {
+        const wire = peerWires.value.get(cursorId), end = wire && (anchor.follow === "source" ? wire.shownFrom : wire.shownTo);
+        return end?.point ? {x: end.point.x + grip[0], y: end.point.y + grip[1]} : null;
+      }
+      if (anchor.follow === "corner") {
+        const node = holder()?.node, rect = node ? peerRects.get(node)?.shown : null, [sx, sy] = anchor.corner ?? [1, 1];
+        return rect ? {x: rect[0] + sx * rect[2] / 2 + grip[0], y: rect[1] + sy * rect[3] / 2 + grip[1]} : null;
+      }
+      return null;
+    }
+    const mouse = sharedMouse((point, anchor) => live.cursor(point, anchor), {pace: motionPace, follow: cursorFollow});
+    watch([motionTick, motions, peerWires], () => mouse.refresh());
+    // Saját húzás közben a mutató nem megy külön: a többiek a húzott objektummal együtt rajzolják. Csak amíg a húzás
+    // valóban megy a többieknek (a doboz foglalása megjött, a csoport lefoglalva – 2000 tag fölött nincs élő
+    // csoportmozgás –, az átméretezés élő, a vonalvég szabad pont, nem dobozra kötött): különben a mutató a lenyomás
+    // helyén ragadna, ezért ilyenkor a szokásos módon megy.
+    const roundGrip = (pointer, end) => [Math.round((pointer.x - end.x) * 10) / 10, Math.round((pointer.y - end.y) * 10) / 10];
+    const cursorAnchor = computed(() => {
+      const drag = gesture.value;
+      if (!drag?.moved || readOnly) return null;
+      if ((drag.type === "move" && drag.sharing) || (drag.type === "batch" && drag.grab)) return {follow: "box"};
+      if (drag.type === "resize" && drag.shared && drag.original) {
+        const corner = {x: drag.original.position.x + drag.sx * drag.width / 2, y: drag.original.position.y + drag.sy * drag.height / 2};
+        return {follow: "corner", corner: [drag.sx, drag.sy], grip: roundGrip(drag.initial, corner)};
+      }
+      if (drag.type === "endpoint" && drag.endPosition && drag.position && !preview.value?.attachment?.node) {
+        return {follow: drag.end, grip: roundGrip(drag.initial, drag.position)};
+      }
+      if (drag.type === "wire" && drag.delta) {
+        const start = edgeEndpoint(edgeMap.value.get(drag.edgeID) ?? {}, "source")?.point;
+        return start ? {follow: "source", grip: roundGrip(drag.initial, start)} : null;
+      }
+      if (drag.type === "cable" && preview.value?.edge?.target?.point) return {follow: "target"};
+      if (drag.type === "split" && insertion.value?.original && insertion.value.points?.[0]) {
+        const origin = insertion.value.points[0];
+        return {follow: "source", grip: roundGrip(drag.initial, {x: origin.x, y: origin.y})};
+      }
+      return null;
+    });
+    watch(() => JSON.stringify(cursorAnchor.value), key => {
+      if (key && key !== "null") mouse.anchor(gesture.value?.initial, JSON.parse(key));
+      else mouse.release();
+    });
     const laser = sharedLaser(frame => live.laser(frame), () => peers.value.find(p => p.mine)?.color);
     // Ideiglenes rajz a vászon fölötti canvason (perfOptions.overlay = "canvas", alap; "svg": a vászon-SVG-ben, régi):
     // a többiek egérmutatói és a kijelölő téglalap. A vászon-SVG-ben minden változásuk a vászon festését váltotta ki.
@@ -3174,16 +3250,46 @@ createApp({
         button("Nem", () => answerHandover(false), {symbol: "close", disabled: handoverBusy.value}),
       ]);
     }
-    // A többes kijelölés dobozai a szervernek (az AI ügynök így látja, mit jelöltem ki); változáskor, kis késleltetéssel.
+    // A többes kijelölés dobozai és vonalai a szervernek (változáskor, kis késleltetéssel): foglalnak, a többiek látják, és
+    // az AI ügynök is ebből tudja, mit jelöltem ki. Ami más kijelölésében van, kimarad (helyben azonnal, a szerver
+    // válaszából az egyszerre kijelölt elemek: az nyer, aki előbb jelölte ki).
     let groupTimer = null, groupSent = "";
-    watch(() => [batch.value ? [...batch.value.nodes].join("\n") : "", online.value], ([ids, connected]) => {
-      if (readOnly || !connected) return;
+    const groupKey = () => batch.value ? [...batch.value.nodes].join("\n") + "\t" + [...batch.value.edges].join("\n") : "";
+    function dropTaken(nodes, edges) {
+      const group = batch.value;
+      if (!group) return;
+      let dropped = 0;
+      for (const id of [...group.nodes]) if (nodes(id)) { group.nodes.delete(id); dropped++; }
+      for (const id of [...group.edges]) if (edges(id)) { group.edges.delete(id); dropped++; }
+      if (!dropped) return;
+      if (!group.nodes.size && !group.edges.size) batch.value = null;
+      problem.value = dropped === 1 ? "Egy elemet más már kijelölt, kimaradt a kijelölésből." : dropped + " elemet más már kijelölt, kimaradtak a kijelölésből.";
+    }
+    function sendGroup() {
       clearTimeout(groupTimer);
-      groupTimer = setTimeout(() => {
-        if (ids === groupSent) return;
-        const nodes = ids ? ids.split("\n").slice(0, 2000) : [];
-        live.group(nodes).then(() => { groupSent = ids; }).catch(() => {});
-      }, 300);
+      groupTimer = null;
+      if (readOnly || !online.value) return;
+      const key = groupKey();
+      if (key === groupSent) return;
+      const nodes = batch.value ? [...batch.value.nodes].slice(0, 2000) : [], edges = batch.value ? [...batch.value.edges].slice(0, 2000) : [];
+      live.group(nodes, edges).then(state => {
+        groupSent = key;
+        const mine = state?.participants?.find(peer => peer.mine);
+        // A saját sor mindig hozza a többes kijelölést (üresen is); ha nincs benne, nincs mit összevetni.
+        if (!mine || state.partial || !Array.isArray(mine.group)) return;
+        takeParticipants(state);
+        if (groupKey() !== key) return;
+        const keptNodes = new Set(mine.group ?? []), keptEdges = new Set(mine.groupEdges ?? []);
+        const sentNodes = new Set(nodes), sentEdges = new Set(edges);
+        dropTaken(id => sentNodes.has(id) && !keptNodes.has(id), id => sentEdges.has(id) && !keptEdges.has(id));
+        groupSent = groupKey();
+      }).catch(() => {});
+    }
+    watch(() => [groupKey(), online.value], () => {
+      if (readOnly || !online.value) return;
+      dropTaken(id => !!occupied(id), id => !!edgeHolder(id));
+      clearTimeout(groupTimer);
+      groupTimer = setTimeout(sendGroup, 300);
     });
 
     // Az átvett kijelölés üzenete: a saját AI ügynök bármikor, más (ember vagy AI ügynöke) tétlenség után veheti át.
@@ -3286,6 +3392,13 @@ createApp({
           if (!original) return "";
           edge = {...original};
           setEndpoint(edge, drag.end, preview.value?.attachment ?? {point: drag.endPosition});
+          edgeID = original.id;
+        }
+        // Szabad vonal áthelyezése (pressWire): a két vége együtt.
+        if (drag?.type === "wire" && drag.moved && drag.delta) {
+          const original = edgeMap.value.get(drag.edgeID);
+          if (!original) return "";
+          edge = moveBatchEdge(original, drag);
           edgeID = original.id;
         }
         // Kettéválasztás (Ctrl + húzás a vonalon): a vonal és a húzott csomópont helye.
@@ -3460,6 +3573,7 @@ createApp({
         problem.value = occupied(id).name + " már kijelölte ezt a dobozt.";
         return false;
       }
+      if (edge && edgeTaken(edge)) return false;
       try {
         return await enqueue(async () => {
           if (ticket !== selectionRequest) return false;
@@ -5935,6 +6049,8 @@ createApp({
       if (readOnly) return;
       finishField();
       if ((event.button !== 0 && !(event.ctrlKey && event.button === 2)) || reconnect.value || !online.value) return;
+      // Más fogja a vonalat (kijelölte, többes kijelölésében vagy húzott csoportjában van): a vége nem mozdítható.
+      if (!batch.value?.edges.has(edge.id) && edgeTaken(edge.id)) { event.preventDefault(); event.stopPropagation(); return; }
       const original = edgeEndpoint(edge, end);
       const geometry = wireGeometry(edge);
       const initial = world(event);
@@ -5959,6 +6075,15 @@ createApp({
       gesture.value = {type: "endpoint", original: {...original}, pointer: event.pointerId, edgeID: edge.id, end,
         position: {...position}, initial, screen: [event.clientX, event.clientY], moved: false};
       capturePointer(canvas.value, event.pointerId);
+    }
+
+    // Szabad (egyik végén sem kötött) vonal áthelyezése a középső harmadánál fogva: a két vége együtt mozdul (a többes
+    // kijelölés húzásával azonos eltolás, moveBatchEdge). A többiek élőben látják (sharedWire), mint a vonalvég húzását.
+    function pressWire(event, edge) {
+      finishField();
+      selectNode(null, edge.id);
+      selected.value = {kind: "edge", id: edge.id};
+      beginDrag(event, "wire", {edgeID: edge.id});
     }
 
     // A mutató képernyőhelye (updatePointer): a vonalak találati sávját a böngésző tesztje adja (elementsFromPoint).
@@ -6180,7 +6305,7 @@ createApp({
           }
           return;
         }
-        if (["rectangle","batch","text"].includes(operation.type)) {
+        if (["rectangle","batch","text","wire"].includes(operation.type)) {
           operation.point = point;
           const delta = {x: point.x-operation.initial.x, y: point.y-operation.initial.y};
           if (operation.type === "batch") {
@@ -6196,6 +6321,16 @@ createApp({
             for (const edge of board.value.edges) if (batch.value?.edges.has(edge.id)) {
               if (edge.sourcePoint && !edge.source) points.push(edge.sourcePoint);
               if (edge.target.point) points.push(edge.target.point);
+            }
+            for (const p of points) for (const k of ["x","y"]) delta[k] = limit(delta[k],-100000-p[k],100000-p[k]);
+          }
+          if (operation.type === "wire") {
+            const edge = edgeMap.value.get(operation.edgeID);
+            const points = edge ? [edgeEndpoint(edge, "source").point, edgeEndpoint(edge, "target").point].filter(Boolean) : [];
+            if (snapToGrid.value && points[0]) {
+              const snapped = gridPoint(shifted(points[0], delta));
+              delta.x = snapped.x - points[0].x;
+              delta.y = snapped.y - points[0].y;
             }
             for (const p of points) for (const k of ["x","y"]) delta[k] = limit(delta[k],-100000-p[k],100000-p[k]);
           }
@@ -6231,8 +6366,11 @@ createApp({
               moveGroupLive(operation, snapped.x-operation.position.x, snapped.y-operation.position.y);
               const current = drawnNode(operation.nodeID).position;
               // A többiek a mozgást csak a foglalás után látják (a szerver addig úgysem továbbítaná).
-              if (!operation.waiting) live.motion({node: operation.nodeID, revision: baseline.revision,
-                delta: {x: current.x-operation.position.x, y: current.y-operation.position.y}});
+              if (!operation.waiting) {
+                live.motion({node: operation.nodeID, revision: baseline.revision,
+                  delta: {x: current.x-operation.position.x, y: current.y-operation.position.y}});
+                operation.sharing = true;
+              }
             }
           } else {
             const edge = edgeMap.value.get(operation.edgeID);
@@ -6300,6 +6438,13 @@ createApp({
         else commitInsertion();
       } else if (operation.type === "rectangle" && operation.moved && !cancel) selectRectangle(operation);
       else if (operation.type === "batch" && operation.moved && !cancel) { finishBatch(operation); releaseBatch(operation, true); }
+      else if (operation.type === "wire" && operation.moved && !cancel && operation.delta) {
+        const edge = edgeMap.value.get(operation.edgeID);
+        if (edge && !edgeHolder(edge.id) && !edgeEndpoint(edge, "source").node && !edgeEndpoint(edge, "target").node) {
+          Object.assign(edge, moveBatchEdge(edge, operation));
+          modified();
+        }
+      }
       else if (operation.type === "text" && operation.moved && !cancel && !operation.locked) {
         const node = nodeMap.value.get(operation.nodeID);
         const drawn = drawnNode(node.id);
@@ -6658,6 +6803,8 @@ createApp({
       if (readOnly || !online.value || operation.members.size > 2000) return;
       if (operation.grab === undefined) {
         operation.grab = "pending";
+        // A kijelölés (dobozok, vonalak) foglalása a húzás foglalása előtt menjen ki, ha még várakozik.
+        if (groupTimer) sendGroup();
         // A csoport szabad végű vonalai is mennek (legfeljebb 500): a többieknél a csoport eltolásával mozognak.
         const wires = [];
         for (const id of batch.value?.edges ?? []) {
@@ -11377,6 +11524,7 @@ createApp({
       if (shared) return moveBatchEdge(edge, {delta: shownDelta(shared)});
       const drag = gesture.value;
       if (drag?.type === "batch" && batch.value?.edges.has(edge.id)) edge = moveBatchEdge(edge,drag);
+      if (drag?.type === "wire" && drag.edgeID === edge.id && drag.delta) edge = moveBatchEdge(edge, drag);
       if (drag?.edgeID === edge.id && drag.endPosition) {
         edge = {...edge};
         setEndpoint(edge, drag.end, preview.value?.attachment ?? {point: drag.endPosition});
@@ -11399,6 +11547,7 @@ createApp({
           if (event.button !== 0 || readOnly) return;
           event.preventDefault();
           if (event.shiftKey || reconnect.value || !online.value) return;
+          if (!batch.value?.edges.has(edge.id) && edgeTaken(edge.id)) { event.stopPropagation(); return; }
           const pathElement = wireHitOf(event.currentTarget, edge.id);
           if (!pathElement) return;
           (pathElement.closest?.("g.wire") ?? event.currentTarget).focus?.({preventScroll: true});
@@ -11424,6 +11573,7 @@ createApp({
           }
           if (!event.ctrlKey) {
             if (nearest <= length/3 || nearest >= 2*length/3) pressEndpoint(event,edge,nearest <= length/3 ? "source" : "target", true);
+            else if (!batch.value?.edges.has(edge.id) && !edgeEndpoint(edge, "source").node && !edgeEndpoint(edge, "target").node) pressWire(event, edge);
             return;
           }
           if (Math.min(nearest, length-nearest) < 8/view.value.k) return;
@@ -14650,6 +14800,8 @@ createApp({
       const gridEditing = tableEdit.value?.id, texting = textEdit.value;
       const drops = containerDropTargets.value, resize = resizeTarget.value, moving = motions.value;
       const peerDragged = peerDraggedEdges.value, sharedWires = grabWires.value, grabbed = grabHolders.value;
+      // Más többes kijelölése (dobozok, vonalak) és fogott vonala: a kijelölő színével jelölve.
+      const {nodes: groupNodes, edges: heldEdges} = selectionHolders.value;
       // Más húzott csoportjának tagjai a fogó színével jelölve (300 tagig: nagyobb csoportnál a jelölés rajza drága).
       const marked = grabbed.size > 0 && grabbed.size <= 300;
       const members = drag?.type === "batch" ? drag.members : null;
@@ -14664,12 +14816,13 @@ createApp({
         const id = node.id, present = byNode.get(id) ?? noPeers;
         const selectors = present.length ? present.filter(p => !p.mine || (item?.kind === "node" && item.id === id)) : noPeers;
         const owner = selectors.find(p => !p.viewing) ?? selectors[0];
-        const peer = selectors.find(p => !p.mine && !p.viewing) ?? selectors.find(p => !p.mine) ?? (marked ? grabbed.get(id) : undefined);
+        const grouper = groupNodes.size ? groupNodes.get(id) : undefined;
+        const peer = selectors.find(p => !p.mine && !p.viewing) ?? selectors.find(p => !p.mine) ?? (marked ? grabbed.get(id) : undefined) ?? grouper;
         nodes.set(id, {
-          node: toRaw(node), claimed: !!owner || (marked && grabbed.has(id)), peerColor: peer?.color ?? null,
+          node: toRaw(node), claimed: !!owner || (marked && grabbed.has(id)) || !!grouper, peerColor: peer?.color ?? null,
           // Olvasóként a kijelölés csak helyi (nincs foglalás), ezért a saját kijelölés a `selected`-ből jön.
           own: id !== gridEditing && (claiming === id || selectors.some(p => p.mine) || (readOnly && item?.kind === "node" && item.id === id) || !!group?.nodes.has(id)),
-          occupied: present.some(p => !p.mine && !p.viewing && !p.idle) || (marked && grabbed.has(id)),
+          occupied: present.some(p => !p.mine && !p.viewing && !p.idle) || (marked && grabbed.has(id)) || !!grouper,
           snap: snap === id, candidate: found.has("node/" + id), editing: editing === id, texting: texting === id,
           container: containers.has(id), drop: drops.has(id), resize: resize === id,
           single: !group && item?.kind === "node" && item.id === id && held.value === id,
@@ -14683,7 +14836,7 @@ createApp({
         edges.set(id, {
           edge: toRaw(edge), mine: item?.id === id && (item.kind === "edge" || item.kind === "endpoint"),
           local: !!group?.edges.has(id),
-          peerColor: byEdge.get(id)?.find(p => !p.mine)?.color ?? null,
+          peerColor: byEdge.get(id)?.find(p => !p.mine)?.color ?? (heldEdges.size ? heldEdges.get(id)?.color : null) ?? null,
           candidate: found.has("edge/" + id), editing: editing === id,
           dragged: drag?.edgeID === id || (!!members && !!group?.edges.has(id)) || peerDragged.has(id) || peerShifted(id),
           // A vonal egy éppen húzott dobozhoz kötött (vagy maga mozog): a rajza egyszerűsödik (lásd renderEdge).

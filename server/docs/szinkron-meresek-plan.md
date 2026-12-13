@@ -762,3 +762,24 @@ teljes kör háromszor egymás után 375 Swift-teszt és minden JS-teszt rendben
 a teljes körben kétszer elbukott (3 mp-es tétlenségi idő terhelt gépen): 6 mp-re emelve, hibánál kiírja az eredményt.
 A Fedorán még nincs kint.
 
+
+### Mappánkénti lapszámlálás, összevont kilépési ébresztés, symlink a mappalistából (ez a commit)
+
+Helyben, debug, a gép közben terhelt volt (más alkalmazások, load ~4), ezért a számok tájékoztatók.
+
+- `DirectoryListings.settle`: nanoszekundumos fájlidőnél 50 ms, egész másodpercesnél (régi fájlrendszer) 1 mp. A
+  symlink-ellenőrzés (`rejectLink`) ezzel újra a megjegyzett mappalistából dolgozik.
+- Kilépés-visszajátszás (`node-collab-load.mjs test/szinkron/doboz-1000 10 12 --seed=1`, `THINKNODES_LOCK_LOG=2`):
+  1. futás 227 sor (előtte 202–223), konvergencia rendben; 2. futás 360 sor, de abban az admin-felület
+  lekérdezései is a mérőszerverre jöttek (`adminMessages` 42 sor), így nem összevethető. Fedorán zárnaplóval igazolandó.
+- Kilépéskor a többiek várakozó lekérdezése egyszer ébred (150 ms-on belül összevonva), nem kilépőnként; a szoba
+  változata azonnal új, így a közben érkező lekérdezés rögtön választ kap (`departuresWakeWaitersOnce`).
+- Főoldal (Test projekt, egy mappa előtte megváltozik, ugyanaz a felhasználó): a lapszámlálás zártartása 32–39 → 6–7 ms,
+  a válasz 57–71 → 27–30 ms. A gyorsítótár mappánként tárolja a lapszámot (kulcs: a mappa, a felhasználó; bélyeg: a mappa
+  ideje és a gyökértől a mappáig minden beállításfájl). A `memoFolders` a megjegyzett almappa-listákon jár, fájlokat
+  nem listáz.
+- Előnézet: a rajzolás utáni „változott-e közben a lap” ellenőrzés eddig mindig a rajzolás előtti időt látta (az URL
+  megjegyzi az erőforrás-értékeit), így a régi kép frissnek számított. Új URL-példánnyal javítva, teszt:
+  `previewChangedWhileDrawing`.
+
+Tesztek: teljes kör 391 Swift-teszt és minden JS-teszt rendben.
