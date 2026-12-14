@@ -4951,7 +4951,8 @@ package final class WorksheetStore: @unchecked Sendable {
                 return true
             }
             if !placed { try? files.removeItem(at: temp) }
-            retired = nil
+            // Itt, a záron kívül engedi el (olvasás: a fordító nem tekinti kihasználatlannak).
+            withExtendedLifetime(retired) {}
         }
     }
     private let flushGate = NSLock()
