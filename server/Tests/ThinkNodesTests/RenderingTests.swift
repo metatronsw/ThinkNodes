@@ -168,7 +168,7 @@ import VaporTesting
     #expect(!svg.contains("font-style=\"normal\""), "a Dőlt gomb nem írja felül a markdown dőlt szöveget")
     #expect(svg.contains("r=\"17.000\" fill=\"#dce9ff\""))
     #expect(svg.contains("rotate(30.000)") && svg.contains(">Kapocs</text>"))
-    #expect(svg.contains("stroke-width=\"6.4\" data-locked-outline=\"\""))
+    #expect(svg.contains("stroke-width=\"1.6\" data-locked-outline=\"\""), "a zárolt konténer kerete a sima dobozéval egyezik")
     #expect(svg.contains("font-size=\"13\" fill=\"#182335\">aloldal</text>"))
     #expect(svg.contains("has-children") && svg.contains("node is-junction"))
     board.nodes[1].text = ""

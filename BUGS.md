@@ -1,9 +1,44 @@
 Jelölés – minden tétel ezzel kezdődik:
++ Szaggatott vonal kapuja (Ω-forma: az ív két végén kifelé álló talp, hossza max(5, 2 × vonalvastagság)) és a csomópont jobb kattintása vonal fölött: megírva, lefordítva, de szemmel nincs ellenőrizve (2026-12-14) – próbalap: `test/kijeloles/kapu-kontener`.
 + csak kézzel, a felhasználó tudja ellenőrizni (pl. valódi eszköz / hálózat, éles szerver, Safariban szemmel)
 - AI által megoldható vagy ellenőrizhető (Chrome / Safari automatizálva, mérés, javítás)
 * mindenképpen megbeszélendő (döntés, igény, terv)
 
 ## Nyitott
+
+### Kijelölés egyszerűsítése (2026-12-14; terv és előzmény: `server/docs/kijeloles-egyszerusites-plan.md`)
+- **A változás nincs megmérve** (a mérések a felhasználó jelzésére várnak): Chrome – GPU-munka és kihagyott képkockák pásztázás közben nagy kijelöléssel (`doboz-1000`; előtte ~2500 ms / 81 kihagyott képkocka 5 mp alatt), a nagy téglalapos kijelölés elengedése (előtte 180–300 ms-os képkocka, utána ~1,5 mp 30 fps), a téglalap húzása; Safari – összetett pásztázás 100%-on kijelöléssel (előtte az első kör 38 fps); `chrome-dragdelay.mjs` (a húzás indulása); a pásztázás indulása az animáció-szünet jelzőjével és nélküle (`tnPerf.pauseView=false`).
+- Ellenőrizendő (`chrome-trace.mjs … select`): a rétegenkénti sávcsoport (`g.wire-bands`, átlátszósággal) megjelenése és eltűnése kivált-e Chrome-ban teljes újrarétegezést kattintásonként; ha igen, a csoport állandó lesz, vagy a sáv sima körvonal-átlátszóságot kap.
+- NCurses: a saját kijelölés szaggatott kerete a vászontól elütő színű (sárga), ezért fehér konténeren belüli vagy sárga (Kiemelt) dobozon alig látszik.
+* NCurses: a keret mintája szaggatott (10 egység vonás, 7 köz) – ha valódi pontozott kell, az egy érték (`editor.js terminalDash`).
++ **Visszamaradó sávdarabok a kijelölés megszűnésekor** (felhasználói jelzés 2026-12-14: több vonal kijelölése után néhány vonal mögött félbevágott sáv maradt, újabb kattintásig): Chrome-ban és Safariban (WebDriver-pillanatkép) nem sikerült előidézni – a DOM-ból a sávok mindig eltűnnek, tehát festési hiba lehetett. Azóta a sávok egy állandó, közös alsó rétegben vannak (`BandLayer`), WebKitben a sávok eltűnésekor a réteg teljes újrafestésével; szemmel ellenőrizendő. Ha megmarad: melyik böngésző, milyen nagyításon, hogyan szűnt meg a kijelölés (Esc / kattintás).
+- A vonal kijelölés-sávja a vonal saját (nem emelt) rétegében áll: a legalsó rétegé a jelenet legalján, a konténer fölött futóé a konténer fölött (2026-12-14). A doboz belsejébe horgonyzott (.web elemhez kötött) vonal sávja így a saját doboza fölött látszik – szemmel ellenőrizendő, hogy ez megfelel-e. A kijelölt vonal maga továbbra is minden doboz fölé emelkedik (egyelőre elfogadva; gyors és jó alternatíva: lásd TODO „Rétegrend és vonalak”).
+- A kúpos íves vonal futó pöttye, találati sávja és a téglalap előjelzése a látható ív középvonalát követi (`wireDrawing` `center`); a felirat helye továbbra is a csúcsok közötti ívből számol (kis eltérés vastag vonalnál).
++ Működési próba Chrome-ban két felhasználóval (alap, NCurses, Liquid Glass, WhiteBoard): a saját és a más kijelölése is a kereten és a közös sávon (NCurses: szaggatott keret, sáv nélkül), maszk és szűrő nélkül, konzolhiba nélkül – Safariban, Blueprint témán, képen / .web dobozon (élő ablakkal is) szemmel megnézendő.
+- Más kijelölésénél a vonal sávja a kijelölő színének 40%-a: a vonal saját színéhez közeli vagy fakó felhasználószínnél (pl. WhiteBoard, barnás szín kék vonalon) alig látszik – a dobozok kerete viszont jól jelzi.
+- Ha egy dobozt a felhasználó és más is kijelöl, csak a saját szín látszik (a másik kijelölése addig nem).
+- A tesztek a megszűnt nevekre hivatkoznak (`selection-glow`, `wire-own-halo`, `wire-glow`, `selection-own` szűrővel; `gestures.mjs`, `Tests/Perf/parity.js`, `chrome-layers.mjs`, `safari-dom.py`, `Tests/Fixtures/highlight/sample.js` a `glow.js` `peer` fajtájával) – a tesztkészletek átírása és futtatása kérésre elhalasztva.
+- A korábbi próbák megmaradt megfigyelései (kijelölés nélkül; tájékoztató): a Chrome hideg körében az első jobb gombos lenyomás kényszerített stílus- és elrendezés-számítása (~90 ms a d3-zoom lenyomásában), és pásztázás közben a távoli dobozok kihagyásának átváltása (`cullNodes`, ~60 ms-os stílusszámítás) – a következő gyorsítási jelöltek a távoli változások / jelenlét rajzolásának halasztása mozdulat közben, a `cullNodes` kisebb lépésekben, és Safariban az újonnan látható terület első festése (árnyék, textúra).
+- WhiteBoard témán 1500 képpont széles ablakban a fejléc „×” és „←” gombja egymásra csúszik (a próba képén látszott; nem ebből a változásból).
+
+### Kijelölő téglalap előjelzése, befogó konténer (2026-12-14)
++ A téglalap húzás közbeni előjelzése (a végleges kijelölés képe a fedőrétegen) és a befogó konténer 50%-os átlátszósága Chrome-ban az alaptémán képernyőképpel ellenőrizve – Safariban és a többi témán (WhiteBoard, NCurses, Liquid Glass, kép / .web doboz) szemmel megnézendő.
+- A téglalap húzásának sebessége az új előjelzéssel hitelesen nincs megmérve (tájékoztató próba: Chrome teljes nézet, 721 doboz + 829 vonal: 60 fps); Safariban a húzás szakasza külön nincs mérve.
+- Az előjelzés a fedőrétegen van, ezért három helyen eltér a végleges képtől: a sáv a vonal fölött áll (a vonal kicsit elszíneződik), Liquid Glass témában nincs megemelt árnyék, és a téglalapba eső, de más doboz által takart doboz kerete is látszik.
+- A befogó konténernek csak a felülete lesz félig átlátszó (a szövege és a saját tartalma nem); szabadkézi (WhiteBoard) és NCurses témában a befogás jelzése a sima szaggatott keret, a téma saját rajza nélkül (eddig is így volt).
+
+### Minimalist téma megszűnt, konténer kerete (2026-12-14)
+- Az alaptémába átvett öt paletta (Kő, Fjord, Pasztell, Föld, Grafit) színsorszámai a 4.-től más szerepűek, mint a többi palettán (döntés 2026-12-14: így marad); az MCP színnevei (`blue`, `green`, `yellow`…) ezeken a palettákon ezért nem a nevüknek megfelelő színt adják – az MCP-leírásban jelezni kell, vagy palettánként külön névtábla kell.
+* A téma keret nélküli dobozrajza (`graphics.frame.kind: "none"`, editor.js `themeFrameless`, Swift `frame.hidden`) a Minimalist megszűnésével egy témában sincs használatban – maradjon lehetőségként, vagy törlendő?
+* A zárolt konténert a vastag keret helyett már semmi sem különbözteti meg a sima konténertől (csak a tulajdonságpanel kapcsolója) – kell-e más jelzés?
+- A ThinkDemo `themes/minimalist` bemutatólapja megnyitáskor az alaptémára vált (Kő paletta): a lap címe és szövege még a megszűnt témáról szól.
+- A Swift-tesztek (módosítva: `RenderingTests`, `ThemeTests`, `McpTests`) és a `gestures.mjs` a változások után nem futottak (kérésre elhalasztva, további átírások jönnek).
+
+### Saját kijelölés egységes kerete (2026-12-14)
++ Az új kijelölőkeret (2× vastag, 4–16, a vászontól elütő szín) Chrome-ban hat témán, képen, fájlon és .web dobozon képernyőképpel ellenőrizve – Safariban szemmel megnézendő (világos módban is).
+- A húzás indulásának késése (`chrome-dragdelay.mjs`) az átírás után nincs megmérve (kevesebb elem jelenik meg kijelöléskor, lassulás nem várható).
+- A sémahibás (piros, szaggatott keretű) dobozon a kijelölés kerete nem látszik: a hibajelzés CSS-szabálya felülírja a keret színét és vastagságát.
+- A `Tests/Editor/gestures.mjs` 10 ellenőrzése hibás a konténer-befogás (1.88) óta: a teszt még azt várja, hogy sima doboz nem fog be másikat (1250, 1251, 1318, 1358), a csoport- és konténermozgatás helyei 24 / 20 egységgel eltérnek (870, 873, 1291, 1292, 1299), és a csomópont nem lesz a tartalmas konténer tartalma (1448) – el kell dönteni, melyik a teszt elavulása és melyik valódi hiba.
 
 ### Rétegrend, befogás, közös törzs (2026-12-14)
 + Safariban a más felhasználó kijelölésének kerete pásztázás / egy másik doboz mozgatása után csak félig rajzolódott ki: a mozdulat végén a szűrő újraszámolódik (WebKit-gyorsítótár) – a gépi képernyőkép újrarajzol, valódi képernyőfelvétel nincs engedélyezve, ezért szemmel kipróbálandó. Ha más felhasználó mozgat dobozt a keret mellett, arra nincs frissítés.

@@ -184,7 +184,7 @@ package struct VisualTheme: Codable, Sendable, Equatable {
         /// árnyékos panelek. A csomag stílusai az app.css `[data-effects]` / `[data-terminal]` szabályaiban vannak; téma nélküle nem fizet értük.
         package var effects: String?
         package var motionSpeed: Double?
-        /// A Kiemelés árnyékának átlátszatlansága (sima kitöltött dobozon, 0–1, alap 0,44); a Minimalist halványabb.
+        /// A Kiemelés árnyékának átlátszatlansága (sima kitöltött dobozon, 0–1, alap 0,44).
         package var shadowOpacity: Double?
         /// Három betűtípus (CSS font-family): alap, valamint két jól eltérő választható.
         package var fonts: [String]?
@@ -321,6 +321,10 @@ package enum Themes {
         consider(folder.appendingPathComponent("icons.svg"))
         return latest == .distantPast ? Date() : min(latest, Date())
     }()
+    /// Megszűnt témák, amelyek palettái egy másik témában élnek tovább: régi azonosító → befogadó téma és a paletta
+    /// sorszámának eltolása. A Minimalist (7) öt palettája 2026-12-14 óta a ThinkDefault (1) 5–9. palettája. Megszűnt
+    /// téma azonosítója új témának nem adható ki.
+    package static let retired: [Int: (theme: Int, paletteOffset: Int)] = [7: (theme: 1, paletteOffset: 4)]
     package static let catalog: [VisualTheme] = {
         let dir = URL(fileURLWithPath: RenderResources.publicDirectory).appendingPathComponent("themes")
         var result = [VisualTheme]()
@@ -365,8 +369,16 @@ extension Worksheet {
     /// Törölt (a katalógusban nem szereplő) téma helyett az alaptéma: a ThinkDefault (1), ennek híján a katalógus első
     /// témája, annak első palettája; meglévő témánál a hiányzó paletta helyett a téma első palettája. A színek
     /// paletta-ID-k, így az új palettán a megfelelő szerepszínt kapják. Téma nélküli (régi) munkalap változatlan marad.
+    ///
+    /// Megszűnt téma, amelynek a palettái másik témába költöztek (`Themes.retired`): a lap a befogadó témát és a
+    /// paletta ottani megfelelőjét kapja, így a színei nem változnak.
     package mutating func repairAppearance(catalog: [VisualTheme] = Themes.catalog) {
-        guard let current = appearance, !catalog.isEmpty else { return }
+        guard var current = appearance, !catalog.isEmpty else { return }
+        if !catalog.contains(where: { $0.id == current.theme }), let moved = Themes.retired[current.theme],
+           let host = catalog.first(where: { $0.id == moved.theme }), host.palettes.contains(where: { $0.id == current.palette + moved.paletteOffset }) {
+            current = Appearance(theme: moved.theme, palette: current.palette + moved.paletteOffset)
+            appearance = current
+        }
         if let theme = catalog.first(where: { $0.id == current.theme }) {
             if !theme.palettes.contains(where: { $0.id == current.palette }), let first = theme.palettes.first { appearance?.palette = first.id }
             return

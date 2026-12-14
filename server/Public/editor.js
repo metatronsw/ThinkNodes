@@ -25,12 +25,12 @@ import {justifyRows, justifyShifts} from "./justify.js?v=7";
 import {forfeitNodes, liveConnection, rebaseEntity, rebaseWorksheet, scopedChange} from "./collaboration.js?v=21";
 import {worksheetLink, linkIcons, openExternalLink} from "./links.js";
 import {indentLines} from "./text-indent.js?v=1";
-import {centeringShift, commandGhost, commandRows as listCommandRows, completeCommand, duplicateGroups, isolatedBoxes, linesOf, objectKinds, objectsOfKind, parseCommand, shiftSheet, shortestPaths} from "./commands.js?v=9";
+import {centeringShift, commandGhost, commandRows as listCommandRows, completeCommand, duplicateGroups, isolatedBoxes, linesOf, objectKinds, objectsOfKind, parseCommand, shiftSheet, shortestPaths} from "./commands.js?v=13";
 import {youtubeCommand, youtubeEmbedURL, youtubeID, youtubeListen, youtubeOrigin, youtubeThumbURL} from "./youtube.js?v=4";
-import {isRoutedType, orthoRoute, orthoBox, circuitRoute, splitOrthoPath, lineBundles as bundlesOf, bundleShape, displayShape, useWorksheetGeometry, visibleComment, outsideTextBoxes, commentText, automaticBorder, automaticGridColor, defaultGridSpacing, anchorBox, anchoredBox, placedBox, edgeEndpoint, edgeGeometry, wireHeads, reverseWidth, wireRoutes, edgeInRectangle, edgePaint, labelLayout, editLabelLayout, sourceLabelLayout, limit, linkCaption, nameLayout, nameStyle, previewNameLift, fitCaption, textWidth, isMonospaceFont, lineAppearances, lineTypes, maximumLineWidth, isDataLink, isGridType, isStructureFileNode, plugPath, plugTransform, polygonVertices, selectionOutline, shapeDistance, shapeGeometry, shapeLabelRatios, labelArea, capsuleVertices, junctionLabelPlacement, freeLabelPadding, shapes, taperedArc, lineSize, wireLabelLayout, wireLabelExtent, bundleLook, arrowLength} from "./geometry.js?v=72";
+import {hopSplit, isRoutedType, orthoRoute, orthoBox, circuitRoute, splitOrthoPath, lineBundles as bundlesOf, bundleShape, displayShape, useWorksheetGeometry, visibleComment, outsideTextBoxes, commentText, automaticBorder, automaticGridColor, defaultGridSpacing, anchorBox, anchoredBox, placedBox, edgeEndpoint, edgeGeometry, wireHeads, reverseWidth, wireRoutes, edgeInRectangle, edgePaint, labelLayout, editLabelLayout, sourceLabelLayout, limit, linkCaption, nameLayout, nameStyle, previewNameLift, fitCaption, textWidth, isMonospaceFont, lineAppearances, lineTypes, maximumLineWidth, isDataLink, isGridType, isStructureFileNode, plugPath, plugTransform, polygonVertices, selectionOutline, shapeDistance, shapeGeometry, shapeLabelRatios, labelArea, capsuleVertices, junctionLabelPlacement, freeLabelPadding, shapes, taperedArc, lineSize, wireLabelLayout, wireLabelExtent, bundleLook, arrowLength} from "./geometry.js?v=76";
 
-import {ancestors, layerOrder, overlapFraction} from "./containers.js?v=29";
-import {glowFilter, glowId, glowMargin, glowReach, glowVNode} from "./glow.js?v=2";
+import {ancestors, layerOrder, overlapFraction} from "./containers.js?v=33";
+import {glowFilter, glowId, glowMargin, glowVNode} from "./glow.js?v=3";
 import {boxLimits, fitBoxSize, frameAttributes, liveFrames, liveSlots, pageCost, validAct, validSelector} from "./web-live.js?v=3";
 import {captureFrame, forgetStoredPreviews, rasterize, selfContained} from "./web-snapshot.js?v=2";
 import {cellName, columnName, decodeTable, encodeTable, limits as tableLimits} from "./table/table-document.js";
@@ -562,10 +562,12 @@ if (macCommand) {
 // A vonal feliratának hossza (Model.swift Connection; többsoros, a `\n` sortörés).
 const wireLabelLimit = 300;
 // A csomópont választható átmérői (helyi menü) és az új csomópont mérete (a téma `junctionSize`-a nem számít, 2026-12-10).
-const junctionSizes = {5: "Kicsi", 10: "Közepes", 20: "Nagy"};
-const junctionSize = 5;
+// A legkisebb méret 10 (2026-12-14-ig 5: túl kicsi volt megfogni); a régi, kisebb csomópont a szerveren betöltéskor 10
+// lesz (DrawingModel.swift Idea: junctionMinimum).
+const junctionSizes = {10: "Kicsi", 20: "Közepes", 30: "Nagy"};
+const junctionSize = 10;
 function junctionSizeSymbol(size) {
-  return optionSymbol("circle", {cx: 12, cy: 12, r: {5: 2.5, 10: 5, 20: 9}[size], fill: "currentColor", stroke: "none"});
+  return optionSymbol("circle", {cx: 12, cy: 12, r: {10: 3, 20: 6, 30: 9}[size], fill: "currentColor", stroke: "none"});
 }
 // Doboz: a sima doboz és az előnézetes link-doboz (`preview`, Model.swift normalizePreview).
 const isBox = node => node?.type === "box" || node?.type === "preview";
@@ -662,17 +664,14 @@ function liquidShadow(node) {
 // szerint (terminalFrame). A panelek és menük megjelenése az app.css `[data-terminal]` szabályai.
 // Szerveroldali pár: Rendering.swift elevationShadow / terminalFrame / boxSurface.
 const terminal = () => graphics.value.effects === "terminal";
-// A saját kijelölés is kis kemény árnyékot kap (mint az eszköztár; `selected`, csak a szerkesztőben); a Kiemelés
-// nagyobb árnyéka ilyenkor is marad.
-function terminalShadow(node, selected = false) {
-  if (!(node.elevated || selected) || isJunction(node) || (!isImage(node) && backgroundMode(node) !== "solid")) return null;
-  // A Kiemelés nagy árnyéka tömör (kijelölve kicsit távolabb: 18); a kijelölésé kicsi és 75%-os, mint a paneleké.
-  const [tag, geometry] = boxShapeGeometry(node), offset = node.elevated ? selected ? 18 : 14 : 8;
-  return h(tag, {...geometry, class: "tui-shadow", transform: `translate(${offset} ${offset})`, fill: "#000", "fill-opacity": node.elevated ? 1 : .75,
-    "pointer-events": "none", "aria-hidden": "true", "data-editor-only": selected ? "" : undefined});
+function terminalShadow(node) {
+  if (!node.elevated || isJunction(node) || (!isImage(node) && backgroundMode(node) !== "solid")) return null;
+  const [tag, geometry] = boxShapeGeometry(node);
+  return h(tag, {...geometry, class: "tui-shadow", transform: "translate(14 14)", fill: "#000", "pointer-events": "none", "aria-hidden": "true"});
 }
-// Más felhasználó kijelölte vonal: a vonal irányába forgatott téglalap a vonal (és a hajlításai) körül, szaggatott,
-// körbefutó kerettel (app.css .wire-peer-frame). A görbe pontjai a vezérlőpontokból számolva (Q / C), így a keret szoros.
+// Kijelölt vonal szöveges képernyőn (NCurses; saját és más kijelölése): a vonal irányába forgatott téglalap a vonal (és a
+// hajlításai) körül, szaggatott kerettel (renderBand wire-dashed, a közös alsó sávrétegben; `terminalDash`: a szaggatás, az előjelző rajzhoz is). A görbe pontjai a vezérlőpontokból számolva (Q / C), így a keret szoros.
+const terminalDash = [10, 7];
 function wireFrame(geometry, width) {
   const {from, to, boundsPoints: vertices, command} = geometry;
   const points = command === "Q" || command === "C" ? Array.from({length: 17}, (_, i) => {
@@ -916,8 +915,18 @@ function boxSketch(node) {
   return sketchPaths(sketchSeed(node.id), outline, sketch.roughness ?? 1.2, sketch.passes ?? 2);
 }
 
-function paperSurface(node, kind) {
+// A papírlap alakja (a szélét kapja a saját kijelölés): cetli levágott sarokkal, füzetlap lekerekített téglalapként.
+function paperSheet(node, kind) {
+  const x = node.width / 2, y = node.height / 2;
+  if (kind !== "sticky") return ["rect", {x: -x, y: -y, width: node.width, height: node.height, rx: 3}];
+  const c = Math.min(26, .14 * Math.min(node.width, node.height));
+  return ["path", {d: `M${-x} ${-y}H${x}V${y - c}L${x - c} ${y}H${-x}Z`}];
+}
+
+// `picked`: a kijelölés színe (saját vagy más felhasználóé; a lap széle ezt kapja, vastagabban), különben null.
+function paperSurface(node, kind, picked = null) {
   const x = node.width / 2, y = node.height / 2, color = paperColor(node, kind), quiet = {"pointer-events": "none", "aria-hidden": "true"};
+  const edge = opacity => picked ? {stroke: picked, "stroke-width": selectWidth(1)} : {stroke: "#000", "stroke-opacity": opacity, "stroke-width": 1};
   if (kind === "sticky") {
     const c = Math.min(26, .14 * Math.min(node.width, node.height)), tape = Math.min(96, node.width * .36);
     const tilt = (sketchSeed(node.id) % 9) - 4;
@@ -925,8 +934,8 @@ function paperSurface(node, kind) {
     return [
       h("path", {class: "paper-shadow", d: `M${-x + 5} ${-y + 8}L${x + 4} ${-y + 10}L${x + 3} ${y - c + 6}L${x - c + 5} ${y + 7}Q0 ${y + 12} ${-x + 3} ${y + 5}Z`,
         fill: "#000", "fill-opacity": .2, ...quiet}),
-      h("path", {class: "node-surface paper-sheet", d: `M${-x} ${-y}H${x}V${y - c}L${x - c} ${y}H${-x}Z`, fill: color, stroke: "#000", "stroke-opacity": .08, "stroke-width": 1}),
-      textureFill("paper", {d: `M${-x} ${-y}H${x}V${y - c}L${x - c} ${y}H${-x}Z`}),
+      h("path", {class: "node-surface paper-sheet", ...paperSheet(node, kind)[1], fill: color, ...edge(.08)}),
+      textureFill("paper", paperSheet(node, kind)[1]),
       h("path", {class: "paper-curl", d: `M${x} ${y - c}L${x - c} ${y}Q${x - c * .78} ${y - c * .55} ${x - c * .9} ${y - c * .9}Q${x - c * .55} ${y - c * .78} ${x} ${y - c}Z`, fill: shade, ...quiet}),
       h("rect", {class: "paper-tape", x: -tape / 2, y: -y - 11, width: tape, height: 22, transform: `rotate(${tilt} 0 ${-y})`,
         fill: "#fffdf2", "fill-opacity": .6, stroke: "#000", "stroke-opacity": .07, ...quiet}),
@@ -935,17 +944,19 @@ function paperSurface(node, kind) {
   const count = Math.max(2, Math.min(8, Math.round(node.height / 110)));
   return [
     h("rect", {class: "paper-shadow", x: -x + 3, y: -y + 5, width: node.width, height: node.height, rx: 3, fill: "#000", "fill-opacity": .18, ...quiet}),
-    h("rect", {class: "node-surface paper-sheet", x: -x, y: -y, width: node.width, height: node.height, rx: 3, fill: color, stroke: "#000", "stroke-opacity": .1, "stroke-width": 1}),
-    textureFill("paper", {x: -x, y: -y, width: node.width, height: node.height, rx: 3}),
+    h("rect", {class: "node-surface paper-sheet", ...paperSheet(node, kind)[1], fill: color, ...edge(.1)}),
+    textureFill("paper", paperSheet(node, kind)[1]),
     h("path", {class: "paper-margin", d: `M${-x + 34} ${-y}V${y}`, stroke: graphics.value.paper?.margin ?? "#e2747c", "stroke-width": 1.4, ...quiet}),
     ...Array.from({length: count}, (_, i) => h("circle", {class: "paper-hole", cx: -x + 15, cy: -y + node.height * (i + .5) / count, r: 5,
       fill: "#000", "fill-opacity": .24, ...quiet})),
   ];
 }
 
-function sketchSurface(node, tag, geometry, {fill, frame, locked, frameWidth, canvas, clear}) {
+// `border`: a téma kerete ("none": nincs); `picked`: a kijelölés színe (saját vagy más felhasználóé; a szabadkézi keret ezt kapja, kétszer vastagabban).
+function sketchSurface(node, tag, geometry, {fill, border, picked, locked, frameWidth, canvas, clear}) {
   const paths = boxSketch(node), quiet = {"pointer-events": "none", "aria-hidden": "true"};
-  const width = locked ? frameWidth + 3 : frameWidth, tint = graphics.value.frame?.fillOpacity ?? .18;
+  const drawn = border === "none" ? 0 : frameWidth, tint = graphics.value.frame?.fillOpacity ?? .18;
+  const frame = picked ?? border, width = picked ? selectWidth(drawn) : drawn;
   const strokes = frame === "none" ? [] : paths.strokes.map((d, pass) => h("path", {class: "sketch-stroke", d, fill: "none", stroke: frame,
     "stroke-width": pass ? width * .8 : width, "stroke-opacity": pass ? .72 : 1, "stroke-linecap": "round", "stroke-linejoin": "round", ...quiet}));
   return [
@@ -982,8 +993,16 @@ function castShadow(node) {
 const boxFrameWidth = 1.6;
 const framedType = node => isImage(node) || node.type === "preview";
 const hasFrame = node => isImage(node) ? node.frame === true : node.type === "preview" && node.frame !== false;
-// A téma kitöltött dobozokon nem rajzol keretet (graphics.frame.kind "none", pl. Minimalist).
+// A téma kitöltött dobozokon nem rajzol keretet (graphics.frame.kind "none"; jelenleg egy beépített téma sem kéri).
 const themeFrameless = () => graphics.value.frame?.kind === "none";
+// Saját kijelölés (2026-12-14, egységes minden dobozon): a doboz meglévő kerete kétszer vastagabb (legalább 4, legfeljebb
+// 16 egység), és a vászon hátterétől elütő színt kap; ha a doboznak nincs látható kerete, akkor is megjelenik. Nincs külön
+// jelölő elem, világosító fedőréteg vagy izzás; a többiek kijelölése ugyanez, az ő színükkel (selectionMark). A kitöltött dobozon a felület
+// kerete változik (shape, sketchSurface, paperSurface, tui-frame: `selected`), a tartalommal fedett dobozon (kép,
+// előnézet, .web: framedType) a tartalom fölötti keret (frameOutline `selected`).
+// A szín a téma kijelölőszíne, ha a vászonnal elég kontrasztos, különben a téma tintájának világos / sötét változata.
+const selectColor = () => canvasInk(paint(graphics.value.selection ?? 4, 4));
+const selectWidth = width => Math.min(16, Math.max(4, 2 * (width || 0)));
 // A dobozok HTML-tartalma (fájl, táblázat, grafikon, kép módú .web, GitHub-nézet, szerkesztőmezők) a doboz saját
 // HTML-rétegében áll (editor.js NodeHtml, docs/foreignobject-kivaltasa-plan.md, 2026-12-07), nem `foreignObject`-ben.
 // Egy rész kerete: a doboz közepéhez képest `x`, `y` helyen, `width` × `height` méretben, abszolút pozicionálva (a régi
@@ -997,21 +1016,49 @@ function htmlFrame({x, y, width, height, class: kind, key, "pointer-events": eve
     ...(z > 1 ? {zoom: String(z), transform: "scale(" + 1 / z + ")", transformOrigin: "0 0"} : null)}, ...rest}, children);
 }
 
-function frameOutline(node) {
-  if (!hasFrame(node)) return null;
-  return h("rect", {x: -node.width/2, y: -node.height/2, width: node.width, height: node.height, rx: 5, fill: "none",
-    stroke: paint(node.fill, 2), "stroke-width": node.frameWidth ?? boxFrameWidth, class: "node-frame-outline", "pointer-events": "none"});
+// `selected`: a kijelölés színe (saját: selectColor, más felhasználóé: az ő színe; nincs: false) – a keret akkor is
+// megjelenik, ha ki van kapcsolva (selectWidth).
+function frameOutline(node, selected = false) {
+  const framed = hasFrame(node), picked = selected && framedType(node) ? selected : null;
+  if (!framed && !picked) return null;
+  const width = framed ? node.frameWidth ?? boxFrameWidth : 0;
+  return h("rect", {key: "frame", x: -node.width/2, y: -node.height/2, width: node.width, height: node.height, rx: 5, fill: "none",
+    stroke: picked ?? paint(node.fill, 2), "stroke-width": picked ? selectWidth(width) : width, class: "node-frame-outline",
+    "data-editor-only": framed ? undefined : "", "pointer-events": "none"});
 }
 
-// A kitöltött sima doboz keretének színe (shape: frame) – a .web doboz kijelölt kerete ugyanezt kapja (webSelection).
-function solidFrameStroke(node) {
-  const fill = surfaceColor(node), canvasTint = canvasSurface(node), solid = backgroundMode(node) === "solid";
-  const glazed = liquid() && !canvasTint && solid;
-  const glass = !glazed && graphics.value.glass && solid && !canvasTint;
-  return graphics.value.frame?.color === "fill" ? fill : glass ? "url(#glass-rim)" : glazed ? "url(#fx-rim)" : automaticBorder(fill);
+// A saját kijelölés vonásai a doboz helyi koordinátáiban: ugyanaz, amit a kijelölt doboz rajza ad (shape, sketchSurface,
+// paperSurface, tui-frame, frameOutline `selected`; a csomópont karikája: renderNode `selection-ring`). A kijelölő téglalap
+// húzás közben ebből rajzolja a fedőrétegre a leendő kijelölést (a jelenet nem rajzolódik újra, PERF.md 2026-12-08), ezért
+// a két helynek együtt kell változnia. Egy vonás: {tag, attrs, width, opacity, round, dash}.
+function selectionStrokes(node) {
+  // Szöveges képernyő (NCurses): a kijelölés szaggatott keret a doboz körül (renderNode dashedMark).
+  if (terminal()) {
+    const [tag, attrs] = selectionOutline(isJunction(node) ? graphics.value.junction ?? "ellipse" : node.shape, node.width, node.height);
+    return [{tag, attrs, width: 2, dash: terminalDash}];
+  }
+  if (isJunction(node)) {
+    const [tag, attrs] = selectionOutline(graphics.value.junction ?? "ellipse", node.width, node.height);
+    return [{tag, attrs, width: 2.5}];
+  }
+  if (framedType(node)) return [{tag: "rect", attrs: {x: -node.width/2, y: -node.height/2, width: node.width, height: node.height, rx: 5},
+    width: selectWidth(hasFrame(node) ? node.frameWidth ?? boxFrameWidth : 0)}];
+  const [tag, attrs] = boxShapeGeometry(node);
+  if (backgroundMode(node) === "free") return [{tag, attrs, width: selectWidth(0)}];
+  const paperType = paperKind(node);
+  if (paperType) { const [sheet, edge] = paperSheet(node, paperType); return [{tag: sheet, attrs: edge, width: selectWidth(1)}]; }
+  const frameWidth = graphics.value.frame?.width ?? boxFrameWidth;
+  const bare = themeFrameless() && !(isBox(node) && node.locked);
+  if (sketchedBox(node)) {
+    const width = selectWidth(bare ? 0 : frameWidth);
+    return boxSketch(node).strokes.map((d, pass) => ({tag: "path", attrs: {d}, width: pass ? width * .8 : width, opacity: pass ? .72 : 1, round: true}));
+  }
+  const dash = node.computed ? [7, 5] : null;
+  if (terminal() && node.type === "box" && !node.file && !bare) return [{tag: "path", attrs: {d: terminalFrame(node)}, width: selectWidth(frameWidth), dash}];
+  return [{tag, attrs, width: selectWidth(bare ? 0 : frameWidth), dash}];
 }
 
-function shape(node, linked, dropTarget = false) {
+function shape(node, linked, dropTarget = false, selected = false) {
   if (isJunction(node)) {
     const [tag, attrs] = shapeGeometry(graphics.value.junction ?? "ellipse", node.width, node.height);
     return h(tag, {...attrs, class: "junction-surface", fill: paint(node.fill, 2)});
@@ -1023,12 +1070,18 @@ function shape(node, linked, dropTarget = false) {
   // átlátszó (`clear`): a textúra látszik, a rács ki van vágva alatta (gridHoles). Bármelyik dobozon választható.
   const canvasTint = canvasSurface(node), clear = seeThrough(node);
   const free = mode === "free" || (!!image && !canvasTint);  // a kép egyébként háttér nélkül, a saját átlátszóságával jelenik meg
+  // `dropTarget` "capture": a húzott doboz maga fogna be egy alatta lévő kisebbet – a felülete félig átlátszó, hogy
+  // látsszon, mi kerül bele (amíg a befogás jelzése, a szaggatott keret él).
   if (dropTarget) return h(tag, {...geometry, class: "drop-target", "data-container-candidate": "",
-    fill: free ? "none" : paint(node.fill, 2), "pointer-events": "fill",
+    fill: free ? "none" : paint(node.fill, 2), "fill-opacity": dropTarget === "capture" ? .5 : undefined, "pointer-events": "fill",
     stroke: "#08796c", "stroke-width": 3, "stroke-dasharray": "10 7",
     "vector-effect": "non-scaling-stroke"});
-  // Keret nélkül: semmi nem rajzolódik, csak a kattintható terület (festés nélkül, a szerkesztőben).
-  if (free) return h(tag, {...geometry, "data-editor-only": "", fill: "none", stroke: "none", "pointer-events": "fill"});
+  // A kijelölés színe (`selected`: saját vagy más felhasználóé; a tartalommal fedett doboz keretét a frameOutline
+  // rajzolja, a tartalom fölé).
+  const picked = selected && !framedType(node) ? selected : null;
+  // Keret nélkül: semmi nem rajzolódik, csak a kattintható terület (festés nélkül, a szerkesztőben); kijelölve a kerete.
+  if (free) return h(tag, {...geometry, "data-editor-only": "", fill: "none", stroke: picked ?? "none", "stroke-width": picked ? selectWidth(0) : undefined,
+    "pointer-events": "fill"});
   if (canvasTint && image) return clear ? h(tag, {...geometry, "data-editor-only": "", fill: "none", stroke: "none", "pointer-events": "fill"})
     : h(tag, {...geometry, class: "node-surface", fill: surfaceColor(node), stroke: "none"});
   const locked = isBox(node) && node.locked;
@@ -1038,28 +1091,32 @@ function shape(node, linked, dropTarget = false) {
   // A téma kerete (graphics.frame; Rendering.swift boxSurface): vastagság, a doboz saját színe, felület-átlátszatlanság, fényudvar.
   const themed = graphics.value.frame ?? {};
   // A téma kerete elhagyható (graphics.frame.kind "none"; Rendering.swift boxSurface): a zárolt konténer kerete marad.
-  const frame = node.type === "preview" || (themeFrameless() && !locked) ? "none" : image ? "none" : themed.color === "fill" ? fill : glass ? "url(#glass-rim)" : glazed ? "url(#fx-rim)" : automaticBorder(fill);
+  const border = node.type === "preview" || (themeFrameless() && !locked) ? "none" : image ? "none" : themed.color === "fill" ? fill : glass ? "url(#glass-rim)" : glazed ? "url(#fx-rim)" : automaticBorder(fill);
   const frameWidth = themed.width ?? boxFrameWidth;
   const opacity = themed.fillOpacity == null || canvasTint ? undefined : themed.fillOpacity;
-  // Fényudvar: a keret alatt háromszoros vastagságú, áttetsző körvonal (szűrő nélkül).
-  const halo = themed.halo > 0 && frame !== "none" ? h(tag, {...geometry, class: "node-halo", fill: "none", stroke: frame,
+  // Fényudvar: a keret alatt háromszoros vastagságú, áttetsző körvonal (szűrő nélkül); kijelöléskor nem változik.
+  const halo = themed.halo > 0 && border !== "none" ? h(tag, {...geometry, class: "node-halo", fill: "none", stroke: border,
     "stroke-width": frameWidth * 3, "stroke-opacity": themed.halo, "stroke-linejoin": "round", "pointer-events": "none", "aria-hidden": "true"}) : null;
   const paperType = paperKind(node);
-  if (paperType) return paperSurface(node, paperType);
-  if (sketchedBox(node)) return sketchSurface(node, tag, geometry, {fill, frame, locked, frameWidth, canvas: canvasTint, clear});
+  if (paperType) return paperSurface(node, paperType, picked);
+  if (sketchedBox(node)) return sketchSurface(node, tag, geometry, {fill, border, picked, locked, frameWidth, canvas: canvasTint, clear});
+  // A zárolt konténer kerete ugyanolyan vastag, mint a többi dobozé (döntés 2026-12-14; korábban legalább 6,4) –
+  // kijelölve is. A látható keret vastagsága (keret nélkül 0): kijelölve a kétszerese (selectWidth).
+  const lineWidth = frameWidth;
+  const frame = picked ?? border;
   const style = {fill: clear ? "none" : fill, stroke: frame, "fill-opacity": opacity,
     "pointer-events": clear ? "fill" : undefined, class: "node-surface",
     // Számított érték (Swift-forrás, `computed`): szaggatott keret (Rendering.swift boxSurface).
     "stroke-dasharray": node.computed ? "7 5" : undefined,
-    "stroke-width": locked ? Math.max(6.4, frameWidth + 3) : frameWidth,
+    "stroke-width": picked ? selectWidth(border === "none" ? 0 : lineWidth) : lineWidth,
     "data-locked-outline": locked ? "" : undefined};
   // Szöveges képernyő: a sima doboz belső kerete (terminalFrame) a szöveg színében, a
-  // felületnek nincs körvonala (a zárolt konténer jelzése marad). Kijelöléskor a keret a kijelölés színét kapja (app.css).
-  if (terminal() && node.type === "box" && !node.file && frame !== "none") {
+  // felületnek nincs körvonala (a zárolt konténer jelzése marad). Kijelöléskor a belső keret vastagszik és színeződik.
+  if (terminal() && node.type === "box" && !node.file && border !== "none") {
     const color = boxInk(node);
     return [
-      h(tag, {...style, ...geometry, stroke: locked ? color : "none"}),
-      h("path", {class: "tui-frame", d: terminalFrame(node), fill: "none", stroke: color, "stroke-width": frameWidth,
+      h(tag, {...style, ...geometry, stroke: locked ? color : "none", "stroke-width": lineWidth}),
+      h("path", {class: "tui-frame", d: terminalFrame(node), fill: "none", stroke: picked ?? color, "stroke-width": picked ? selectWidth(frameWidth) : frameWidth,
         "stroke-dasharray": style["stroke-dasharray"], "pointer-events": "none", "aria-hidden": "true"}),
     ];
   }
@@ -1087,12 +1144,18 @@ function wireDrawing(edge, geometry, plug = false, cut = "") {
     ...(cut === "s" ? {startArrow: false} : cut === "t" ? {endArrow: false} : {})});
   const taper = taperedArc(geometry, paint);
   if (taper) {
-    return {ends: taper.ends, stroke: {d: taper.outline(), fill: paint.color, stroke: "none"}, paint, taper};
+    // `center`: a kúpos ív középvonala – a nyílhegyek tövei között fut (a `geometry.d` a csúcsok között, ugyanazzal a
+    // vezérlőponttal: az más ív, vastag vonalnál szemmel láthatóan). A futó pötty és a kijelölés előjelzése ezt követi.
+    const {source, target} = taper.ends, arc = geometry.arc;
+    const center = `M ${from.x} ${from.y} L ${source.base.x} ${source.base.y} Q ${arc.x} ${arc.y} ${target.base.x} ${target.base.y} L ${to.x} ${to.y}`;
+    return {ends: taper.ends, stroke: {d: taper.outline(), fill: paint.color, stroke: "none"}, paint, taper, center};
   }
   const ends = wireHeads(geometry, paint);
   const stroke = {d: path(ends.source.base, ends.target.base), fill: "none", stroke: paint.color,
     "stroke-width": paint.lineWidth, "stroke-linecap": paint.linecap, "stroke-dasharray": paint.dash};
-  return {ends, stroke, paint};
+  // `gate`: szaggatott / pontozott vonal hídjai (átugró ívei) sima vonallal rajzolódnak – a vonal az ívek nélkül, és az
+  // ívek külön (geometry.js hopSplit). A `stroke.d` a teljes út marad (kijelölés sávja, előjelzés).
+  return {ends, stroke, paint, gate: paint.dash ? hopSplit(stroke.d, paint.width, edge.appearance === "dotted") : null};
 }
 
 // A vonal animációja: szaggatott / pontozott vonal mintája halad, sima vonalon egy kis pötty fut
@@ -2004,6 +2067,10 @@ createApp({
     // kijelölt vonal, és a saját kijelölt doboz(ok)hoz kötött vonalak (ezek nem jelölődnek ki, csak fölül futnak).
     const edgeMotion = reactive(new Map()), noMotion = markRaw({moving: false, dragged: false, raised: false});
     const edgeMotionOf = id => edgeMotion.get(id) ?? noMotion;
+    // A kijelölt vonalak sávja (syncUi): vonal → {color} (null: a saját kijelölés színe; más felhasználóé: az ő színe).
+    // A sávot nem a vonal eleme rajzolja, hanem a jelenet legalsó, közös sávrétege (BandLayer), így a vonal eleme a
+    // kijelöléstől nem változik. Mozgó és húzott vonalnak mozdulat közben nincs sávja.
+    const edgeBand = reactive(new Map());
     // A dobozok kikeresése rajzolás közben: nem reaktív tükör (a nodeMap minden mentés után új objektum, és azzal minden
     // vonal újrarajzolódna); a doboz cseréjét a nodeUi kulcsa jelzi. Az összesítő frissíti, a rajzolás előtt.
     let nodeIndex = new Map();
@@ -2396,10 +2463,10 @@ createApp({
     }
     function layoutJob(kind, request, onProgress, text = JSON.stringify(request)) {
       if (typeof Worker === "undefined") {
-        return {cancel() {}, promise: import("./layout-task.js?v=10").then(module => module.layoutTask(kind, JSON.parse(text), {progress: onProgress}))};
+        return {cancel() {}, promise: import("./layout-task.js?v=14").then(module => module.layoutTask(kind, JSON.parse(text), {progress: onProgress}))};
       }
       if (!layoutWorker) {
-        layoutWorker = new Worker(new URL("./layout-worker.js?v=10", import.meta.url), {type: "module"});
+        layoutWorker = new Worker(new URL("./layout-worker.js?v=14", import.meta.url), {type: "module"});
         layoutWorker.onmessage = ({data}) => {
           const job = layoutJobs.get(data.id);
           if (!job) return;
@@ -4410,7 +4477,12 @@ createApp({
 
     const resizeTarget = computed(() => {
       if (!alt.value || ctrl.value) return;
-      if (gesture.value?.type === "resize") return gesture.value.nodeID;
+      const drag = gesture.value;
+      if (drag?.type === "resize") return drag.nodeID;
+      // Más gesztus (pl. Alt + kijelölő téglalap) közben nincs célpontkeresés: egérmozdulatonként minden dobozt bejárt, a
+      // mutató alatti doboz váltásakor pedig a syncUi futott, és a doboz az átméretező jelzéssel újrarajzolódott
+      // (doboz-1000, téglalap: a húzás ~2 mp-éből ~300 ms JS; 2026-12-14).
+      if (drag) return;
       if (!canvasPointer.value || !canvas.value) return;
       const point = world(canvasPointer.value);
       const padding = 16 / view.value.k;
@@ -4662,6 +4734,19 @@ createApp({
     // csempékkel; nincs újrafestés és nincs rögzítési lépés); nagyítás közben a réteg a kész képet skálázza, a világ
     // nagyítása a mozdulat végén (`commit`) áll át – ez az egyetlen újrafestés.
     let worldScale = null, worldCenter = "";
+    // Az app.css `--world-k` hordozó-szabálya (a `.world-k-carrier` kezdetű), egyszer megkeresve.
+    let carrierRule;
+    function worldKRule() {
+      if (carrierRule !== undefined) return carrierRule;
+      carrierRule = null;
+      try {
+        for (const sheet of document.styleSheets) {
+          if (!sheet.href?.includes("/app.css")) continue;
+          for (const rule of sheet.cssRules) if (rule.selectorText?.startsWith(".world-k-carrier")) { carrierRule = rule; break; }
+        }
+      } catch {}
+      return carrierRule;
+    }
     function placeWorld(transform, commit = false) {
       const shift = shiftElement.value, worldBox = worldElement.value;
       if (!shift?.style || !worldBox?.style) return;
@@ -4672,7 +4757,15 @@ createApp({
         worldBox.style.transform = "scale(" + worldScale + ") translate(" + centerX + "px, " + centerY + "px)";
         // A nagyítástól független vastagságok (találati sávok, fogantyúk, keretek) ebből számolnak (app.css „dom rajzoló”):
         // a `non-scaling-stroke` a világ CSS-nagyítását nem ellensúlyozza. Csak a nagyítás rögzítésekor változik.
-        if (worldBox.style.getPropertyValue("--world-k") !== String(worldScale)) worldBox.style.setProperty("--world-k", String(worldScale));
+        // `tnPerf.worldKStep` (alap be, 2026-12-14): az érték ~19%-os lépcsőkben vált (2 negyedik gyöke), mert a változása
+        // a világ minden elemének stílusát újraszámoltatja – a nagyítás minden rögzítésekor. A tőle függő vastagságok
+        // (találati sáv, fogantyú, keret) így legfeljebb ~±9%-kal térnek el a névlegestől.
+        const stepped = perfOptions.worldKStep === false ? worldScale : 2 ** (Math.round(Math.log2(worldScale) * 4) / 4);
+        // `tnPerf.worldKRule` (alap be): az érték az app.css hordozó-szabályába kerül (csak a használói számolódnak újra);
+        // ha a szabály nem érhető el (vagy kikapcsolva), a világ gyökere örökíti, mint régen.
+        const carrier = perfOptions.worldKRule === false ? null : worldKRule();
+        if (carrier) { if (carrier.style.getPropertyValue("--world-k") !== String(stepped)) carrier.style.setProperty("--world-k", String(stepped)); }
+        else if (worldBox.style.getPropertyValue("--world-k") !== String(stepped)) worldBox.style.setProperty("--world-k", String(stepped));
         // 50% alatt a dobozhoz kötött vonalvégek nem foghatók meg, a kattintás a dobozé (app.css `[data-far]`).
         worldBox.toggleAttribute?.("data-far", worldScale < 0.5);
       }
@@ -4685,30 +4778,66 @@ createApp({
     // A halmaz csak akkor számolódik újra, ha a látható terület a megtartott rész széléhez ér (vagy annál jóval kisebb lett):
     // pásztázás közben jellemzően egyszer sem, a nézet rögzítésekor igen. A böngészőre bízott `content-visibility: auto`
     // pásztázás közben folyamatosan kapcsolgatta a dobozokat (p1000: 59 helyett 50 fps).
+    // Gyorsítások (2026-12-14; mindegyik kapcsolható, hogy egy buildben összemérhető legyen):
+    // · `tnPerf.cullKeep` (alap 2, régen 1): a megtartott rész oldalanként ennyi képernyőnyi – több memória, ritkább
+    //   újraszámolás (a felhasználó kérése: ha van elég RAM, nagyobb előrajzolt terület).
+    // · `tnPerf.cullLazy` (alap be): mozdulat közben (previewView) a halmaz újraszámolása csak megjelenít, a nézethez
+    //   legközelebbiekkel kezdve, képkockánként legfeljebb `tnPerf.cullSlice` (alap 40) elemet; az elrejtés a nézet
+    //   rögzítésére (nyugalom) marad. Így a kicsinyítés közepén nem egyetlen képkockában jelenik meg több száz doboz.
+    // · A dobozrétegek helye a `viewBox` attribútum szövegéből, elemenként gyorsítótárazva (a `viewBox.baseVal` minden
+    //   híváskor új SVG-objektumot adott).
     let keepArea = null;
-    function cullNodes(transform, force = false) {
+    const cullKeep = Math.max(.5, Number(perfOptions.cullKeep ?? 2)), cullLazy = perfOptions.cullLazy !== false, cullSlice = Math.max(1, Number(perfOptions.cullSlice ?? 40));
+    const layerBoxes = new WeakMap();
+    function nodeLayerBox(element) {
+      const raw = element.getAttribute("viewBox"), known = layerBoxes.get(element);
+      if (known?.raw === raw) return known;
+      const [x, y, w, h] = (raw ?? "").split(/[\s,]+/).map(Number);
+      const box = {raw, x, y, x1: x + w, y1: y + h};
+      layerBoxes.set(element, box);
+      return box;
+    }
+    let revealQueue = [], revealFrame = 0;
+    function pumpReveal() {
+      if (revealFrame || !revealQueue.length) return;
+      revealFrame = requestAnimationFrame(() => {
+        revealFrame = 0;
+        for (const element of revealQueue.splice(0, cullSlice)) if (element.style.contentVisibility === "hidden") element.style.contentVisibility = "";
+        pumpReveal();
+      });
+    }
+    // `resting`: a nézet rögzítésekor (teljes menet: megjelenít és elrejt); mozdulat közben `false`.
+    function cullNodes(transform, force = false, resting = true) {
       const root = canvas.value, {width, height} = size.value;
       if (!root?.querySelectorAll || !width || !height || perfOptions.cull === false) return;
       const [centerX, centerY] = center(), [left, top] = transform.invert([0, 0]), [right, bottom] = transform.invert([width, height]);
       const x0 = left - centerX, y0 = top - centerY, x1 = right - centerX, y1 = bottom - centerY, w = x1 - x0, h = y1 - y0;
+      const lazy = cullLazy && !resting;
       if (!force && keepArea) {
         const [kx0, ky0, kx1, ky1] = keepArea, edge = .2;
         const inside = x0 - edge * w >= kx0 && y0 - edge * h >= ky0 && x1 + edge * w <= kx1 && y1 + edge * h <= ky1;
-        if (inside && kx1 - kx0 <= 6 * w) return;
+        // Mozdulat közben a megtartott rész csak nő (elrejtés nincs), ezért a „jóval kisebb lett” eset is nyugalomra marad.
+        if (inside && (lazy || kx1 - kx0 <= 2 * (1 + 2 * cullKeep) * w) && !(resting && keepArea.pending)) return;
       }
-      keepArea = [x0 - w, y0 - h, x1 + w, y1 + h];
+      keepArea = [x0 - cullKeep * w, y0 - cullKeep * h, x1 + cullKeep * w, y1 + cullKeep * h];
       const [kx0, ky0, kx1, ky1] = keepArea;
-      for (const element of root.querySelectorAll("svg.node-layer")) {
-        const box = element.viewBox.baseVal;
-        const value = box.x > kx1 || box.x + box.width < kx0 || box.y > ky1 || box.y + box.height < ky0 ? "hidden" : "";
-        if (element.style.contentVisibility !== value) element.style.contentVisibility = value;
-      }
+      // Mozdulat közben nem rejtettünk el: a következő rögzítés akkor is végigmegy, ha a nézet a megtartott részen belül áll.
+      if (lazy) keepArea.pending = true;
+      const middleX = (x0 + x1) / 2, middleY = (y0 + y1) / 2, reveal = [];
+      const apply = (element, bx0, by0, bx1, by1) => {
+        const away = bx0 > kx1 || bx1 < kx0 || by0 > ky1 || by1 < ky0, hidden = element.style.contentVisibility === "hidden";
+        if (away === hidden) return;
+        if (!lazy) element.style.contentVisibility = away ? "hidden" : "";
+        else if (!away) reveal.push([Math.max(Math.abs((bx0 + bx1) / 2 - middleX) / w, Math.abs((by0 + by1) / 2 - middleY) / h), element]);
+      };
+      for (const element of root.querySelectorAll("svg.node-layer")) { const box = nodeLayerBox(element); apply(element, box.x, box.y, box.x1, box.y1); }
       // Az élő weboldalak csomagolói (a 10 mp-es elalvásig még a DOM-ban vannak) és a dobozok HTML-rétegei ugyanígy.
       for (const element of root.querySelectorAll(".web-live, .node-html")) {
         const x = parseFloat(element.style.left), y = parseFloat(element.style.top);
-        const value = x > kx1 || x + parseFloat(element.style.width) < kx0 || y > ky1 || y + parseFloat(element.style.height) < ky0 ? "hidden" : "";
-        if (element.style.contentVisibility !== value) element.style.contentVisibility = value;
+        apply(element, x, y, x + parseFloat(element.style.width), y + parseFloat(element.style.height));
       }
+      if (lazy) { revealQueue = reveal.sort((a, b) => a[0] - b[0]).map(item => item[1]); pumpReveal(); }
+      else { revealQueue = []; if (revealFrame) { cancelAnimationFrame(revealFrame); revealFrame = 0; } }
     }
     // Csak a látható dobozok és vonalak animációja fut (döntés: 2026-12-06): a kirajzolt (cullNodes), de a képernyőn kívül eső
     // dobozok rétege és animált vonalak csoportja `data-offscreen` jelzőt kap (app.css: az animációjuk szünetel). Csak a nézet rögzítésekor számol
@@ -4732,6 +4861,43 @@ createApp({
       const [centerX, centerY] = center(), [left, top] = transform.invert([0, 0]), [right, bottom] = transform.invert([width, height]);
       const x0 = left - centerX, y0 = top - centerY, x1 = right - centerX, y1 = bottom - centerY;
       let resumed = false, shown = 0;
+      // `tnPerf.pauseLean` (alap be, 2026-12-14): csak az animált elemek kapnak jelzőt – a dobozrétegek közül azok,
+      // amelyekben animáció van (`.node-motion`), a vonalak közül az animáltak (egyetlen lekérdezéssel, nem vonalanként).
+      // A jelző nélküli elemen a `[data-offscreen] *` szabály váltása hiába számoltatta újra a részfa stílusát.
+      if (perfOptions.pauseLean !== false) {
+        const moving = new Set();
+        for (const item of root.querySelectorAll("svg.node-layer .node-motion")) moving.add(item.closest("svg.node-layer"));
+        for (const element of root.querySelectorAll("svg.node-layer")) {
+          if (element.style.contentVisibility === "hidden") continue;
+          const box = nodeLayerBox(element), away = box.x > x1 || box.x1 < x0 || box.y > y1 || box.y1 < y0;
+          if (!away) shown++;
+          const mark = away && moving.has(element);
+          if (mark === element.hasAttribute("data-offscreen")) continue;
+          element.toggleAttribute("data-offscreen", mark);
+          if (!mark && moving.has(element)) resumed = true;
+        }
+        const wires = new Set();
+        for (const item of root.querySelectorAll("svg.wire-layer:not(.moving) :is(.wire-dot, [class*='wire-motion'])")) { const wire = item.closest("g.wire"); if (wire) wires.add(wire); }
+        for (const element of root.querySelectorAll("svg.wire-layer g.wire:is([data-offscreen], [data-still])")) if (!wires.has(element)) { element.removeAttribute("data-offscreen"); element.removeAttribute("data-still"); }
+        const still = transform.k <= wireStillZoom;
+        for (const element of wires) {
+          if (still !== element.hasAttribute("data-still")) { element.toggleAttribute("data-still", still); if (!still) resumed = true; }
+          const dot = element.querySelector(".wire-dot");
+          if (dot) {
+            const tiny = (Number(dot.getAttribute("stroke-width")) || 6) * transform.k < dotMinimum;
+            if (tiny !== dot.hasAttribute("data-tiny")) { dot.toggleAttribute("data-tiny", tiny); if (!tiny) resumed = true; }
+          }
+          let box = wireExtent(element.getAttribute("data-edge"));
+          if (!box) { try { box = element.getBBox(); } catch { continue; } }
+          const away = box.x > x1 || box.x + box.width < x0 || box.y > y1 || box.y + box.height < y0;
+          if (away === element.hasAttribute("data-offscreen")) continue;
+          element.toggleAttribute("data-offscreen", away);
+          if (!away) resumed = true;
+        }
+        visibleNodes = shown;
+        if (resumed) queueMotionAlign();
+        return;
+      }
       for (const element of root.querySelectorAll("svg.node-layer")) {
         if (element.style.contentVisibility === "hidden") continue;
         const box = element.viewBox.baseVal;
@@ -4781,6 +4947,25 @@ createApp({
       return new DOMMatrix([t.k, 0, 0, t.k, area.left + t.x + t.k * centerX, area.top + t.y + t.k * centerY]);
     }
     let pendingView = null;
+    // Üresjárati utómunka (commitView): egyszerre egy függő feladat; új mozdulat elveti (a következő rögzítés pótolja).
+    let idleHandle = null;
+    function cancelIdleWork() {
+      if (idleHandle == null) return;
+      if (typeof cancelIdleCallback === "function") cancelIdleCallback(idleHandle); else clearTimeout(idleHandle);
+      idleHandle = null;
+    }
+    function idleWork(run) {
+      cancelIdleWork();
+      const task = () => { idleHandle = null; run(); };
+      idleHandle = typeof requestIdleCallback === "function" ? requestIdleCallback(task, {timeout: 600}) : setTimeout(task, 80);
+    }
+    // A látható terület kilóg-e a megtartott (kirajzolt) részből: ilyenkor a megjelenítés nem halasztható.
+    function keepInsufficient(transform) {
+      const {width, height} = size.value;
+      if (!keepArea || !width || !height) return true;
+      const [centerX, centerY] = center(), [left, top] = transform.invert([0, 0]), [right, bottom] = transform.invert([width, height]);
+      return left - centerX < keepArea[0] || top - centerY < keepArea[1] || right - centerX > keepArea[2] || bottom - centerY > keepArea[3];
+    }
     // A görgős nagyítás halasztott rögzítése (lásd a zoom "end" kezelőjét); kattintás előtt azonnal lefut (flushView).
     const wheelCommitDelay = Number(perfOptions.wheelCommit ?? 300), panCommitDelay = Number(perfOptions.panCommit ?? 400);
     let commitTimer = null;
@@ -4796,7 +4981,8 @@ createApp({
       pendingView = transform;
       mouse?.retrack();
       if (!layerElement()?.style) return;
-      placeWorld(transform, worldScale != null && transform.k / worldScale < recommitRatio); cullNodes(transform);
+      cancelIdleWork();
+      placeWorld(transform, worldScale != null && transform.k / worldScale < recommitRatio); cullNodes(transform, false, false);
       // A rajzeszközök (filc) canvasa a vászon fölött van: a nézettel együtt újrarajzolódik (csak ha van mit).
       laser.invalidate();
       // A rács nem skálázódik a réteggel: a mintája közvetlenül az élő nézetet követi.
@@ -5041,7 +5227,13 @@ createApp({
       commitTimer = null;
       pendingView = null;
       if (transform && (transform.k !== view.value.k || transform.x !== view.value.x || transform.y !== view.value.y)) view.value = transform;
-      placeWorld(view.value, true); nextTick(() => { cullNodes(view.value); pauseOffscreen(view.value); });
+      placeWorld(view.value, true);
+      // `tnPerf.idleCommit` (alap be, 2026-12-14): a rögzítés utómunkája (távoli dobozok elrejtése, a képernyőn kívüli
+      // animációk szüneteltetése) a böngésző üresjáratában fut, és elmarad, ha közben új mozdulat indul (previewView) – a
+      // rögzítés utáni első képkockát és az azonnal folytatott pásztázást nem terheli. Ha a nézet olyan részre ért,
+      // amelynek a dobozai rejtve vannak (programozott ugrás, nagy kicsinyítés), a megjelenítés nem vár.
+      if (perfOptions.idleCommit === false || !keepArea || keepInsufficient(view.value)) nextTick(() => { cullNodes(view.value); pauseOffscreen(view.value); });
+      else idleWork(() => { cullNodes(view.value); pauseOffscreen(view.value); });
       // A rács a rögzítéskor csak akkor rajzolódik újra, ha a kirajzolt nagyítása eltér (skálázva életlen lenne).
       if (perfOptions.grid === "draw" && gridDrawn) applyGrid(view.value, gridDrawn.k !== view.value.k);
       // A rögzített nézet a következő képkockában érvényes (Vue): a rajzeszközök canvasa utána rajzol újra.
@@ -6737,52 +6929,145 @@ createApp({
       return lastMarquee = hits;
     });
     // A kijelölő téglalap a vászon fölötti canvasra rajzolódik (a munkalap koordinátáiban; a keret a képernyőn 1 képpont,
-    // érintéses kijelölésnél szaggatott), így húzás közben a jelenet nem változik. A téglalapba eső dobozok és vonalak
-    // kiemelése is ide kerül (a saját kijelölés színével: a doboz körvonala, a vonal útja), a dobozok csak elengedéskor
-    // kapják meg a kijelölést (selectRectangle). Korábban a kiemelés a dobozok kijelölt képe volt: teljes nézetben minden
-    // tagságváltás újrarétegezést és festést hozott (p1000, Chrome ~19 fps; döntés: 2026-12-08, PERF.md).
+    // érintéses kijelölésnél szaggatott), így húzás közben a jelenet nem változik. A téglalapba eső dobozok, csomópontok és
+    // vonalak ide rajzolva már a végleges kijelölésük képét mutatják (döntés: 2026-12-14): a doboz a kijelölt keretét
+    // (selectionStrokes), a csomópont a karikáját, a vonal a kijelölés-sávját (renderBand párja; ott a dobozok takarják a végét, itt vágás). A kijelölést
+    // csak elengedéskor kapják meg (selectRectangle): húzás közben minden tagságváltás a vászon újrarétegezése és festése
+    // volt (p1000 teljes nézet, Chrome: ~19 fps helyett 54–56; PERF.md 2026-12-08). Ami a fedőrétegen nem adható vissza:
+    // a Liquid Glass doboz alatti árnyéka és a sáv lélegzése, és a sáv itt a vonal fölött van, nem alatta.
     if (overlayCanvas) {
       let marquee = null, marked = null;
-      // A körvonalak gesztusonként (a pillanatképhez kötve) készülnek: a doboz objektuma mozgatáskor ugyanaz marad, csak
+      // A rajzok gesztusonként (a pillanatképhez kötve) készülnek: a doboz objektuma mozgatáskor ugyanaz marad, csak
       // a helye változik – gesztusokon átívelő tárolással a régi helyén rajzolódott (2026-12-08).
-      let outlines = new Map(), outlinesScene = null;
-      const nodeOutline = node => {
-        let path = outlines.get(node);
-        if (path) return path;
-        path = new Path2D();
-        const {x, y} = node.position, w = node.width / 2, h = node.height / 2;
-        const vertices = polygonVertices(node.shape, w, h);
-        if (vertices) { vertices.forEach(([vx, vy], i) => i ? path.lineTo(x + vx, y + vy) : path.moveTo(x + vx, y + vy)); path.closePath(); }
-        else if (node.shape === "ellipse") path.ellipse(x, y, w, h, 0, 0, Math.PI * 2);
-        else if (path.roundRect) path.roundRect(x - w, y - h, w * 2, h * 2, node.shape === "capsule" ? Math.min(w, h) : node.shape === "rounded" ? Math.min(12, w, h) : 0);
-        else path.rect(x - w, y - h, w * 2, h * 2);
-        outlines.set(node, path);
+      let marks = new Map(), marksScene = null;
+      const tracePath = (tag, attrs) => {
+        if (tag === "path") { try { return new Path2D(attrs.d); } catch { return new Path2D(); } }
+        const path = new Path2D();
+        if (tag === "ellipse") path.ellipse(attrs.cx ?? 0, attrs.cy ?? 0, attrs.rx, attrs.ry, 0, 0, Math.PI * 2);
+        else if (tag === "polygon") {
+          attrs.points.split(" ").forEach((pair, i) => { const [x, y] = pair.split(",").map(Number); i ? path.lineTo(x, y) : path.moveTo(x, y); });
+          path.closePath();
+        } else {
+          const radius = Math.max(0, Math.min(attrs.rx ?? 0, attrs.width / 2, attrs.height / 2));
+          if (path.roundRect) path.roundRect(attrs.x, attrs.y, attrs.width, attrs.height, radius);
+          else path.rect(attrs.x, attrs.y, attrs.width, attrs.height);
+        }
         return path;
       };
-      const wireOutline = edge => {
-        let path = outlines.get(edge);
-        if (path) return path;
-        const {path: route, from, to} = edge.geometry;
-        try { path = new Path2D(route(from, to)); } catch { path = new Path2D(); }
-        outlines.set(edge, path);
-        return path;
+      const nodeMark = node => {
+        let mark = marks.get(node);
+        if (!mark) marks.set(node, mark = selectionStrokes(node).map(stroke => ({...stroke, path: tracePath(stroke.tag, stroke.attrs)})));
+        return mark;
       };
-      laser.addPainter({active: () => !!marquee, paint(context, {scale}) {
+      // A nyílhegy sávja: a háromszög 4 egységgel kifelé tolt, kerek sarkú körvonala (a kitöltés és a 8 vastag, kerek
+      // illesztésű körvonal együtt), egyetlen alakként – így a közös átlátszóság a fedőrétegen is egyenletes.
+      const headHull = triangle => {
+        const p = [0, 2, 4].map(i => ({x: triangle[i], y: triangle[i + 1]})), reach = 4, hull = new Path2D();
+        const turn = Math.sign(p.reduce((sum, a, i) => { const b = p[(i + 1) % 3]; return sum + a.x * b.y - b.x * a.y; }, 0)) || 1;
+        const normal = i => { const a = p[i], b = p[(i + 1) % 3]; return Math.atan2(-turn * (b.x - a.x), turn * (b.y - a.y)); };
+        for (let i = 0; i < 3; i++) hull.arc(p[i].x, p[i].y, reach, normal((i + 2) % 3), normal(i), turn < 0);
+        hull.closePath();
+        return hull;
+      };
+      // Egy vonal sávja: az út (a nyílhegyek tövéig), a nyílhegyek, és a végein álló dobozok kivágása (a sáv nem lóg a
+      // dobozba). `around`: a kivágásokhoz a vonal környéke (páros-páratlan kitöltéssel: a környék, mínusz az alak).
+      const wireMark = entry => {
+        let mark = marks.get(entry);
+        if (mark) return mark;
+        marks.set(entry, mark = {band: null, width: 0, heads: [], holes: [], frame: null});
+        const edge = edgeMap.value.get(entry.id);
+        if (!edge) return mark;
+        try {
+          const {stroke, ends, paint, taper, center} = wireDrawing(toRaw(edge), entry.geometry, dataLink(edge));
+          // Kúpos íves vonal: az előjelzés a középvonalát követi, egyenletes szélességgel (a végleges sáv a körvonalát).
+          mark.band = new Path2D(taper ? center : stroke.d);
+          mark.width = paint.lineWidth + 8;
+          if (terminal()) { mark.frame = new Path2D(wireFrame(entry.geometry, paint.lineWidth)); return mark; }
+          const pad = mark.width + 64;
+          const around = shape => {
+            const path = new Path2D();
+            path.rect(entry.minX - pad, entry.minY - pad, entry.maxX - entry.minX + 2 * pad, entry.maxY - entry.minY + 2 * pad);
+            path.addPath(shape);
+            return path;
+          };
+          for (const head of [ends.source, ends.target]) {
+            if (!head.visible) continue;
+            const hull = headHull(arrowPath(head.transform).match(/-?\d+(?:\.\d+)?/g).map(Number));
+            mark.heads.push({hull, outside: around(hull)});
+          }
+          for (const id of [edgeEndpoint(edge, "source").node, edgeEndpoint(edge, "target").node]) {
+            const box = id && nodeMap.value.get(id);
+            if (!box || isJunction(box)) continue;
+            const [tag, attrs] = boxShapeGeometry(box), placed = new Path2D();
+            placed.addPath(tracePath(tag, attrs), new DOMMatrix().translate(box.position.x, box.position.y));
+            mark.holes.push(around(placed));
+          }
+        } catch { mark.band = null; }
+        return mark;
+      };
+      laser.addPainter({active: () => !!marquee, paint(context, {scale, ratio}) {
+        const tint = selectionTint();
         if (marked?.hits && (marked.hits.nodes.size || marked.hits.edges.size)) {
+          const {hits, scene, kept} = marked;
           context.save();
-          context.strokeStyle = selectionTint();
-          context.lineJoin = "round"; context.lineCap = "round";
-          context.lineWidth = 3 / scale;
-          context.globalAlpha = .55;
-          for (const edge of marked.scene.edges) if (marked.hits.edges.has(edge.id)) context.stroke(wireOutline(edge));
-          context.globalAlpha = 1;
-          context.lineWidth = 2 / scale;
-          for (const node of marked.scene.nodes) if (marked.hits.nodes.has(node.id)) context.stroke(nodeOutline(node));
+          context.strokeStyle = context.fillStyle = tint;
+          context.miterLimit = 4;
+          // Vonalak: 40%-os sáv. Közelről pontosan a végleges kép (kerek vég, a dobozok és a nyílhegyek kivágásával);
+          // távolról vagy sok vonalnál a kivágások nélkül (ott az eltérés képpont alatti, a vágás viszont vonalanként drága).
+          context.globalAlpha = .4;
+          context.lineJoin = "round";
+          const exact = scale >= .35 && hits.edges.size <= 300;
+          for (const entry of scene.edges) {
+            if (!hits.edges.has(entry.id) || kept?.edges.has(entry.id)) continue;
+            const mark = wireMark(entry);
+            if (!mark.band) continue;
+            // Szöveges képernyő (NCurses): sáv helyett szaggatott keret a vonal körül (renderBand wire-dashed).
+            if (mark.frame) {
+              context.save();
+              context.globalAlpha = 1; context.lineWidth = 2; context.lineJoin = "miter"; context.lineCap = "butt"; context.setLineDash(terminalDash);
+              context.stroke(mark.frame);
+              context.restore();
+              continue;
+            }
+            context.lineWidth = mark.width;
+            const cut = mark.heads.length > 0 || mark.holes.length > 0;
+            if (exact && cut) {
+              context.save();
+              for (const hole of mark.holes) context.clip(hole, "evenodd");
+              for (const head of mark.heads) context.fill(head.hull);
+              for (const head of mark.heads) context.clip(head.outside, "evenodd");
+              context.lineCap = "round";
+              context.stroke(mark.band);
+              context.restore();
+            } else {
+              context.lineCap = cut ? "butt" : "round";
+              context.stroke(mark.band);
+              for (const head of mark.heads) context.fill(head.hull);
+            }
+          }
+          // Dobozok és csomópontok: a kijelölt keret, illetve karika.
+          for (const node of scene.nodes) {
+            if (!hits.nodes.has(node.id) || kept?.nodes.has(node.id)) continue;
+            const {x, y} = node.position;
+            context.translate(x, y);
+            for (const stroke of nodeMark(node)) {
+              context.globalAlpha = stroke.opacity ?? 1;
+              context.lineWidth = stroke.width;
+              context.lineJoin = stroke.round ? "round" : "miter";
+              context.lineCap = stroke.round ? "round" : "butt";
+              context.setLineDash(stroke.dash ?? []);
+              context.stroke(stroke.path);
+            }
+            context.translate(-x, -y);
+          }
           context.restore();
         }
-        context.fillStyle = "#4168e922";
+        // A téglalap is a kijelölés színével (a vászontól elütő szín): halvány kitöltés, 1 képpontos keret.
+        context.fillStyle = tint;
+        context.globalAlpha = .13;
         context.fillRect(marquee.x, marquee.y, marquee.width, marquee.height);
-        context.strokeStyle = "#4168e9";
+        context.globalAlpha = 1;
+        context.strokeStyle = tint;
         context.lineWidth = 1 / scale;
         context.setLineDash(marquee.touching ? [6 / scale, 4 / scale] : []);
         context.strokeRect(marquee.x, marquee.y, marquee.width, marquee.height);
@@ -6794,25 +7079,26 @@ createApp({
       }, value => { marquee = value; laser.invalidate(); });
       watch(marqueeHits, hits => {
         const drag = gesture.value;
-        marked = hits && drag?.type === "rectangle" ? {hits, scene: marqueeScene(drag)} : null;
-        if (marked?.scene !== outlinesScene) { outlines = new Map(); outlinesScene = marked?.scene ?? null; }
+        // `kept`: hozzáadó (Shift) kijelölésnél a már kijelöltek – azok a saját rajzukon mutatják a kijelölést.
+        marked = hits && drag?.type === "rectangle" ? {hits, scene: marqueeScene(drag), kept: drag.additive ? selectionMembers() : null} : null;
+        if (marked?.scene !== marksScene) { marks = new Map(); marksScene = marked?.scene ?? null; }
         laser.invalidate();
       });
     }
 
-    // A saját kijelölés színe: a felhasználó színe (ha a munkamenetben van), különben a témabeli kijelölési szín.
-    // Számított érték: a jelenlévők listájának frissülése (ugyanazzal a színnel) nem rajzol újra semmit.
-    const ownTint = computed(() => peers.value.find(p => p.mine)?.color ?? paint(graphics.value.selection ?? 4, 4));
+    // A saját kijelölés színe: a vászon hátterétől elütő szín (selectColor), egységesen dobozon, vonalon, csomóponton.
+    // Számított érték: csak a téma, a paletta, a mód vagy a vászonszín változása rajzol újra.
+    const ownTint = computed(selectColor);
     function selectionTint() { return ownTint.value; }
 
-    // Kijelölés glow-ja SVG-szűrővel (Public/glow.js; a Safari a CSS drop-shadow()-t SVG elemen nem rajzolja ki).
+    // A keresés találatának glow-ja SVG-szűrővel (Public/glow.js; a Safari a CSS drop-shadow()-t SVG elemen nem rajzolja ki).
     // Színenként egy szűrő; az első használat után kerül a vászon defs-ébe (renderelés közben nem írunk reaktív állapotot).
     const glowFilters = new Map();
     const glowDefinitions = shallowRef([]);
     // `box`: a szűrt elem mérete ({width, height}) – nagy elemen szűkebb szűrőterület (glow.js glowMargin; Safari).
     function glow(kind, color, box) {
       const size = graphics.value.glow ?? 3;
-      // 0: a téma nem kér fényudvart (pl. Minimalist) – szűrő sem készül.
+      // 0: a téma nem kér fényudvart (pl. NCurses) – szűrő sem készül.
       if (size <= 0) return undefined;
       const margin = box ? glowMargin(kind, size, box.width, box.height) : 1;
       const id = glowId(kind, color, size, margin);
@@ -7054,25 +7340,7 @@ createApp({
       preparePlainZoom(true);
       plainZoomPictures(true);
     }
-    // Safari (WebKit): az SVG-szűrő eredményét a festéskor látható (vagy épp újrafestett) területre vágva tárolja, és a
-    // pásztázás (a világ transzformja) nem érvényteleníti. Ha a más felhasználó kijelölt doboza félig a képen kívül volt,
-    // vagy mellette egy másik doboz mozgott, visszapásztázás után a kerete izzásának csak a fele látszott (2026-12-14).
-    // A mozdulat (pásztázás, nagyítás, húzás) végén a szűrőt levesszük, egy elrendezés-számítás után visszatesszük: a
-    // WebKit így újraszámolja (villanás nélkül). Csak a többiek kijelölése (néhány elem); Chrome-ban nincs ilyen hiba.
-    const webKitFilterCache = /AppleWebKit/.test(navigator.userAgent) && !/Chrome|Chromium|Edg|Android/.test(navigator.userAgent);
-    function refreshPeerGlows() {
-      if (!webKitFilterCache) return;
-      requestAnimationFrame(() => {
-        const elements = [...(canvas.value?.querySelectorAll?.(":is(.selection-glow, .wire-glow, .wire-peer-frame)[filter]") ?? [])];
-        if (!elements.length) return;
-        const filters = elements.map(element => element.getAttribute("filter"));
-        for (const element of elements) element.removeAttribute("filter");
-        canvas.value.getBoundingClientRect();
-        elements.forEach((element, index) => element.setAttribute("filter", filters[index]));
-      });
-    }
     function markMoving(source, active) {
-      if (!active && (source === "zoom" || source === "gesture")) refreshPeerGlows();
       pauseAnimations(source, active);
       // A vászon görgetése (pásztázás, nagyítás) alatt a kijelölt élő ablak is áll (syncLiveRun).
       if (source === "zoom" && webLiveEnabled) liveViewMoving.value = active;
@@ -7080,6 +7348,14 @@ createApp({
       // indul (zoomScaled): a pásztázás és a jobb gomb puszta lenyomása (helyi menü) nem cserél képet – az villanásnak /
       // „ráközelítésnek” látszott (2026-12-09).
       if (source === "zoom") {
+        // Pásztázás és nagyítás közben a tartalom-animációk állnak (app.css `.world[data-view-moving]`): minden lépésük
+        // újrafestés lenne a mozgó réteg alatt. A jelzőre csak az animált elemek szabálya hivatkozik, így a váltása nem
+        // számoltatja újra a lap többi elemének stílusát (PERF.md 11. szabály). Együtt állnak meg és indulnak, így a
+        // lépéseik közös üteme megmarad – a mozdulat végén nincs igazítás (queueMotionAlign: a `getAnimations` sok
+        // animációnál drága, PERF.md „Safari: nagyítás”). Kapcsoló: tnPerf.pauseView = false.
+        const world = worldElement.value;
+        if (world?.toggleAttribute && perfOptions.pauseView !== false && world.hasAttribute("data-view-moving") !== active)
+          world.toggleAttribute("data-view-moving", active);
         if (active) { zoomStartK = pendingView?.k ?? view.value.k; zoomPictured = false; }
         else { if (zoomPictured) { if (webZoomPicture) zoomLivePictures(false); plainZoomPictures(false); } zoomStartK = null; zoomPictured = false; refreshPlainLevels(); }
       }
@@ -7302,6 +7578,12 @@ createApp({
       event.stopPropagation();
       const press = rightPress;
       if (!press || press.pending || event.ctrlKey || event.button !== 2 || gesture.value?.type === "cable") return;
+      // Csomópont elsőbbsége a helyi menünél is (mint a kijelölésnél, pressCanvas): a csomópont karikáján belül a jobb
+      // kattintás a csomóponté, akkor is, ha a célpont a belé futó vonal (vége, találati sávja) vagy a vászon.
+      if (kind !== "node") {
+        const junction = junctionUnder(event, event.target?.closest?.("[data-node], [data-node-part], [data-edge]"));
+        if (junction) { kind = "node"; itemID = junction.id; }
+      }
       if (!press.released) { press.pending = [event, kind, itemID]; return; }
       rightPress = null;
       openContext(event, kind, itemID);
@@ -9775,7 +10057,7 @@ createApp({
     let structureTypeColors = null;
     function loadStructureModule() {
       structureLoading ??= Promise.all([
-        import("./structure-boxes.js?v=22"),
+        import("./structure-boxes.js?v=26"),
         fetch("/structure-types.json", {cache: "no-cache"}).then(response => response.json()).catch(() => ({})),
       ]).then(([module, types]) => {
         structureTypeColors = {...module.defaultTypeColors, ...(types?.types ?? {})};
@@ -11254,8 +11536,7 @@ createApp({
     // `reachX`, `reachY` ("dom" rajzoló): a doboz elemének fél mérete – a doboz festési egységének határát két szinte
     // láthatatlan pont rögzíti az elem sarkaiban. A Chrome minden olyan újrafestésnél a teljes lapot újrarétegezi, ahol
     // egy festési egység határa megváltozik (vastagabb keret, megjelenő fogó vagy jelölés); rögzített határral a
-    // kijelölés csak újrafestés. Ugyanezért a menet közben megjelenő kitöltött téglalapok lekerekítettek (`softRect`):
-    // a sima kitöltött téglalap megjelenése / eltűnése is újrarétegezés (PERF.md 10. szabály).
+    // kijelölés csak újrafestés (PERF.md 10. szabály).
     // HTML-tartalmú-e a doboz most (docs/foreignobject-kivaltasa-plan.md 3–4.): fájl, grafikon, kép módú .web, GitHub-nézet,
     // előnézetes doboz megjegyzése, szerkesztés a dobozon (szöveg, név, felirat). Ilyenkor a doboz három testvérelem a
     // világban: a doboz SVG-je (NodeBox), fölötte a HTML-rétege (NodeHtml), legfelül a kerete és a fogói (NodeTop).
@@ -11296,18 +11577,25 @@ createApp({
         junction ? -14 : (layout.lines[0]?.y ?? (node.file ? node.height/2 - 20 : 0)) - 18,
         junction ? 180 : node.width, editKey.value === "text" && !junction ? Math.max(34, node.height/2) : 28);
     }
-    // A más kijelölésének izzása csak kis, nem konténer dobozon pulzál. A pulzálás (átlátszóság) minden képkockában
-    // újrafesti az izzás teljes területét a benne lévő tartalommal együtt: egy kódot tartalmazó konténeren (509 × 707,
-    // test/programozas „Projekt”) a többiek szerkesztője a kijelölés végéig akadozott (egér, pásztázás; 2026-12-14).
-    const calmGlowArea = 240 * 240;
-    const calmGlow = node => node.container || node.type === "web" || node.width * node.height > calmGlowArea ? "" : undefined;
-    // Más felhasználó kijelölése (és az illesztés célja): a doboz körvonala az ő színével, glow-val.
-    function peerFrameOf(node, ui) {
-      if (!ui.peerColor && !ui.snap) return null;
+    // A doboz kijelölésének színe (2026-12-14: egyféle jelzés): saját kijelölésnél a kijelölés színe, más felhasználóénál
+    // az ő színe, a vonal-illesztés célpontján a saját szín; nincs kijelölve: null. Ha a dobozt a felhasználó és más is
+    // jelöli, a saját szín látszik. Izzás (SVG-szűrő) és pulzálás nincs: a szűrő a legdrágább rajzművelet volt, nagy
+    // dobozon a többiek szerkesztője akadozott tőle.
+    const markColor = ui => ui.own ? selectionTint() : ui.peerColor ?? (ui.snap ? selectionTint() : null);
+    // A doboz kerete ezt a színt kapja, kétszeres vastagsággal (shape / frameOutline `selected`), a csomópont a karikáját.
+    // Szöveges képernyőn (NCurses) a keret nem változik: ott a kijelölés (saját és másé is) szaggatott keret a doboz
+    // körül (dashedMark).
+    const selectionMark = ui => terminal() ? null : markColor(ui);
+    // Szöveges képernyő (NCurses): a kijelölés (saját, más felhasználóé, illesztés célja) szaggatott keret a doboz körül,
+    // a kijelölő színével; nem mozog.
+    function dashedFrame(node, color) {
       const [outline, dimensions] = selectionOutline(isJunction(node) ? graphics.value.junction ?? "ellipse" : node.shape, node.width, node.height);
-      const color = ui.peerColor ?? selectionTint();
-      return h(outline, {"data-editor-only": "", ...dimensions, class: "selection-glow", "data-calm": calmGlow(node), color, filter: glow("peer", color, node), fill: "none",
-        stroke: color, "stroke-width": 3, "pointer-events": "none"});
+      return h(outline, {key: "sel-dashed", "data-editor-only": "", ...dimensions, class: "selection-dashed", fill: "none",
+        stroke: color, "stroke-width": 2, "stroke-dasharray": terminalDash.join(" "), "pointer-events": "none"});
+    }
+    function dashedMark(node, ui) {
+      const color = terminal() ? markColor(ui) : null;
+      return color ? dashedFrame(node, color) : null;
     }
     // Átméretezés közben a képet tartalmazó dobozon (kép, előnézet) középen a méret, a kép 50%-kal sötétebb.
     function sizeBadgeOf(node, ui) {
@@ -11336,24 +11624,25 @@ createApp({
       const drawn = node;
       const layout = nodeLayout(node);
       const position = renderPosition(node);
-      // A dobozra vonatkozó jelzők (syncUi): kijelölés, foglaltság, mozdulat. Két eset: a saját kijelölés (világosabb
-      // doboz, vastagabb keret, glow nélkül) és a többi felhasználó kijelölése (az ő színükkel pulzáló glow).
+      // A dobozra vonatkozó jelzők (syncUi): kijelölés, foglaltság, mozdulat. A kijelölés jelzése egyféle: a doboz kerete
+      // vastagabb, és a kijelölő színét kapja (saját: selectColor, más felhasználó: az ő színe; selectionMark).
       const ui = nodeUiOf(node.id);
       // HTML-tartalmú doboz: a tartalom a doboz HTML-rétegében (NodeHtml), a keret és a fogók a felső rétegben (NodeTop).
       const layered = hasHtml(node, ui);
       // A megjegyzés a helyén írható (renderComment); a többi doboznál a vásznon megjelenő mező (editOverlay).
       const commentEditing = ui.editing && editsCommentInPlace(node);
-      const owner = ui.claimed, peerOwner = ui.peerColor ? {color: ui.peerColor} : null, ownSelected = ui.own;
+      const owner = ui.claimed, ownSelected = ui.own;
       const destination = linkDestination(node.link);
       const junction = isJunction(node);
 
       const textDrag = ui.textDrag ? gesture.value : null;
       const [, , inset] = shapeLabelRatios(node.shape);
       const [outline, dimensions] = selectionOutline(junction ? graphics.value.junction ?? "ellipse" : drawn.shape, drawn.width, drawn.height);
-      // Más felhasználó kijelölése (és az illesztés célja). Szöveges képernyőn szaggatott, körbefutó keret (app.css), a doboz
-      // rajza fölött, hogy a Kiemelés árnyéka ne takarja ki; más témában a doboz alatt, glow-val.
-      const peerFrame = peerFrameOf(drawn, ui);
-      // .web doboz: a kijelölés a tartalom fölött (webSelection); betöltött élő ablaknál az ablak fölötti rétegben.
+      // A kijelölés színe (saját vagy más felhasználóé; nincs: null). Szöveges képernyőn a kijelölés szaggatott keret
+      // (dashedMark), a doboz rajza fölött, hogy a Kiemelés árnyéka ne takarja ki; betöltött élő ablakon az ablak fölötti
+      // rétegben (LiveFrame).
+      const mark = selectionMark(ui);
+      // .web doboz: a kijelölés a tartalom fölött (frameOutline); betöltött élő ablaknál az ablak fölötti rétegben.
       const webBox = node.link?.kind === "web", liveShown = webBox && liveWebNode(node) && liveStates.get(node.id) === "ready";
       const strong = false;  // a Félkövér/Dőlt/Aláhúzott gombok megszűntek; a markdown formázás marad
       // A szöveg kulcsa a sorok tartalma: ha a tördelés megváltozik (gépelés, körbefuttatás a mozgó doboz körül), a teljes
@@ -11453,34 +11742,26 @@ createApp({
       }, [
         reachX ? h("path", {key: "pins", class: "node-pins", "data-editor-only": "", d: "M" + (1 - reachX) + " " + (1 - reachY) + "h1M" + (reachX - 2) + " " + (reachY - 2) + "h1",
           stroke: "#000", "stroke-opacity": .004, "stroke-width": 1, fill: "none", "pointer-events": "none"}) : null,
-        terminal() || webBox ? null : peerFrame,
         // A csomópont fogható területe a kijelölő karikája (selectionOutline; 2026-12-14): a csomópont saját elemében, így a
         // rétegrendje is az övé (dobozok alatt, vonalai fölött). A belé futó vonalak végei és találati sávjai elől a vászon
         // elfogó kezelője adja neki a lenyomást (junctionUnder), távoli nézetben a karikánál nagyobb körből is.
         junction ? h(outline, {key: "hit", "data-editor-only": "", ...dimensions, class: "junction-hit", fill: "transparent",
           stroke: "transparent", "stroke-width": 4, "pointer-events": "all"}) : null,
-        // Saját kijelölés látható felület nélküli objektumon (Free doboz, átlátszó kép, csomópont): vékony, nyugodt körvonal.
-        // Keret nélküli témában (themeFrameless) a kitöltött dobozon sincs vastagodó keret, ezért ott is ez jelzi a kijelölést.
-        ownSelected && !peerOwner && (junction || backgroundMode(node) === "free" || isImage(node) || themeFrameless())
-          ? h(outline, {"data-editor-only": "", ...dimensions, class: "selection-own", filter: glow("ownFrame", selectionTint(), node), fill: "none", stroke: selectionTint(), "stroke-width": 2.5, "pointer-events": "none"}) : null,
+        // Csomópont kijelölése: karika a csomópont körül a kijelölő színével, szűrő nélkül (a dobozoké a saját keretük:
+        // shape / frameOutline `selected`).
+        mark && junction
+          ? h(outline, {"data-editor-only": "", ...dimensions, class: ["selection-ring", {"selection-own": ownSelected}], fill: "none", stroke: mark, "stroke-width": 2.5, "pointer-events": "none"}) : null,
         ui.candidate ? h(outline, {"data-editor-only": "", ...dimensions, class: "search-candidate", "stroke-width": 3}) : null,
         ...animateBox(isBox(node) ? node.animation : undefined, [
-          terminal() && ownSelected && node.elevated ? null : elevationShadow(drawn),
-          // Szöveges képernyő: a kijelölt objektum kis kemény árnyéka (terminalShadow).
-          terminal() && ownSelected ? terminalShadow(drawn, true) : null,
-          shape(drawn, !!destination, ui.drop),
-          // Saját kijelölés: világosabb felület, szűrő nélkül (app.css .selection-own-tint).
-          // .web dobozon nincs (a tartalom takarja; a beszúrt elem miatt a Vue a képet áthelyezte, és a görgetése, sávhúzása megszakadt).
-          ownSelected && isBox(node) && node.link?.kind !== "web" && !ui.drop && backgroundMode(node) !== "free" && !sketchedBox(node)
-            ? h(boxShapeGeometry(drawn)[0], {...softRect(...boxShapeGeometry(drawn)), "data-editor-only": "", class: "selection-own-tint", "aria-hidden": "true"}) : null,
+          elevationShadow(drawn),
+          shape(drawn, !!destination, ui.drop, mark ?? false),
           layered ? null : node.file ? renderFileBox(node, destination, commentEditing) : node.type === "chart" ? renderChartBox(node, commentEditing) : null,
           junctionLabel,
           plainWebNode(node) ? (layered ? null : renderPlain(node)) : linkPreview,
-          // .web doboz: a kijelölés (mint a sima dobozé) a tartalom fölött – a felület kerete és a többiek glow-ja a kép alatt
-          // nem látszana. A betöltött élő ablakon az ablak fölötti rétegben (LiveFrame), itt nem.
-          ...(webBox && !liveShown && !layered ? webSelection(drawn, ownSelected && !peerOwner, peerOwner?.color) : []),
+          // .web doboz: a kijelölés kerete (frameOutline) a tartalom fölött – a kép alatt nem látszana. A betöltött élő
+          // ablakon az ablak fölötti rétegben (LiveFrame), itt nem.
           video && linkPreview ? renderVideoControl(node, drawn, video) : null,
-          layered ? null : frameOutline(drawn),
+          layered ? null : frameOutline(drawn, !liveShown && mark),
           sizeBadge,
           publicMark,
           // A szöveg közvetlenül a doboz csoportjában van (nincs dobozonkénti vágás): az elrendezés eleve a dobozon belül tartja.
@@ -11498,7 +11779,7 @@ createApp({
           // Sima doboz megjegyzése: írás közben a mező áll a helyén (egy réteg).
           commentEditing ? null : renderBoxComment(node),
         ]),
-        terminal() && !webBox && !layered ? peerFrame : null,
+        layered || liveShown ? null : dashedMark(drawn, ui),
         ...(layered ? [] : nodeHandles(drawn, ui)),
       ]);
     }
@@ -11579,8 +11860,6 @@ createApp({
       if (kind === "diamond") return h("path", {...common, d: `M${x} ${y - r * 1.3}L${x + r * 1.3} ${y}L${x} ${y + r * 1.3}L${x - r * 1.3} ${y}Z`});
       return h("rect", {...common, x: x - r, y: y - r, width: 2 * r, height: 2 * r, rx: kind === "rounded" ? 2.5 / k : .01});
     }
-    // "dom" rajzoló: a menet közben megjelenő kitöltött téglalap alig észrevehetően lekerekített (lásd renderNode).
-    function softRect(tag, attributes) { return tag === "rect" && !attributes.rx ? {...attributes, rx: .01} : attributes; }
 
     // A csomópont vonalainak iránya a középpontjából (a másik vég doboza vagy szabad pontja felé): az automatikus címkéhez.
     function junctionDirections(node) {
@@ -11719,9 +11998,9 @@ createApp({
     }
     // `part`: "all" (vonal és felirat), "line" (csak a vonal) vagy "label" (csak a felirat). A vonalrétegekben a feliratok
     // a réteg összes vonala után, külön menetben rajzolódnak (WireLabels): más vonal nem takarja ki őket.
-    function renderEdge(original, part = "all") {
+    // A vonal megjelenített útja és rajza (a vonal eleme és a kijelölés-sávja ugyanebből rajzol).
+    function wireParts(original, ui) {
       const edge = displayedEdge(original);
-      const ui = edgeUiOf(original.id);
       // Közös törzs: a köteg nem-gazda vonala csak a saját ágát rajzolja, az elágazástól (a közös végén nyílhegy nélkül).
       // A mozgó és a kijelölt vonal a teljes útját mutatja. A találati sáv is csak az ág: a törzsre kattintva a gazda
       // jelölődik ki. (Húzás közben a találati sáv alakját a heldPath tartja: PERF.md 10. szabály.)
@@ -11730,8 +12009,29 @@ createApp({
       const trunk = shape && !ui.mine && !ui.local ? shape.trunks.get(original.id) ?? null : null;
       // A köteg tagjának felirata az elágazás utáni részen áll (a közös törzsön nem tudni, melyik vonalé).
       const geometry = wireGeometry(edge, trunk, shape?.splits.get(original.id) ?? null);
+      return {edge, geometry, drawing: cachedWireDrawing(edge, geometry, trunk ? (trunk.atSource ? "s" : "t") : "")};
+    }
+    // Egy kijelölt vonal jelzése a közös alsó sávrétegben (BandLayer: ott a közös 40%-os átlátszóság). Sáv: a szár útja a
+    // nyílhegyek tövéig, a vonalnál 8 egységgel szélesebben, kerek véggel, és a nyílhegyek 8 vastag, kerek illesztésű
+    // körvonallal; kúpos íves vonalon a vonal saját körvonala kitöltve és 8 vastagon körberajzolva (pontosan követi az
+    // alakját). Tömör szín, maszk nélkül: a dobozba eső részét a doboz takarja. Szöveges képernyőn (NCurses) sáv helyett
+    // szaggatott keret a vonal körül (wireFrame).
+    function renderBand(original, color) {
+      const {edge, geometry, drawing: {stroke, ends, paint, taper}} = wireParts(original, edgeUiOf(original.id));
+      if (terminal()) return h("path", {key: "band/" + edge.id, "data-band": edge.id, class: "wire-dashed", d: wireFrame(geometry, paint.lineWidth),
+        stroke: color, "stroke-width": 2, "stroke-dasharray": terminalDash.join(" "), "stroke-linejoin": "miter", "stroke-linecap": "butt"});
+      return h("g", {key: "band/" + edge.id, "data-band": edge.id, stroke: color}, [
+        taper ? h("path", {d: stroke.d, fill: color, "stroke-width": 8}) : h("path", {d: stroke.d, "stroke-width": paint.lineWidth + 8}),
+        ...[ends.source, ends.target].map(head => head.visible ? h("path", {class: "wire-arrow-halo", d: arrowPath(head.transform), fill: color, "stroke-width": 8}) : null),
+      ]);
+    }
+    function renderEdge(original, part = "all") {
+      const ui = edgeUiOf(original.id);
+      const {edge, geometry, drawing: {stroke, ends, paint, taper, center, gate}} = wireParts(original, ui);
       const {d, from, to} = geometry;
-      const {stroke, ends, paint, taper} = cachedWireDrawing(edge, geometry, trunk ? (trunk.atSource ? "s" : "t") : "");
+      // A találati sáv útja: kúpos íves vonalon a látható ív középvonala (a `d` a csúcsok közötti, eltérő ív – a sáv
+      // mellélógott a vonalról, Liquid Glass témában a rámutatás kiemelése is ott látszott).
+      const hitPath = taper ? center : d;
       const label = edge.label?.trim() ? wireLabelLayout(geometry, edge.label, paint, edge.labelInLine, edge.labelFlat) : null;
       const clipId = "editor-wire-gap-" + edge.id;
       // A címke helyén a vonal ki van vágva (clipPath). Amíg a vonal mozog (húzott dobozhoz kötött), a kivágás elmarad:
@@ -11750,13 +12050,12 @@ createApp({
       // `gesture` olvasása miatt az első mozdulatnál a lap minden animált vonala újrarajzolódott, a pöttyük kikerült a
       // DOM-ból, és ez a Chrome-ban a teljes lap újrarétegezése volt (p1000: 38 pötty; PERF.md 7. és 10. szabály).
       const still = !!edge.animated && ui.moving;
-      // Saját kijelölés: világosabb és vastagabb vonal; más felhasználó kijelölése: az ő színű glow.
+      // Saját kijelölés (`wire-own` a csoporton); a jelzése – sajáté és másé – a közös alsó sávrétegben van (BandLayer).
       const local = mine || ui.local;
-      const selectionColor = ui.peerColor;
-      // Kijelöléskor a vonal és a nyilak megőrzik az eredeti színüket; a felhasználó színű glow az eredeti alakot követi.
+      // Kijelöléskor a vonal és a nyilak megőrzik az eredeti színüket.
       const color = paint.color;
       // A pötty a látható szár útján fut (a nyílhegyek tövétől); a csúcstól csúcsig tartó `d` S-vonalon más görbe.
-      const animation = still ? {} : animatedWire(edge, {...paint, color}, from, to, taper, stroke.d, taper ? d : stroke.d);
+      const animation = still ? {} : animatedWire(edge, {...paint, color}, from, to, taper, stroke.d, taper ? center : stroke.d);
       const shaftColor = color;
       return h("g", {key: "edge/" + edge.id, class: "wire", "data-edge": edge.id, fill: "none", "stroke-linecap": "round",
         tabindex: 0, role: "button", "aria-label": edge.label || "Vonal", ...wireEvents(edge)}, [
@@ -11772,51 +12071,18 @@ createApp({
         // alakzat képkockánkénti változása újrarétegezés (PERF.md); a mozdulat végén a helyére kerül.
         // Egyenes (butt) végű: a csoport kerek végét örökölve a sáv vége félszélességnyit a dobozba nyúlt, és kizoomolva (50%
         // alatt 28 világegység széles) a doboz széle elől elvitte a kattintást.
-        h("path", {"data-editor-only": "", d: lean ? heldPath(original.id, d) : releasePath(original.id, d), stroke: "transparent", "stroke-width": 14, "vector-effect": "non-scaling-stroke",
+        h("path", {"data-editor-only": "", d: lean ? heldPath(original.id, hitPath) : releasePath(original.id, hitPath), stroke: "transparent", "stroke-width": 14, "vector-effect": "non-scaling-stroke",
           "stroke-linecap": "butt", "pointer-events": "stroke", class: "wire-hit"}),
-        // Más felhasználó kijelölése: a meglévő vonal, nyilak és animáció kap árnyék alapú glow-t (SVG-szűrő).
-        // Saját kijelölés: szűrő nélkül, a vonal alá rajzolt szélesebb, áttetsző sávval (wire-own-halo). A vonalankénti
-        // szűrő a vonal teljes befoglaló téglalapjára számol: sok kijelölt (hosszú, átlós) vonalnál a kijelölés és a
-        // csoport húzása másodperces megakadás volt, és a Safari a túl nagy szűrős vonalakat időnként nem rajzolta ki.
-        terminal() && selectionColor ? h("path", {"data-editor-only": "", class: "wire-peer-frame", d: wireFrame(geometry, paint.lineWidth),
-          fill: "none", stroke: selectionColor, "stroke-width": 2, "pointer-events": "none", "aria-hidden": "true"}) : null,
-        h("g", {class: {"wire-own": local, "wire-glow": !!selectionColor},
-          filter: selectionColor ? glow("peer", selectionColor) : undefined}, [
-          // A szűrőterület a csoport befoglaló téglalapjához mér; vízszintes/függőleges vonalnál ez nulla vastag lenne,
-          // ezért a két végpontra láthatatlan helytartó kerül, a glow kiterjedésével.
-          ...(selectionColor ? [from, to].map(point => {
-            const reach = glowReach("peer", graphics.value.glow ?? 3) + paint.lineWidth;
-            return h("rect", {x: point.x - reach, y: point.y - reach, width: 2 * reach, height: 2 * reach,
-              fill: "none", stroke: "none", "pointer-events": "none", "aria-hidden": "true"});
-          }) : []),
-          // Kijelölés-sáv: egyenletes körvonal a szár és a nyílhegyek körül (kerek illesztés); ami a csatlakozó dobozokba
-          // esne, azt a maszk levágja (a sáv nem lóg a dobozba). Egy csoport, közös átlátszósággal: az átfedések nem sötétebbek.
-          // Húzás közben (a vonal a csoporttal mozog, vagy a végét húzzák) a sáv nem rajzolódik: a maszkja képkockánként
-          // változna, ami a Chrome-ban minden képkockán a teljes lap újrarétegezése (PERF.md). A maszk területe a vonal
-          // befoglaló doboza ráhagyással – a korábbi ±200 000 egység 800 000 képpontos kompozitor-réteget adott.
-          local && !selectionColor && !ui.dragged ? (() => {
-            const maskID = "wire-halo-" + edge.id;
-            const points = [from, to, ...(geometry.boundsPoints ?? [])], pad = paint.lineWidth + 64;
-            const area = {x: Math.min(...points.map(p => p.x)) - pad, y: Math.min(...points.map(p => p.y)) - pad};
-            area.width = Math.max(...points.map(p => p.x)) + pad - area.x; area.height = Math.max(...points.map(p => p.y)) + pad - area.y;
-            const holes = [edgeEndpoint(edge, "source").node, edgeEndpoint(edge, "target").node].map(id => id && drawnNode(id))
-              .filter(box => box && !isJunction(box)).map(box => {
-                const [tag, attrs] = boxShapeGeometry(box);
-                return h(tag, {...attrs, fill: "#000", transform: "translate(" + box.position.x + " " + box.position.y + ")"});
-              });
-            return h("g", {"data-editor-only": "", class: "wire-own-halo", opacity: .4, "pointer-events": "none", "clip-path": clipPath}, [
-              holes.length ? h("mask", {id: maskID, maskUnits: "userSpaceOnUse", ...area}, [
-                h("rect", {...area, fill: "#fff"}), ...holes]) : null,
-              h("g", {mask: holes.length ? "url(#" + maskID + ")" : undefined, fill: "none", stroke: paint.color, "stroke-linejoin": "round", "stroke-linecap": "round"}, [
-                h("path", {d: taper ? d : stroke.d, "stroke-width": paint.lineWidth + 8}),
-                ...[ends.source, ends.target].map(head => {
-                  return !head.visible ? null : h("path", {class: "wire-arrow-halo", d: arrowPath(head.transform), fill: paint.color, "stroke-width": 8});
-                }),
-              ]),
-            ]);
-          })() : null,
-          h("path", {...stroke, ...(taper ? {fill: shaftColor} : {stroke: shaftColor}), "pointer-events": "visiblePainted", "clip-path": clipPath,
+        // Kijelölés: a vonal jelzése (sáv; szöveges képernyőn szaggatott keret) nem itt, hanem a közös alsó sávrétegben
+        // rajzolódik (BandLayer: minden doboz és vonal alatt, maszk és szűrő nélkül).
+        h("g", {class: {"wire-own": local}}, [
+          h("path", {...stroke, ...(gate ? {d: gate.line} : {}), ...(taper ? {fill: shaftColor} : {stroke: shaftColor}), "pointer-events": "visiblePainted", "clip-path": clipPath,
             ...animation.shaft, class: ["wire-line", animation.shaft?.class]}),
+          gate ? h("path", {class: "wire-gate", d: gate.arcs, fill: "none", stroke: shaftColor, "stroke-width": paint.width,
+            "stroke-linecap": edge.appearance === "dotted" ? "round" : "butt", "pointer-events": "none", "clip-path": clipPath}) : null,
+          // Pontozott vonal: az ív eleji pont (a végi a minta újrainduló első pöttye).
+          gate?.dots ? h("path", {class: "wire-gate", d: gate.dots, fill: "none", stroke: shaftColor, "stroke-width": paint.lineWidth,
+            "stroke-linecap": "round", "pointer-events": "none", "clip-path": clipPath}) : null,
           // Szabadkézi téma: a vonal második, kissé elcsúsztatott, halványabb húzása (sketch.js sketchShift).
           sketching() ? h("path", {class: "wire-sketch", ...stroke, ...(taper ? {fill: shaftColor, "fill-opacity": .4} : {stroke: shaftColor, "stroke-opacity": .5}),
             transform: "translate(" + sketchShift(sketchSeed(edge.id), sketching().roughness ?? 1.2).join(" ") + ")",
@@ -11969,8 +12235,8 @@ createApp({
         ]);
       },
     };
-    // A HTML-tartalmú doboz felső rétege: ami a renderNode-ban a tartalom után (fölötte) állt – a keret, a .web doboz
-    // kijelölése, a méretjelzés, a fogók –, a HTML-réteg fölött, a doboz SVG-jével azonos dobozban.
+    // A HTML-tartalmú doboz felső rétege: ami a renderNode-ban a tartalom után (fölötte) állt – a keret (kijelölve is), a
+    // méretjelzés, a fogók –, a HTML-réteg fölött, a doboz SVG-jével azonos dobozban.
     const NodeTop = {
       props: {node: Object, box: Array},
       setup: props => () => {
@@ -11979,11 +12245,10 @@ createApp({
         return h("svg", {class: "world-svg node-layer node-top", "data-node-part": node.id, ...boxProps(...props.box)}, [
           h("g", {class: "node-top-group", transform: "translate(" + position.x + " " + position.y + ")", onContextmenu: event => context(event, "node", node.id)}, [
             ...animateBox(isBox(node) ? node.animation : undefined, [
-              ...(webBox && !liveShown ? webSelection(node, ui.own && !ui.peerColor, ui.peerColor) : []),
-              frameOutline(node),
+              frameOutline(node, !liveShown && selectionMark(ui)),
               sizeBadgeOf(node, ui),
             ]),
-            terminal() && !webBox ? peerFrameOf(node, ui) : null,
+            liveShown ? null : dashedMark(node, ui),
             ...nodeHandles(node, ui),
           ]),
         ]);
@@ -12551,30 +12816,6 @@ createApp({
     const liveUnmounted = id => ({el}) => webFrames.detach(id, el);
     // Egy élő ablak: csak a saját doboza állapotát olvassa (PERF.md 7. szabály). A húzott doboz csomagolója a doboz
     // elemével együtt kap eltolást (nodeElements: batchShift, liftShift, más felhasználó mozgatásakor motionShift).
-    // A .web doboz kijelölése a sima dobozéval egyezően, a tartalom fölött (a doboz közepéhez mért helyen): saját
-    // kijelölésnél a keret (.node-frame: a téma kijelölt kerete), a világosító réteg körvonala (téma szerinti fényudvar;
-    // kitöltés nélkül, a tartalom nem fakul) és keret nélküli témában a körülötte futó kijelölés; más felhasználóé az ő
-    // színével pulzáló glow. A sima dobozon ugyanezek a felület alatt vannak.
-    function webSelection(node, own, peerColor) {
-      const [tag, geometry] = boxShapeGeometry(node);
-      if (own) {
-        const [outline, dimensions] = selectionOutline(node.shape, node.width, node.height);
-        const themed = graphics.value.frame ?? {}, stroke = solidFrameStroke(node), width = themed.width ?? boxFrameWidth;
-        return [
-          h(tag, {...softRect(tag, geometry), key: "sel-tint", "data-editor-only": "", class: "selection-own-tint", style: {fill: "none"}, "aria-hidden": "true"}),
-          themeFrameless() || !(themed.halo > 0) ? null : h(tag, {...geometry, key: "sel-halo", "data-editor-only": "", class: "node-halo", fill: "none", stroke,
-            "stroke-width": width * 3, "stroke-opacity": themed.halo, "stroke-linejoin": "round", "pointer-events": "none", "aria-hidden": "true"}),
-          themeFrameless() ? null : h(tag, {...geometry, key: "sel-edge", "data-editor-only": "", class: "node-frame web-select-edge", fill: "none", stroke,
-            "stroke-width": width, "pointer-events": "none"}),
-          themeFrameless() ? h(outline, {...dimensions, key: "sel-own", "data-editor-only": "", class: "selection-own", filter: glow("ownFrame", selectionTint(), node), fill: "none",
-            stroke: selectionTint(), "stroke-width": 2.5, "pointer-events": "none"}) : null,
-        ];
-      }
-      if (!peerColor) return [];
-      const [outline, dimensions] = selectionOutline(node.shape, node.width, node.height);
-      return [h(outline, {...dimensions, key: "sel-peer", "data-editor-only": "", class: "selection-glow", "data-calm": "", color: peerColor, filter: glow("peer", peerColor, node), fill: "none",
-        stroke: peerColor, "stroke-width": 3, "pointer-events": "none"})];
-    }
     const LiveFrame = {
       props: {node: Object, layer: Number},
       setup: props => () => {
@@ -12603,15 +12844,14 @@ createApp({
         // A görgetősáv külön rétegben, minden fölött (a dobozon átfutó vonalak és a fölötte álló dobozok sem takarják). A
         // szerkezet mindig ugyanaz (csomagoló + sávréteg vagy üres hely): különben a Vue újra létrehozná az iframe-et, és az
         // oldal újratöltődne.
-        // A kijelölés (webSelection) az ablak fölötti rétegben, körben `pad` hellyel a fényudvarnak és a külső körvonalnak.
-        const own = selectedLive(node.id), peerColor = own ? null : nodeUiOf(node.id).peerColor, pad = 40;
-        // A más felhasználó glow-jának pulzálása a rétegen (HTML-elem átlátszósága: a kompozitor végzi, a szűrős körvonal
-        // nem rajzolódik újra képkockánként – nagy dobozon ez lassította a lapot).
+        // A kijelölés kerete (frameOutline: saját vagy más színével; szöveges képernyőn szaggatott) az ablak fölötti
+        // rétegben, körben `pad` hellyel a vastag keretnek.
+        const own = selectedLive(node.id), peerColor = own ? null : nodeUiOf(node.id).peerColor, pad = 16;
         const marked = state === "ready" && (own || peerColor) ? h("div", {key: "select", class: ["web-live-select", {peer: !own}], "data-live-select": node.id, "aria-hidden": "true",
           style: {left: position.x - node.width / 2 - pad + "px", top: position.y - node.height / 2 - pad + "px", width: node.width + 2 * pad + "px", height: node.height + 2 * pad + "px",
             zIndex: active ? 2147483050 : own ? 2147481900 : props.layer}},
           [h("svg", {width: node.width + 2 * pad, height: node.height + 2 * pad, viewBox: [-node.width / 2 - pad, -node.height / 2 - pad, node.width + 2 * pad, node.height + 2 * pad].join(" ")},
-            [h("g", {class: own ? "own-selected" : undefined}, webSelection(node, own, peerColor))])]) : null;
+            [(terminal() ? dashedFrame : frameOutline)(node, own ? selectionTint() : peerColor)])]) : null;
         return [frame, bars.length ? h("div", {key: "bars", class: "web-live-bars", "data-live-bars": node.id,
           style: {left: position.x - node.width / 2 + "px", top: position.y - node.height / 2 + "px", width: node.width + "px", height: node.height + "px",
             // Kijelölve minden fölött; kijelöletlenül a doboz rétegében (a fölötte álló doboz takarja).
@@ -12888,6 +13128,51 @@ createApp({
         return out;
       },
     };
+    // A kijelölt vonalak jelzései (saját és mások kijelölése) a jelenet legalján, közös rétegben: minden doboz és vonal
+    // alatt (döntés 2026-12-14: a vonal kijelölése soha nem kerülhet doboz fölé – a dobozba érő végét így a doboz
+    // takarja, maszk nem kell). Kivétel a konténer fölött futó (belső) vonal: annak a sávja a saját vonalrétege elején
+    // áll (bandGroup, LayerBands), különben a konténer felülete eltakarná. Egy csoport, egyetlen
+    // átlátszósággal: a szár és a nyílhegy sávja, illetve az egymást keresztező sávok nem sötétednek egymáson, és egyetlen
+    // ideiglenes kép készül – a vonalankénti átlátszóság-csoport és maszk (2026-12-14-ig) nagy kijelölésnél a GPU-munka
+    // ~90%-át adta (docs/kijeloles-egyszerusites-plan.md). A réteg és a csoport állandó (üresen is megvan): a
+    // megjelenése / eltűnése nem változtatja a rétegek szerkezetét (Chrome: újrarétegezés), csak a gyerekei változnak.
+    const WireBand = {
+      props: {edge: Object},
+      setup: props => () => {
+        tally("wireBand");
+        const band = edgeBand.get(props.edge.id);
+        return band ? renderBand(props.edge, band.color ?? selectionTint()) : null;
+      },
+    };
+    // A megjelenített vonalak azonosító szerint, a saját (nem a kijelölés miatt emelt) rétegük sorszámával (a rétegek
+    // változásakor épül újra).
+    const shownEdges = computed(() => { const map = new Map(); wireLayers.value.forEach((list, layer) => { for (const edge of list) map.set(edge.id, {edge, layer}); }); return map; });
+    // Egy réteg sávjai: a legalsó rétegé (0) a közös alsó sávrétegben (BandLayer), a többié – konténeren belüli, a
+    // konténer fölött futó vonalak, dobozba kötött vonalak – a saját vonalrétegük elején, a vonalak alatt (döntés
+    // 2026-12-14: konténeren belüli vonal sávja a konténer fölött; így sem kerül olyan doboz fölé, amely alatt a vonal fut).
+    const bandGroup = (layer, always) => {
+      const marked = [];
+      if (edgeBand.size) { const shown = shownEdges.value; for (const id of edgeBand.keys()) { const item = shown.get(id); if (item && (item.layer === layer || (!layer && !(item.layer > 0)))) marked.push(h(WireBand, {key: "band/" + id, edge: item.edge})); } }
+      return marked.length || always ? h("g", {class: "wire-bands", "data-editor-only": "", opacity: terminal() ? 1 : .4, fill: "none",
+        "stroke-linejoin": "round", "stroke-linecap": "round", "pointer-events": "none", "aria-hidden": "true"}, marked) : null;
+    };
+    const LayerBands = {props: {index: Number}, setup: props => () => { tally("wireBands"); return bandGroup(props.index, false); }};
+    const BandLayer = {
+      setup: () => {
+        // WebKit (Safari): a sávok eltűnése után a réteg teljes újrafestése – a felhasználó jelzése szerint a kijelölés
+        // megszűnésekor néhány sáv darabja a képen maradt (Chrome-ban és Safari-pillanatképen nem reprodukálható; az
+        // SVG-n belüli részleges újrafestés hibájára utal). Két, egyformán átlátszó háttérszín váltása a réteg dobozát
+        // festeti újra; a rétegben csak a sávok vannak. Chrome-ban nem fut.
+        const repaint = ref(false);
+        if (!chromeEngine) watch(() => edgeBand.size, (now, before) => { if (now < before) repaint.value = !repaint.value; });
+        return () => {
+          tally("wireBands");
+          const layer = worldSvg("wires/bands", "band-layer", [bandGroup(0, true)]);
+          if (!chromeEngine) layer.props.style = {...layer.props.style, backgroundColor: repaint.value ? "rgba(1,1,1,0)" : "rgba(0,0,0,0)"};
+          return layer;
+        };
+      },
+    };
     // Egy vonalréteg: előbb a vonalak, utánuk (külön menetben) a feliratuk – a réteg egyik vonala sem takarja ki egy másik
     // vonal feliratát.
     const WireLayer = {
@@ -12897,7 +13182,8 @@ createApp({
         return () => {
           tally("wireLayer");
           slices = stableSlices(wireLayers.value[props.index] ?? [], slices);
-          return worldSvg(props.layerKey, "wire-layer", [...slices.map((list, i) => h(WireChunk, {key: i, list})),
+          return worldSvg(props.layerKey, "wire-layer", [props.index ? h(LayerBands, {key: "bands", index: props.index}) : null,
+            ...slices.map((list, i) => h(WireChunk, {key: i, list})),
             ...slices.map((list, i) => h(WireChunk, {key: "labels/" + i, list, labels: true}))], props.flag);
         };
       },
@@ -12959,7 +13245,8 @@ createApp({
     const DomScene = {
       setup: () => () => {
         tally("scene");
-        const layers = wireLayers.value, children = [], count = orderedNodes.value.length, anchored = anchoredSlot();
+        // Legalul a kijelölt vonalak jelzései (BandLayer): minden doboz és vonal alatt.
+        const layers = wireLayers.value, children = [h(BandLayer, {key: "wires/bands"})], count = orderedNodes.value.length, anchored = anchoredSlot();
         // A Kiemelt dobozok és ami fölöttük áll (a Kiemelt doboz fölötti vonalak, mozgó és kijelölt vonalak, fogantyúk): `upper`.
         const top = elevatedStart.value;
         const layer = index => {
@@ -14733,7 +15020,7 @@ createApp({
       if (common.has("diameter")) panels.push(group("Megjelenés", [
         optionPicker("Méret", junctionSizes, value("width", null) == null ? null : String(value("width", null)),
           v => change("width", node => { node.height = Number(v); return Number(v); }), junctionSizeSymbol, "junctionSize"),
-        propertyTools(color("Szín", "fill", 2)),
+        propertyTools(tool("fill", color("Szín", "fill", 2))),
       ]));
 
       if (single?.file && !isCommonFile(single.file)) panels.push(h("fieldset", {class: "property-group stack link-group"}, [
@@ -14944,7 +15231,8 @@ createApp({
           own: id !== gridEditing && (claiming === id || selectors.some(p => p.mine) || (readOnly && item?.kind === "node" && item.id === id) || !!group?.nodes.has(id)),
           occupied: present.some(p => !p.mine && !p.viewing && !p.idle) || (marked && grabbed.has(id)) || !!grouper,
           snap: snap === id, candidate: found.has("node/" + id), editing: editing === id, texting: texting === id,
-          container: containers.has(id), drop: drops.has(id), resize: resize === id,
+          // drop: befogadó (a húzott doboz belekerülne) vagy – "capture" – a húzott doboz maga fogna be egy kisebbet.
+          container: containers.has(id), drop: drops.has(id) ? (movingNodes?.has(id) ? "capture" : true) : false, resize: resize === id,
           single: !group && item?.kind === "node" && item.id === id && held.value === id,
           textDrag: drag?.type === "text" && drag.nodeID === id, resizing: drag?.type === "resize" && drag.nodeID === id,
           batch: !!members?.has(id),
@@ -14987,6 +15275,14 @@ createApp({
       for (const [id, {shifted}] of nodes) if (shifted) shifts.set(id, {shifted});
       applyUi(edgeMotion, motion);
       applyUi(nodeShift, shifts);
+      // Szöveges képernyőn (NCurses) a sáv helyén szaggatott keret áll (renderBand).
+      const bands = new Map();
+      for (const [id, entry] of edges) {
+        if (entry.dragged || entry.moving) continue;
+        if (entry.mine || entry.local) bands.set(id, {color: null});
+        else if (entry.peerColor) bands.set(id, {color: entry.peerColor});
+      }
+      applyUi(edgeBand, bands);
     }
     watchEffect(() => timed("syncUi", syncUi));
     watch(() => perfOptions.shield ? dragCursor() : undefined, cursor => {
@@ -15029,13 +15325,10 @@ createApp({
         h("div", {class: "editor-workspace", onScroll: keepUnscrolled, "data-glass": graphics.value.glass ? mode.value : undefined,
           "data-effects": graphics.value.effects, "data-sketch": sketching() ? "" : undefined,
           "data-still": motionOff.value ? "" : undefined, "data-plain": plainBackground.value ? "" : undefined, style: {
-          ...(sketching() ? {"--sketch-select": selectionTint()} : {}),
-          // A látványcsomag kijelölés- és kiemelésszíne (saját szín, illetve a paletta jelzőszíne).
-          ...(liquid() ? {"--fx-select": selectionTint(), "--fx-accent": paint(4, 4)} : {}),
-          // Szöveges képernyő: a kijelölt doboz dupla kerete ezt a színt kapja (app.css .tui-frame).
-          ...(terminal() ? {"--tui-select": selectionTint()} : {}),
-          // Témából vastagított keretnél a saját kijelölés kerete ahhoz mérten vastagabb (app.css .own-selected).
-          ...(graphics.value.frame?.width ? {"--frame-selected": graphics.value.frame.width + 2.4 + "px"} : {}),
+          // A saját kijelölés színe (selectColor): a fogók pöttyei ezt kapják (app.css .handle-dot).
+          "--select": selectionTint(),
+          // A látványcsomag kiemelésszíne (a paletta jelzőszíne).
+          ...(liquid() ? {"--fx-accent": paint(4, 4)} : {}),
           "--sheet-glow": (graphics.value.glow ?? 3) + "px",
           // A keresési találat glow-ja CSS-ből hivatkozik a szűrőre (app.css).
           "--glow-search": glow("search", "#cf8200"),

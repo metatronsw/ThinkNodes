@@ -1,5 +1,15 @@
 # Változások
 
+## 2026-12-14 – Egységes kijelölés, csomópont-méretek és -szín, vonalhidak, Minimalist téma megszűnt
+
+- **Egyféle kijelölés-jelzés minden dobozon**: a kijelölt doboz kerete vastagabb és a vászontól elütő színű (keret nélküli dobozon, képen, .web dobozon is megjelenik); a más felhasználó kijelölése ugyanilyen, csak az ő színével – az izzó, pulzáló keret megszűnt. A kijelölt vonalat sáv jelzi a vonal alatt, amely nem kerül doboz fölé.
+- **A kijelölő téglalap húzás közben már a végleges kijelölés képét mutatja** (a dobozok kijelölt kerete, a vonalak sávja).
+- **A (zárolt) konténer kerete ugyanolyan vastag, mint a sima dobozé**, kijelölve is.
+- **A húzott konténer félig átlátszó, amíg egy alatta lévő dobozt befogna**, így látszik, mit fog be.
+- **Csomópont**: három mérete 10 / 20 / 30 (a legkisebb a korábbi kétszerese; a régi, kisebb csomópont megnyitáskor 10 lesz), a színe a helyi menüből is állítható, és a jobb kattintás a csomópont fölött a csomópont menüjét nyitja (nem a belé futó vonalét). MCP-vel a címkéi (`tags`) is állíthatók.
+- **Circuit és derékszögű vonal hídja (kapu) a vonal vastagságával arányos**: vastag vonalon nagyobb ív. Szaggatott vonalon a híd sima vonalú, omega alakú (ív, két végén kifelé álló talppal), pontozott vonalon sima ív, két végén egy-egy ponttal – a letölthető képen is.
+- **A Minimalist téma megszűnt**: öt palettája (Kő, Fjord, Pasztell, Föld, Grafit) a ThinkDefault téma 5–9. palettája lett; a régi Minimalist lap megnyitáskor az alaptémát és a palettája megfelelőjét kapja.
+
 ## 2026-12-14 – Átlátszó doboz takarás nélkül, ⌘ a Macen, Android ceruza, Admin-jelvény
 
 - **Az átlátszó vagy áttetsző doboz (WhiteBoard, Liquid Glass) nem takarja el a mögötte futó vonalat**: ami mögötte van, átlátszik rajta – a korábbi takaró maszk megszűnt, a szerkesztő gyorsabb (a lap képe is így készül).

@@ -1058,6 +1058,8 @@ package struct WorksheetPath: Sendable {
 
 
 extension Idea {
+    /// A csomópont (pötty) legkisebb átmérője; a szerkesztő választható méretei: 10, 20, 30 (editor.js junctionSizes).
+    package static let junctionMinimum = 10.0
     package init(from decoder: Decoder) throws {
         let fields = try decoder.container(keyedBy: CodingKeys.self)
         id = try fields.decode(String.self, forKey: .id)
@@ -1066,8 +1068,11 @@ extension Idea {
         file = try fields.decodeIfPresent(CanvasFile.self, forKey: .file)
         position = (try? fields.decode(Point.self, forKey: .position)) ?? Point(x: 0, y: 0)
         let junction = NodeTypes.root(type) == "junction"
-        width = (try? fields.decode(Double.self, forKey: .width)) ?? (junction ? 12 : 176)
-        height = (try? fields.decode(Double.self, forKey: .height)) ?? (junction ? width : 80)
+        // A csomópont legkisebb átmérője 10 (2026-12-14-ig 5 is lehetett: a régi lapok kisebb csomópontja betöltéskor megnő).
+        let decodedWidth = (try? fields.decode(Double.self, forKey: .width)) ?? (junction ? 12 : 176)
+        width = junction ? max(Idea.junctionMinimum, decodedWidth) : decodedWidth
+        let decodedHeight = (try? fields.decode(Double.self, forKey: .height)) ?? (junction ? width : 80)
+        height = junction ? max(Idea.junctionMinimum, decodedHeight) : decodedHeight
         shape = (try? fields.decode(Shape.self, forKey: .shape)) ?? .rounded
         fill = (try? fields.decode(StoredPaint.self, forKey: .fill).wrappedValue) ?? "#dce9ff"
         // Ismeretlen mód (pl. a megszűnt "blurred") kitöltött háttérként töltődik be.

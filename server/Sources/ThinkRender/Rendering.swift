@@ -1425,7 +1425,7 @@ private func paperSurface(_ node: Idea, kind: String, graphics: VisualTheme.Grap
 private func sketchSurface(_ node: Idea, geometry: String, sketch: (fill: String, strokes: [String]), graphics: VisualTheme.Graphics?,
                            stroke: String, locked: Bool) -> String {
     let quiet = " pointer-events=\"none\" aria-hidden=\"true\""
-    let width = (graphics?.frame?.width ?? 1.6) + (locked ? 3 : 0), tint = graphics?.frame?.fillOpacity ?? 0.18
+    let width = graphics?.frame?.width ?? 1.6, tint = graphics?.frame?.fillOpacity ?? 0.18
     let opacity = node.resolvedBackgroundMode == .canvas ? 1 : tint
     let hit = "<\(geometry) class=\"node-surface\" fill=\"\(escaped(node.fill))\" fill-opacity=\"0\" stroke=\"none\"\(locked ? " data-locked-outline=\"\"" : "")/>"
     let base = node.sketchBase.map { "<path class=\"sketch-base\" d=\"\(sketch.fill)\" fill=\"\(escaped($0))\"\(quiet)/>" } ?? ""
@@ -1510,8 +1510,8 @@ private func boxSurface(_ node: Idea, geometry: String, graphics: VisualTheme.Gr
     // A téma kerete is elhagyható (graphics.frame.kind "none"): ilyenkor csak a zárolt konténer kap körvonalat.
     let frameless = node.type == "preview" || (frame?.hidden == true && !locked)
     let stroke = frameless ? "none" : image ? "none" : themed ? escaped(node.fill) : glass ? "url(#glass-rim)" : liquid ? "url(#fx-rim)" : escaped(node.border)
-    // Minden doboz kerete sima és egyforma vastag (a zárolt konténer jelzése kivétel).
-    let width = locked ? frame?.width.map { number(max(6.4, $0 + 3)) } ?? "6.4" : frame?.width.map(number) ?? "1.6"
+    // Minden doboz kerete sima és egyforma vastag – a zárolt konténeré is (döntés 2026-12-14; korábban legalább 6,4).
+    let width = frame?.width.map(number) ?? "1.6"
     // Számított érték (Swift-forrás, `computed`): szaggatott keret (editor.js boxShape).
     let dash = node.computed == true ? " stroke-dasharray=\"7 5\"" : ""
     let closed = locked ? " data-locked-outline=\"\"" : ""
@@ -2499,7 +2499,12 @@ package func renderWorksheetCanvas(_ board: Worksheet, siteHost: String?, assetB
                 let fill = "<path class=\"wire-line\" data-wire-taper=\"\" d=\"\(taper.outline)\" fill=\"\(motion.stroke)\"\(clip)\(animation)"
                 return "<g class=\"wire\" fill=\"none\">\(fill)\(secondPass(taper.outline, clip: clip, filled: true))\(heads)\(motion.dot)</g>"
             }
-            let stroke = "<path class=\"wire-line\" d=\"\(drawing)\" stroke=\"\(motion.stroke)\" stroke-width=\"\(number(lineWidth))\"\(markers)\(clip)\(shaft)"
+            // Szaggatott / pontozott vonal hídjai (átugró ívei) sima vonallal: a minta csak az ívek közötti részen fut.
+            let gate = edge.appearance == .plain ? nil : hopSplit(drawing, width: edge.strokeWidth, dotted: edge.appearance == .dotted, number: number)
+            var gates = gate.map { "<path class=\"wire-gate\" d=\"\($0.arcs)\" stroke=\"\(motion.stroke)\" stroke-width=\"\(number(edge.strokeWidth))\" stroke-linecap=\"\(edge.appearance == .dotted ? "round" : "butt")\" pointer-events=\"none\"\(clip)/>" } ?? ""
+            // Pontozott vonal: az ív eleji pont (a végi a minta újrainduló első pöttye).
+            if let dots = gate?.dots { gates += "<path class=\"wire-gate\" d=\"\(dots)\" stroke=\"\(motion.stroke)\" stroke-width=\"\(number(lineWidth))\" stroke-linecap=\"round\" pointer-events=\"none\"\(clip)/>" }
+            let stroke = "<path class=\"wire-line\" d=\"\(gate?.line ?? drawing)\" stroke=\"\(motion.stroke)\" stroke-width=\"\(number(lineWidth))\"\(markers)\(clip)\(shaft)" + gates
             // Az elágazásnál nincs pötty (a köteg ágai pötty nélkül válnak el; editor.js renderEdge).
             return "<g class=\"wire\" fill=\"none\" stroke-linecap=\"round\">\(heads)\(stroke)\(secondPass(drawing, clip: clip))\(motion.dot)</g>"
         }

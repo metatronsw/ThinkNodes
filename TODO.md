@@ -28,11 +28,16 @@ Jelölés – minden tétel ezzel kezdődik:
 - Mentés előtti kiírás (Döntés 2026-12-14): parancs (pl. `run.sh flush`), amely a biztonsági mentés előtt minden élő lapot kiír a lapfájlba, hogy a mentés a rejtett naplófájlok nélkül is teljes legyen; a mentési leírásba is bekerül.
 
 # Rétegrend és vonalak (2026-12-12)
+* **A kijelölt vonal ne emelkedjen minden doboz fölé** (2026-12-14: „egyelőre elfogadható, ha nincs gyors és jó megoldás”): javaslat – a kijelölt vonal a saját rétegében marad (nem kerül a felső `RaisedWires` rétegbe, így nincs rétegváltás sem kijelöléskor), a kijelölést a sáv és a végpont-fogók jelzik; a dobozzal takart szakaszát a fogók rétegében egy vékony, szaggatott „szellemvonal” mutatja (csak a kijelölt vonalakra, legfeljebb 150-re). Gyors (nincs DOM-átrendezés), de a takart szakasz halványabb; megbeszélendő.
 - Konténer saját szövege és neve külön, a vonalak fölötti rétegben (Döntés 2026-12-14): elkészül, utána húzásindítási mérés (előtte szólni); ha mérhetően lassít, visszakérdezni.
 - Csoportos (téglalapos, Shift) kijelölésnél a kijelölt vonalak is a felső rétegbe kerülnek, legfeljebb 150 (Döntés 2026-12-14).
 - Az állandó alsó mozgó vonalréteg (`tnPerf.movingLow`) ára pásztázáskor és üresjáratban nincs mérve (üres, rögzítő pontos réteg; Chrome-ban a húzás indulása vele 65 ms, nélküle 74 ms a `test/perf/doboz-1000`-en, tájékoztató futás). Hiteles mérés: `bench-test.mjs` (előtte szólni).
 
 # Teljesítmény
+* **A vonal kijelölés-sávjának vége áttetsző / kitöltetlen dobozon** (2026-12-14, félretéve, megbeszélendő): a sáv a dobozok alatt van, tömör doboz takarja, de áttetsző dobozon (Liquid Glass, WhiteBoard, Keret nélküli) a vége pár egységnyit átlátszik a doboz széle alatt. Maszk nélküli javaslat: a sáv vége egyenes (nem kerek), a nyílhegy sávja a hegy vonalánál egyenesen záródó trapéz.
+* **Pásztázás / nagyítás mérése – a mérőszkript nem megfelelő** (2026-12-14): az új `Tests/Perf/chrome-human.mjs` / `safari-human.py` bejárása a felhasználó szerint hibás (kezdetben üres területen pásztázott; a futása közben látott megakadást maga a szkript okozta), ezért a vele mért számok **nem eredmények**, a PERF.md-be nem kerültek. Megbeszélendő, pontosan mit csináljon egy életszerű bejárás (hol, mekkora mozdulatok, milyen ütemben), utána a szkript javítása és új mérés – előtte szólni.
+- A négy gyorsítás elkészült, kapcsolókkal (`tnPerf.cullKeep` / `cullLazy` / `cullSlice`, `worldKStep` / `worldKRule`, `pauseLean`, `idleCommit`), de **a hasznuk nincs hitelesen kimérve**, és Safariban egyáltalán nem futottak. Működési próba (kézzel is): nagy lapon gyors kicsinyítésnél nem maradnak-e későn megjelenő dobozok (`cullLazy`), a vonalak megfoghatósága és a fogantyúk mérete nagyításkor (`--world-k` hordozó-szabály), az animációk megállása / újraindulása a képernyőn kívül (`pauseLean`).
+- Megvizsgálandó ötlet (nem bizonyított): Chrome-ban a mozdulat közbeni újrarögzítés (`tnPerf.recommit`, Safariban 0,5, Chrome-ban 0) nagy kicsinyítésnél; a hibás szkripttel mért hatása nem használható fel.
 - Bélyegkép: a megmaradó szöveg fix ára ~0,4 mp (a librsvg minden konvertáláskor betölti a betűkészletet); állandóan futó rajzolóval eltűnne.
 
 # .web: JavaScript és külső elérés egy jóváhagyással (2026-12-12)

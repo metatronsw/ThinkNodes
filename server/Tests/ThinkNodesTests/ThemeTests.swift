@@ -158,31 +158,26 @@ import VaporTesting
     #expect(!boardSVG(sheet, mode: "dark").contains("fx-"))
 }
 
-/// Minimalist téma: minden effekt ki, a kitöltött doboznak nincs kerete (graphics.frame.kind "none"); a Keret nélküli
-/// dobozból semmilyen felület nem kerül a képbe. Palettánként legalább 21 szín, világos és sötét változattal.
-@Test func minimalistThemeDrawsNoFrame() throws {
-    let theme = try #require(Themes.catalog.first { $0.name == "Minimalist" })
-    #expect(theme.valid && theme.graphics?.frame?.kind == "none" && theme.graphics?.glow == 0 && theme.graphics?.effects == nil)
-    #expect(theme.palettes.count >= 5 && theme.palettes.allSatisfy { $0.colors.count >= 21 && $0.hasDark })
-    var sheet = Worksheet(title: "Minimal")
-    sheet.background = "@0"
-    sheet.appearance = Appearance(theme: theme.id, palette: theme.palettes[0].id)
-    sheet.nodes = [Idea(id: "solid", text: "Kitöltött", position: Point(x: 0, y: 0), fill: "@2", textColor: "@1"),
-                   Idea(id: "free", text: "Szabad", position: Point(x: 300, y: 0), fill: "@4", backgroundMode: .free, textColor: "@1")]
-    // Csak a kitöltött doboznak van felülete.
-    let surfaces = { (svg: String) -> [String] in
-        let pattern = try! NSRegularExpression(pattern: #"<[a-z]+ [^>]*class="node-surface"[^>]*>"#)
-        return pattern.matches(in: svg, range: NSRange(svg.startIndex..., in: svg)).map { String(svg[Range($0.range, in: svg)!]) }
-    }
-    for mode in ["light", "dark"] {
-        let found = surfaces(boardSVG(sheet, mode: mode))
-        #expect(found.count == 1)
-        #expect(found.first?.contains(#"stroke="none""#) == true)
-    }
+/// A megszűnt Minimalist téma (7) öt palettája a ThinkDefault 5–9. palettája; a régi lap megnyitáskor az alaptémát és a
+/// palettája megfelelőjét kapja, így a színei nem változnak (Theme.swift Themes.retired, repairAppearance).
+@Test func retiredMinimalistPalettesLiveInDefaultTheme() throws {
+    #expect(!Themes.catalog.contains { $0.id == 7 || $0.name == "Minimalist" })
+    let theme = try #require(Themes.catalog.first { $0.id == 1 })
+    #expect(theme.valid && theme.palettes.filter { (5...9).contains($0.id) }.map(\.name) == ["Kő", "Fjord", "Pasztell", "Föld", "Grafit"])
+    #expect(theme.palettes.filter { (5...9).contains($0.id) }.allSatisfy { $0.colors.count >= 21 && $0.hasDark })
+    var sheet = Worksheet(title: "Régi Minimalist")
+    sheet.appearance = Appearance(theme: 7, palette: 2)
+    sheet.repairAppearance()
+    #expect(sheet.appearance == Appearance(theme: 1, palette: 6))
+    // Ismeretlen paletta a megszűnt témában: az alaptéma első palettája.
+    sheet.appearance = Appearance(theme: 7, palette: 42)
+    sheet.repairAppearance()
+    #expect(sheet.appearance == Appearance(theme: 1, palette: 1))
     // A keret fajtája csak "outline" vagy "none" lehet.
-    var bad = try #require(theme.graphics?.frame)
-    bad.kind = "side"
-    #expect(!bad.valid)
+    var frame = try JSONDecoder().decode(VisualTheme.Graphics.Frame.self, from: Data(#"{"kind": "none"}"#.utf8))
+    #expect(frame.valid && frame.hidden)
+    frame.kind = "side"
+    #expect(!frame.valid)
 }
 
 /// NCurses téma (graphics.effects "terminal"): a sima doboz belső kerete egyetlen path a szöveg színében, a felületnek nincs

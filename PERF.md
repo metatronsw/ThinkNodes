@@ -5,7 +5,7 @@
 Cél: a szerkesztő maximális teljesítménye. Olcsó témák maradjanak olcsók; drága látvány csak téma-függően, mért költséggel.
 
 **Szabályok – ezeket ne írd át mérés nélkül:**
-1. **Nyugalomban nincs munka.** Mozdulat nélkül nem futhat végtelen animáció, időzítő vagy rAF-ciklus, ami rajzoltat. Kivétel csak a tartalom-animáció (2.) és a saját kijelölés fénye.
+1. **Nyugalomban nincs munka.** Mozdulat nélkül nem futhat végtelen animáció, időzítő vagy rAF-ciklus, ami rajzoltat. Kivétel csak a tartalom-animáció (2.).
 2. **Tartalom-animáció (doboz, vonal) a szerkesztőben csak CSS:** `app.css` „Tartalom-animációk”, `steps()`, minden szakasz 50 ms egész többszöröse, közös ütem (`editor.js queueMotionAlign`). SMIL a szerkesztőben tilos (Safariban animációnként 14–19% CPU). Csak `transform` (forgatás nélkül), `opacity`, `stroke-width`, `stroke-dashoffset` animálható; CSS `d` tilos (Safari), **`offset-distance` / `offset-path` és a forgatás tilos** (Chrome: minden lépésük a teljes lap újrarétegezése, lásd 10.). Nincs elemenként eltérő ütem (pl. téma sebességszorzó).
 3. **A letölthető SVG önálló:** SMIL maradhat benne; a látvány egyezzen a szerkesztővel, az időzítés nem. Minden tartalma a fájlban van: a képek, hangok, letölthető fájlok, ikonok és textúrák data URL-ként / beágyazott szimbólumként (Server.swift `selfContainedSVG`); a szerverre mutató cím nem maradhat benne.
 4. **Kapcsolók:** minden új folyamatos animáció kerüljön a `[data-still]` („Animációk leállítása”), minden díszítő háttér / textúra a `[data-plain]` („Díszítő háttér kikapcsolása”) szabály alá. Díszítő háttér nem animált.

@@ -308,17 +308,10 @@ input[type="color"] { height: 37px; padding: 3px; cursor: pointer; }
 .web-live[data-zooming] { visibility: hidden; }
 /* Interaktív (kijelölt) élő ablak: az egér és a billentyű az oldalé; külön jelzése nincs, csak a kijelölés kerete. */
 .web-live.active { pointer-events: auto; }
-/* Az élő ablak kijelölése (editor.js LiveFrame, webSelection): az ablak fölötti réteg, a sima doboz kijelölésének elemeivel. */
+/* Az élő ablak kijelölése (editor.js LiveFrame): az ablak fölötti réteg, a doboz kijelölő keretével (saját vagy más színével). */
 .web-live-select { position: absolute; pointer-events: none; }
 .web-live-select svg { display: block; overflow: visible; }
 .web-live-select * { pointer-events: none !important; }
-/* A más felhasználó glow-ja itt a réteg átlátszóságával pulzál (kompozitor), nem a szűrős SVG-elemé (újrarajzolás). */
-.web-live-select svg .selection-glow, [data-effects] .web-live-select svg .selection-glow { animation: none; }
-@media (prefers-reduced-motion: no-preference) { .web-live-select.peer { animation: selection-pulse 2s ease-in-out infinite; will-change: opacity; } }
-.editor-workspace:is([data-still], [data-moving]) .web-live-select.peer { animation: none; }
-/* Vázlatos és szöveges képernyős témában a .web doboz kijelölt kerete is a kijelölés színét kapja (mint a sima dobozé). */
-.editor-workspace[data-sketch] .own-selected .web-select-edge { stroke: var(--sketch-select); }
-.editor-workspace[data-effects="terminal"] .own-selected .web-select-edge { stroke: var(--tui-select); stroke-width: 2.4px; }
 .web-live iframe { display: block; border: 0; transform-origin: 0 0; background: #fff; }
 .web-live-wires { position: absolute; left: 0; top: 0; overflow: hidden; pointer-events: none; }
 .web-live-wires * { pointer-events: none !important; }
@@ -362,6 +355,11 @@ input[type="color"] { height: 37px; padding: 3px; cursor: pointer; }
    képpontos sugarú fogantyú a 10 helyett). A `--world-k` a világ rögzített nagyítása (editor.js placeWorld). */
 /* 50% nagyítás alatt a tartalommal együtt kicsinyednek (felső korlát világegységben = a méret 50%-on): erősen kizoomolva
    a 20 képpontos fogók a pár képpontos dobozokat eltakarták, a kattintás a vonalvéget fogta meg a doboz helyett. */
+/* A `--world-k` hordozói (editor.js placeWorld, 2026-12-14): a változót nem a világ gyökere örökíti (a változása minden
+   leszármazott stílusát újraszámoltatta – p1000-en a nagyítás minden rögzítésekor ~85 ms), hanem ez a szabály adja
+   közvetlenül annak a néhány elemfajtának, amelyik használja; az értékét a szerkesztő CSSOM-on át írja át. Új
+   felhasználót ide is fel kell venni. */
+.world-k-carrier, .dom-canvas :is(.wire-hit, .wire-handle, .marquee, .drop-target, .presentation-frame), .web-rendering, .web-live-sb, .web-live-edges { --world-k: 1; }
 .dom-canvas .wire-hit { stroke-width: min(calc(14px / var(--world-k, 1)), 28px); }
 .dom-canvas .wire-handle { stroke-width: min(calc(20px / var(--world-k, 1)), 40px); }
 /* A csomópont fogható területe a kijelölő karikája (editor.js renderNode `.junction-hit`); a vonalvég fogója és a vonal
@@ -1192,8 +1190,8 @@ img.avatar-photo { border-radius: 50%; object-fit: cover; box-sizing: border-box
 .search-row[data-candidate="true"] > :first-child { border: 2px dashed #cf8200; box-shadow: 0 0 8px #cf8200; }
 .search-candidate { color: #cf8200; fill: none; stroke: currentColor; stroke-dasharray: 6 3; pointer-events: none; }
 
-/* A kijelölés glow-ja SVG-szűrő (Public/glow.js): a Safari SVG elemen nem rajzolja ki a CSS drop-shadow()-t.
-   A más felhasználóé (.selection-glow, .wire-glow, .wire-selected) filter attribútumként érkezik. */
+/* A keresés találatának glow-ja SVG-szűrő (Public/glow.js): a Safari SVG elemen nem rajzolja ki a CSS drop-shadow()-t.
+   A kijelölésnek (saját, más felhasználóé) nincs szűrője: a doboz kerete és a vonal sávja jelzi (editor.js selectionMark, WireBands). */
 .search-candidate { filter: var(--glow-search); }
 
 /* Konténerré válás jelzése: szaggatott keret, amely körbejár (egy lépés = egy vonás + egy köz, editor.js shape). */
@@ -1211,11 +1209,8 @@ img.avatar-photo { border-radius: 50%; object-fit: cover; box-sizing: border-box
 @media (prefers-reduced-motion: no-preference) {
   .drop-target { animation: container-drop-orbit 1s linear infinite; }
   .search-row[data-candidate="true"] > :first-child { animation: search-button-pulse 2s ease-in-out infinite; }
-  .selection-glow, .search-candidate { animation: selection-pulse 2s ease-in-out infinite; }
+  .search-candidate { animation: selection-pulse 2s ease-in-out infinite; }
 }
-/* Nagy doboz, konténer, élő weboldal: a más kijelölésének izzása áll (editor.js calmGlow). A pulzálás minden képkockában
-   újrafestette az izzás alatti teljes területet (kódot tartalmazó konténeren a többiek szerkesztője akadozott). */
-.selection-glow[data-calm] { animation: none !important; }
 
 .worksheet-nav { display:grid; grid-template-columns:minmax(0,1fr) auto minmax(0,1fr); align-items:center; gap:8px; padding:4px 12px; }
 /* A gombok a két szélre igazítva: balra az útvonal, jobbra a műveletek, legszélén az Admin és a megjelenés – akkor is,
@@ -1656,14 +1651,10 @@ img.avatar-photo { border-radius: 50%; object-fit: cover; box-sizing: border-box
 /* A vászon szövege nagyításkor arányosan skálázódik: a Safari (WebKit) enélkül minden nagyításon
    kerekített betűméretet választ, ezért a szöveg mérete a dobozhoz képest ugrál. */
 svg text { text-rendering: geometricPrecision; }
-/* Saját kijelölés (szerkesztő saját nézete): világosabb szín, vastagabb keret/vonal, glow és pulzálás nélkül.
-   A többi felhasználó kijelölése továbbra is .selection-glow / .wire-glow. */
-.own-selected :is(.node-surface, .node-frame):not([data-locked-outline]) { stroke-width: var(--frame-selected, 4px); }
-/* Szövegfájl-, CSV- és táblázatdobozon a saját kijelölés csak vastag keret, glow nélkül: a nagy felületen az SVG-szűrő
-   bekapcsolása (kijelöléskor és a húzás végén) Safariban 200–300 ms-os megakadás volt. */
-/* A doboz felületén és keretén nincs szűrő: nagy (vagy a képernyőről kilógó) dobozon a Safari a szűrős felületet nem
-   rajzolta ki, a kijelölt konténer háttere eltűnt. A világosítást szűrő nélküli fedőréteg adja (.selection-own-tint). */
-.selection-own-tint { fill: #fff; fill-opacity: .1; stroke: none; pointer-events: none; }
+/* Kijelölés (2026-12-14, egyféle jelzés): a doboz meglévő kerete kétszer vastagabb (4–16), és a kijelölő színét kapja
+   (saját: a vászontól elütő szín, más felhasználó: az ő színe); a szín és a vastagság attribútumként érkezik (editor.js
+   selectionMark, selectWidth: shape, frameOutline) – itt nincs rá szabály, fedőréteg, izzás vagy pulzálás. A vonalé a
+   rétegének közös sávcsoportja (.wire-bands). */
 /* Útvonal gombok: munkalaponként a mappa neve; az aktuális kiemelve – az oldaltérképen nem kattintható, más nézetben
    (szerkesztő, Log) a mappa oldaltérképére visz (Pages.swift siteHeader `here`). */
 /* Elválasztó (›) a gombok közötti résben: nulla szélességű, így nem növeli a távolságot. */
@@ -1772,17 +1763,14 @@ svg text { text-rendering: geometricPrecision; }
 .canvas-people { bottom: var(--bar-inset); inset-inline: var(--bar-inset); }
 
 /* Mozgás közben (pásztázás, nagyítás, húzás) a drága szűrők ki vannak kapcsolva; a mozgás végén visszaállnak. */
-/* Mozgás közben a saját kijelölés glow-ja is kikapcsol (a vastagabb keret jelzi a kijelölést): csoport húzásakor
-   elemenként egy SVG-szűrőt kellett minden képkockában újraszámolni (17 doboz + 30 vonal: ~100 ms képkockánként). */
-.editor-workspace[data-moving] .editor-canvas :is(.node-surface[filter], .selection-glow, .selection-own, .search-candidate, .wire-glow, .wire-selected) {
+.editor-workspace[data-moving] .editor-canvas :is(.node-surface[filter], .search-candidate) {
   filter: none;
   animation: none;
 }
 /* Új rajzoló: dobozmozdulatnál a jelző a mozgó doboz elemén van (editor.js steadyLift), nem a munkaterület gyökerén –
    a gyökér jelzőjének váltása a lap minden dobozfelületének és vonalának stílusát újraszámoltatta (p1000: ~50 ms a húzás
    indulásakor és végén). A mozgó vonalak rétege (`.wire-layer.moving`) eleve csak a mozdulat alatt létezik. */
-.world-svg[data-moving] :is(.node-surface[filter], .selection-glow, .selection-own, .search-candidate),
-.wire-layer.moving :is(.wire-glow, .wire-selected) {
+.world-svg[data-moving] :is(.node-surface[filter], .search-candidate) {
   filter: none;
   animation: none;
 }
@@ -1968,7 +1956,7 @@ svg text { text-rendering: geometricPrecision; }
 [data-effects="liquid"] .node-surface { transition: stroke-width .25s ease; }
 [data-effects="liquid"] [data-node]:hover .fx-sheen { opacity: 1; }
 [data-effects="liquid"] [data-node]:hover .fx-shadow { transform: translateY(5px) scale(1.07); opacity: 1; }
-[data-effects="liquid"] [data-node]:hover .node-surface:not([data-locked-outline]) { stroke-width: 2.6px; }
+[data-effects="liquid"] [data-node]:not(.own-selected):hover .node-surface:not([data-locked-outline]) { stroke-width: 2.6px; }
 /* A kép rámutatáskor nem kap szűrőt: Safari a foreignObject-beli képet szűrővel nem rajzolta ki (eltűnt). */
 /* Csomópont: fénylő perem; rámutatáskor a fogója körül halvány udvar. */
 [data-effects="liquid"] .junction-surface { stroke: #fff; stroke-opacity: .75; stroke-width: 1.5px; }
@@ -1978,18 +1966,10 @@ svg text { text-rendering: geometricPrecision; }
 [data-effects="liquid"] .wire-hit { transition: stroke .2s ease; }
 [data-effects="liquid"] .wire:hover .wire-hit { stroke: color-mix(in srgb, var(--fx-accent) 24%, transparent); }
 
-/* Saját kijelölés: felvillanás, majd lélegző fényudvar a saját színnel (szűrő nélkül: áttetsző, széles körvonal). */
-[data-effects="liquid"] .selection-own-tint { fill: var(--fx-select); fill-opacity: .1; stroke: var(--fx-select); stroke-width: 9px; stroke-opacity: .3;
-  animation: fx-select-in .55s cubic-bezier(.2, .8, .2, 1), fx-breathe 2.8s ease-in-out .55s infinite; }
-[data-effects="liquid"] .own-selected :is(.node-surface, .node-frame):not([data-locked-outline]) { stroke: var(--fx-select); stroke-width: 2.6px; }
-@keyframes fx-select-in { from { fill-opacity: .6; stroke-width: 30px; stroke-opacity: 0; } }
-@keyframes fx-breathe { 50% { stroke-opacity: .15; stroke-width: 14px; } }
-[data-effects="liquid"] .selection-own { animation: fx-fade 2.8s ease-in-out infinite; }
-[data-effects="liquid"] .wire-own-halo { animation: fx-fade 2.8s ease-in-out infinite; }
-@keyframes fx-fade { 50% { opacity: .45; } }
-/* Más felhasználó kijelölése: vastagabb, erősebben lüktető fénykeret (a glow sugarát a téma graphics.glow értéke adja). */
-[data-effects="liquid"] .selection-glow { stroke-width: 4px; animation: fx-peer 1.8s ease-in-out infinite; }
-@keyframes fx-peer { 50% { opacity: .5; stroke-width: 6px; } }
+/* Saját kijelölés: a doboz alatti árnyék megnő (a doboz „megemelkedik”, mint rámutatáskor); más effekt nincs – a keret
+   színe és vastagsága a közös szabály szerint (editor.js selectionMark). Lélegzés, lüktetés nincs (2026-12-14): a
+   kijelölés alatt folyamatosan újrafestette a kijelölt elemeket. */
+[data-effects="liquid"] .own-selected .fx-shadow { transform: translateY(5px) scale(1.07); opacity: 1; }
 
 /* Ping: felvillanó kitöltés, majd kétszer táguló, fénylő gyűrű. */
 [data-effects="liquid"] .node-ping { stroke: var(--ping-color, var(--fx-accent, #f58a16)); fill: var(--ping-color, var(--fx-accent, #f58a16)); filter: url(#fx-glow);
@@ -2002,13 +1982,12 @@ svg text { text-rendering: geometricPrecision; }
 }
 
 /* Mozgás közben (húzás, pásztázás, nagyítás) nincs áttűnés és lélegzés: csak a mozgó elemek festődnek újra. */
-.editor-workspace[data-moving][data-effects] .editor-canvas :is(.fx-sheen, .fx-shadow, .node-surface, .selection-own-tint, .selection-own, .wire-own-halo, .wire-hit) {
+.editor-workspace[data-moving][data-effects] .editor-canvas :is(.fx-sheen, .fx-shadow, .node-surface, .wire-hit) {
   transition: none; animation: none; }
-.editor-workspace[data-effects] .world-svg[data-moving] :is(.fx-sheen, .fx-shadow, .node-surface, .selection-own-tint, .selection-own),
-.editor-workspace[data-effects] .wire-layer.moving :is(.wire-own-halo, .wire-hit) {
+.editor-workspace[data-effects] .world-svg[data-moving] :is(.fx-sheen, .fx-shadow, .node-surface),
+.editor-workspace[data-effects] .wire-layer.moving .wire-hit {
   transition: none; animation: none; }
 @media (prefers-reduced-motion: reduce) {
-  [data-effects="liquid"] :is(.selection-own-tint, .selection-own, .wire-own-halo, .selection-glow) { animation: none; }
   [data-effects="liquid"] :is(.fx-sheen, .fx-shadow, .node-surface) { transition: none; }
 }
 
@@ -2036,9 +2015,6 @@ svg text { text-rendering: geometricPrecision; }
 
 /* ===== Szabadkézi téma (graphics.sketch / graphics.paper; editor.js sketchSurface, paperSurface; Rendering.swift) =====
    Minden szabály a [data-sketch] jelző vagy a paper-… osztály alatt áll: más témában nem hat. */
-/* Saját kijelölés: a szabadkézi vonal a kijelölés színére vált és megvastagszik. */
-.editor-workspace[data-sketch] .own-selected .sketch-stroke { stroke: var(--sketch-select); stroke-width: 4px; }
-.editor-workspace[data-sketch] .own-selected .paper-sheet { stroke: var(--sketch-select); stroke-opacity: 1; stroke-width: 3px; }
 /* Füzetlap: vonalas papír, a margóvonal és a lyukak mellett. Minden sor (a címsorok és a kód is) pontosan --rule magas
    (a betűméret 1,6-szorosa egész képpontra, editor.js renderFileBox, Rendering.swift fileBox), a vonal a sor alapvonalán
    fut (-.42em eltolás), és a szöveggel együtt görög (background-attachment: local). */
@@ -2208,7 +2184,7 @@ svg text { text-rendering: geometricPrecision; }
 /* Átméretező fogók (editor.js resizeHandle): alak a téma szerint, szín itt. Az egyedül kijelölt doboz jobb alsó fogója
    csak akkor látszik, ha a mutató a sarok közelében van. */
 .node-handle { fill: #fff; stroke: var(--accent, #4168e9); }
-.node-handle.handle-dot { fill: var(--sketch-select, #4168e9); stroke: #fff; }
+.node-handle.handle-dot { fill: var(--select, #4168e9); stroke: #fff; }
 [data-effects="liquid"] .node-handle { fill: #ffffffe6; stroke: var(--fx-accent, #0a84ff); }
 .editor-workspace[data-glass] .node-handle:not(.handle-dot) { fill: var(--glass-surface, #fff); stroke: var(--accent); }
 .node-grip { opacity: 0; transition: opacity .12s ease; }
@@ -2302,10 +2278,14 @@ svg text { text-rendering: geometricPrecision; }
 @keyframes tn-dash { to { stroke-dashoffset: var(--tn-shift); } }
 @keyframes tn-dot { from { stroke-dashoffset: 0; } to { stroke-dashoffset: -1; } }
 
+/* Pásztázás és nagyítás közben (editor.js markMoving: `data-view-moving` a világ elemén) a tartalom-animációk állnak: a
+   lépéseik a mozgó réteg alatt festenének újra. A szabály csak az animált elemek osztályaira hivatkozik – a jelző
+   váltása így csak ezek stílusát számolja újra, nem a teljes lapét (PERF.md 11. szabály); ide más osztály ne kerüljön. */
+.world[data-view-moving] :is(.node-motion, .wire-motion-dash, .wire-dot, .search-candidate) { animation-play-state: paused !important; }
+
 /* „Animációk ki” (vezérlősáv; böngészőnként tárolva): minden folyamatos animáció leáll a vásznon (tartalom, kijelölés
    fénye), a futó pötty eltűnik. A ping és a rámutatás rövid áttűnései maradnak. */
-.editor-workspace[data-still] .editor-canvas :is(.node-motion, [class*="wire-motion"], .selection-own-tint,
-  .selection-own, .wire-own-halo, .selection-glow, .search-candidate, .drop-target) { animation: none; }
+.editor-workspace[data-still] .editor-canvas :is(.node-motion, [class*="wire-motion"], .search-candidate, .drop-target) { animation: none; }
 .editor-workspace[data-still] .editor-canvas .wire-dot { display: none; }
 /* „Háttér ki” (vezérlősáv; böngészőnként tárolva): a díszítő hátterek nem rajzolódnak ki (Liquid Glass fényei, a téma
    ismétlődő textúrái: graphics.textures, .tn-texture; a rajzolt rácsvásznon editor.js drawTexture). A vászon
@@ -2405,13 +2385,9 @@ svg text { text-rendering: geometricPrecision; }
 :root[data-terminal] :is(input, textarea, select):focus { border-color: var(--tui-hi); outline: none; }
 :root[data-terminal] .tabs [aria-current] { background: var(--tui-bar); color: var(--tui-bar-ink); }
 :root[data-terminal] :is(.muted, .canvas-status, .canvas-controls > span) { color: var(--muted); }
-/* Vászon: a kijelölt doboz dupla kerete a kijelölés színét kapja (mint az aktív ablak kerete). */
-.editor-workspace[data-effects="terminal"] .own-selected .tui-frame { stroke: var(--tui-select); stroke-width: 2.4px; }
-/* Más felhasználó kijelölése: szaggatott keret az ő színében, amely körbefut (a pulzálás helyett; 17 lépés / mp). */
-.editor-workspace[data-effects="terminal"] .editor-canvas :is(.selection-glow, .wire-peer-frame) { opacity: 1; stroke-width: 2px; stroke-dasharray: 10 7; animation: tui-march 1s steps(17) infinite; }
-@keyframes tui-march { to { stroke-dashoffset: -17px; } }
-.editor-workspace[data-effects="terminal"]:is([data-still], [data-moving]) .editor-canvas .wire-peer-frame, .editor-workspace[data-effects="terminal"][data-still] .editor-canvas .selection-glow { animation: none; }
-@media (prefers-reduced-motion: reduce) { .editor-workspace[data-effects="terminal"] .editor-canvas :is(.selection-glow, .wire-peer-frame) { animation: none; } }
+/* Kijelölés szöveges képernyőn (saját és más felhasználóé): szaggatott keret a kijelölő színével a doboz és a vonal
+   körül (editor.js dashedMark, renderEdge wire-dashed; a szín, a vastagság és a szaggatás attribútumként érkezik – itt
+   nincs rá szabály); nem mozog (2026-12-14-ig a másé körbefutott, a saját a doboz vastag kerete volt). */
 
 /* ===== Oldaltérkép (Server.swift sitemapPage) =====
    A mappa oldala: bal oldalon (kétharmad) az aktuális lap megtekintő módban, alatta a fa és a fájlok, jobb oldalon a

@@ -899,7 +899,50 @@ function orthoShift(s, t, ends) {
 // Hidak (docs/vonal-athidalas-plan.md): a híd ívének sugara, és egy egyenes szakasz (`a` → `b`) rajza a rá eső hidakkal –
 // vízszintes szakaszon minden hídnál fölfelé domborodó félkör, a szakasz végétől legalább sugárnyira; a túl közeli hidak
 // közül az első marad (OrthoLine.swift hopRadius, hopRun; egyezniük kell).
-export const hopRadius = lineWidth => Math.max(5, lineWidth);
+// A sugár a vonal vastagságával arányosan nő (2026-12-14-ig max(5, vastagság) volt: vastag vonalon az ív belső széle
+// épp a keresztezett vonalig ért, a híd nem látszott): vékony vonalon 5, közepesen 9,5, vastagon ~18. 20 fölött már csak
+// a vastagsággal egyezően nő (pontozott vastag vonal: a pöttyök átmérője a vastagság kétszerese).
+export const hopRadius = lineWidth => Math.max(5, Math.min(lineWidth * 1.5 + 2, Math.max(20, lineWidth)));
+// Szaggatott / pontozott vonal hídjai sima vonallal (2026-12-14): az út részekre bontva – `line`: a vonal az ívek nélkül
+// (az ív helyén ugrás, a minta az ív után újraindul), `arcs`: az ívek, `dots`: pontozott vonalon az ív eleji pont.
+// Szaggatott vonalon a híd omega (Ω) alakú: az ív mindkét végéből kifelé egyenes talp indul (a vastagság kétszerese,
+// legalább `hopStub`; ha elfér), mellette a minta egy résnyi szünetével, hogy a talp ne olvadjon össze a szaggatással. Pontozott vonalon az ív mindkét végén pont áll: az
+// eleji külön rajzolva (előtte résnyi szünet, hogy a minta pöttye ne lógjon bele), a végi a minta újrainduló első pöttye.
+// `width`: a vonal alapvastagsága (edgePaint `width`). Ha az úton nincs híd: null. (OrthoLine.swift hopSplit párja.)
+export const hopStub = 5;
+export function hopSplit(d, width, dotted = false) {
+  if (!d.includes(" A ")) return null;
+  const tokens = d.split(/\s+/).filter(Boolean), arity = {M: 2, L: 2, Q: 4, C: 6, A: 7};
+  const stub = dotted ? 0 : Math.max(hopStub, width * 2), gapBefore = dotted ? width * 2 : width * 2.5, gapAfter = dotted ? 0 : width * 2.5;
+  const line = [], arcs = [], dots = [];
+  let cur = null, prev = null, tail = null;
+  for (let i = 0; i < tokens.length;) {
+    const command = tokens[i], count = arity[command];
+    if (count == null) return null;
+    const values = tokens.slice(i + 1, i + 1 + count), end = {x: Number(values[count - 2]), y: Number(values[count - 1])};
+    i += count + 1;
+    if (command === "A" && cur) {
+      const span = Math.hypot(end.x - cur.x, end.y - cur.y) || 1, u = {x: (end.x - cur.x) / span, y: (end.y - cur.y) / span};
+      const room = prev && line.at(-1)?.[0] === "L" ? Math.hypot(cur.x - prev.x, cur.y - prev.y) : 0;
+      const before = Math.min(stub, room), gap = Math.min(gapBefore, room - before);
+      if (before + gap > 0) line[line.length - 1] = ["L", cur.x - u.x * (before + gap), cur.y - u.y * (before + gap)];
+      arcs.push(["M", cur.x - u.x * before, cur.y - u.y * before], ...(before ? [["L", cur.x, cur.y]] : []), ["A", ...values]);
+      if (dotted) dots.push(["M", cur.x, cur.y], ["l", .01, 0]);
+      line.push(["M", end.x, end.y]);
+      tail = {u, at: end}; prev = cur; cur = end;
+      continue;
+    }
+    if (tail && command === "L") {
+      const room = Math.hypot(end.x - tail.at.x, end.y - tail.at.y), after = Math.min(stub, room), gap = Math.min(gapAfter, room - after);
+      if (after) arcs.push(["L", tail.at.x + tail.u.x * after, tail.at.y + tail.u.y * after]);
+      if (after + gap > 0) { cur = {x: tail.at.x + tail.u.x * (after + gap), y: tail.at.y + tail.u.y * (after + gap)}; line[line.length - 1] = ["M", cur.x, cur.y]; }
+    }
+    tail = null;
+    line.push([command, ...values]); prev = cur; cur = end;
+  }
+  const text = list => list.map(item => item.join(" ")).join(" ");
+  return arcs.length ? {line: text(line), arcs: text(arcs), dots: dots.length ? text(dots) : null} : null;
+}
 function hopRun(a, b, hops, r, slanted = false) {
   const end = `L ${b.x} ${b.y}`;
   if (hops.length && Math.abs(a.y - b.y) > .5) return slanted ? slantHopRun(a, b, hops, r) : end;

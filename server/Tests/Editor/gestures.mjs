@@ -1292,7 +1292,8 @@ await step("Konténerek", async () => {
   assert.deepEqual(model("inner").position, {x: 50, y: 40});
   await properties("outer");
   await press("Tartalom rögzítése");
-  assert.equal(prop("data-locked-outline", "", graphic("outer")).props["stroke-width"], 6.4);
+  // A zárolt konténer kerete a sima dobozéval egyezik (1,6); kijelölve (itt az) a kijelölés kerete (editor.js selectWidth: 4).
+  assert.equal(prop("data-locked-outline", "", graphic("outer")).props["stroke-width"], 4);
   await drag(graphic("child"), 50, 40, 95, 62);
   await save();
   assert.deepEqual(model("child").position, {x: 50, y: 40});
@@ -1631,8 +1632,12 @@ await step("Szín, animáció, háttér", async () => {
   assert.equal(model("outside").backgroundMode, "free");
   assert.equal(prop("aria-label", "Háttér színválasztó").props.disabled, false);
   assert.ok(prop("class", "palette-tile transparent-swatch", prop("aria-label", "Háttér színválasztó")));
-  assert.equal(prop("pointer-events", "fill", graphic("outside")).props.stroke, "none");
+  // Keret nélküli doboz: kijelölve (itt az) a kijelölés kerete látszik rajta (4 vastag, a vászontól elütő színnel),
+  // külön jelölő elem nélkül; a kitöltése nincs.
+  assert.match(prop("pointer-events", "fill", graphic("outside")).props.stroke, /^#[0-9a-f]{6}$/);
+  assert.equal(prop("pointer-events", "fill", graphic("outside")).props["stroke-width"], 4);
   assert.equal(prop("pointer-events", "fill", graphic("outside")).props.fill, "none");
+  assert.equal(find(n => /selection-own|selection-own-tint/.test(n.props?.class ?? ""), graphic("outside")), undefined);
   assert.equal(find(n => n.tag === "clipPath", graphic("outside")), undefined);
   await press("Keret nélkül"); await save();
   assert.equal(model("outside").backgroundMode, undefined);

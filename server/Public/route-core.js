@@ -108,7 +108,7 @@ function orthoShift(s, t, ends) {
 }
 
 // A híd ívének sugara a vonal vastagságából (geometry.js hopRadius; egyezniük kell).
-const hopRadius = lineWidth => Math.max(5, lineWidth);
+const hopRadius = lineWidth => Math.max(5, Math.min(lineWidth * 1.5 + 2, Math.max(20, lineWidth)));
 
 // Hidak (docs/vonal-athidalas-plan.md): ahol egy vonal vízszintes szakasza egy másik vonal függőleges szakaszát
 // keresztezi, a vízszintes kap hidat. Nincs híd saroknál és vonalvégnél, és egy köteg tagjai között.

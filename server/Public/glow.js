@@ -1,4 +1,4 @@
-// Kijelölés glow-ja SVG-szűrővel. A Safari (WebKit) SVG elemen nem rajzolja ki a CSS drop-shadow() és
+// Fényudvar (glow) SVG-szűrővel. A Safari (WebKit) SVG elemen nem rajzolja ki a CSS drop-shadow() és
 // brightness() függvényeket, a hivatkozott SVG-szűrőt (filter: url(#…)) viszont igen.
 //
 // A CSS drop-shadow(0 0 r c) a szabvány szerint: az alfa elmosása stdDeviation = r/2 értékkel, c színnel
@@ -8,17 +8,14 @@
 // A flood-color nem a hivatkozó elem színét veszi át (a currentColor a szűrő saját helyén oldódik fel),
 // ezért színenként külön szűrő kell: glowId() a fajtából és a színből képez azonosítót.
 
+// A kijelölésnek (saját, más felhasználóé) 2026-12-14 óta nincs szűrője: a doboz kerete és a vonal sávja jelzi
+// (editor.js selectionMark, WireBands) – a `peer` és az `ownFrame` fajta megszűnt, csak a keresés találatáé maradt.
 export const glowKinds = {
-  // Más felhasználó kijelölése (doboz kerete, vonal): a munkalap glow-beállításából (graphics.glow, px).
-  peer: glow => ({radii: [glow, glow * 2.5]}),
-  // Saját kijelölés körvonala felület nélküli objektumon (Free doboz, átlátszó kép, csomópont). A doboz felülete és a
-  // vonal saját kijelölése már nem használ szűrőt (editor.js: selection-own-tint, wire-own-halo).
-  ownFrame: () => ({radii: [2, 6]}),
   search: () => ({radii: [6]}),
 };
 
 export function glowId(kind, color, glow = 3, margin = 1) {
-  return ("glow-" + kind + "-" + (kind === "peer" ? glow + "-" : "") + color + (margin < 1 ? "-m" + Math.round(margin * 1000) : "")).replace(/[^\w-]/g, "_");
+  return ("glow-" + kind + "-" + color + (margin < 1 ? "-m" + Math.round(margin * 1000) : "")).replace(/[^\w-]/g, "_");
 }
 
 // A szűrőterület széle a befoglaló téglalap arányában (1 = 100% minden oldalon, a terület háromszoros). Nagy elemen ez

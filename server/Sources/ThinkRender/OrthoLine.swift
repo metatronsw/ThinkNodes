@@ -224,7 +224,56 @@ package func orthoShift(_ s: OrthoBox, _ t: OrthoBox, ends: [Double]?) -> (x: Do
 }
 
 /// A híd ívének sugara a vonal vastagságából (geometry.js hopRadius; egyezniük kell).
-package func hopRadius(_ lineWidth: Double) -> Double { max(5, lineWidth) }
+/// A vastagsággal arányosan nő: vékony vonalon 5, közepesen 9,5, vastagon ~18; 20 fölött a vastagsággal egyezően (2026-12-14).
+package func hopRadius(_ lineWidth: Double) -> Double { max(5, min(lineWidth * 1.5 + 2, max(20, lineWidth))) }
+
+/// Szaggatott / pontozott vonal hídjai sima vonallal (geometry.js hopSplit párja; egyezniük kell): az út részekre bontva –
+/// `line`: a vonal az ívek nélkül (az ív helyén ugrás), `arcs`: az ívek, `dots`: pontozott vonalon az ív eleji pont.
+/// Szaggatott vonalon a híd omega (Ω) alakú: az ív mindkét végéből kifelé egyenes talp indul (a vastagság kétszerese,
+/// legalább `hopStub`; ha elfér), mellette a minta egy résnyi szünetével. Pontozott vonalon az ív mindkét végén pont áll: az eleji külön rajzolva, a végi a minta újrainduló
+/// első pöttye. `width`: a vonal alapvastagsága. Ha az úton nincs híd: nil.
+package let hopStub = 5.0
+package func hopSplit(_ d: String, width: Double, dotted: Bool, number: (Double) -> String) -> (line: String, arcs: String, dots: String?)? {
+    guard d.contains(" A ") else { return nil }
+    let tokens = d.split(separator: " ", omittingEmptySubsequences: true).map(String.init)
+    let arity = ["M": 2, "L": 2, "Q": 4, "C": 6, "A": 7]
+    let stub = dotted ? 0 : max(hopStub, width * 2), gapBefore = dotted ? width * 2 : width * 2.5, gapAfter = dotted ? 0 : width * 2.5
+    var line: [[String]] = [], arcs: [[String]] = [], dots: [[String]] = []
+    var cur: Point?, prev: Point?, tail: (u: Point, at: Point)?
+    var i = 0
+    while i < tokens.count {
+        let command = tokens[i]
+        guard let count = arity[command], i + count < tokens.count,
+              let endX = Double(tokens[i + count - 1]), let endY = Double(tokens[i + count]) else { return nil }
+        let values = Array(tokens[(i + 1)...(i + count)]), end = Point(x: endX, y: endY)
+        i += count + 1
+        if command == "A", let at = cur {
+            let span = max(hypot(end.x - at.x, end.y - at.y), 1e-9), u = Point(x: (end.x - at.x) / span, y: (end.y - at.y) / span)
+            let room = prev != nil && line.last?.first == "L" ? hypot(at.x - prev!.x, at.y - prev!.y) : 0
+            let before = min(stub, room), gap = min(gapBefore, room - before)
+            if before + gap > 0 { line[line.count - 1] = ["L", number(at.x - u.x * (before + gap)), number(at.y - u.y * (before + gap))] }
+            arcs.append(["M", number(at.x - u.x * before), number(at.y - u.y * before)])
+            if before > 0 { arcs.append(["L", number(at.x), number(at.y)]) }
+            arcs.append(["A"] + values)
+            if dotted { dots.append(["M", number(at.x), number(at.y)]); dots.append(["l", ".01", "0"]) }
+            line.append(["M", number(end.x), number(end.y)])
+            tail = (u, end); prev = at; cur = end
+            continue
+        }
+        if let open = tail, command == "L" {
+            let room = hypot(end.x - open.at.x, end.y - open.at.y), after = min(stub, room), gap = min(gapAfter, room - after)
+            if after > 0 { arcs.append(["L", number(open.at.x + open.u.x * after), number(open.at.y + open.u.y * after)]) }
+            if after + gap > 0 {
+                let start = Point(x: open.at.x + open.u.x * (after + gap), y: open.at.y + open.u.y * (after + gap))
+                cur = start; line[line.count - 1] = ["M", number(start.x), number(start.y)]
+            }
+        }
+        tail = nil
+        line.append([command] + values); prev = cur; cur = end
+    }
+    let text = { (list: [[String]]) in list.map { $0.joined(separator: " ") }.joined(separator: " ") }
+    return arcs.isEmpty ? nil : (text(line), text(arcs), dots.isEmpty ? nil : text(dots))
+}
 
 /// Egy egyenes szakasz (`a` → `b`) rajza a rá eső hidakkal: vízszintes szakaszon minden hídnál fölfelé domborodó félkör
 /// (SVG `A`), a szakasz végétől legalább sugárnyira; a túl közeli hidak közül az első marad. Eredmény: az útparancsok a

@@ -76,9 +76,13 @@ A képernyő alján két gombsor áll: bal alul a vászon eszköztára, jobb alu
 
 Keret nélküli csoportnak nincs lekerekítése, és 3 px belső ráhagyása van (`--bar-pad`): a vízszintesen görgethető csoport lekerekítése levágta a szélső gombok sarkát. Kerettel rajzolt csoportnál a téma `--bar-pad: 0px`-et ad, a helyet a keret belső margója adja. A szabályok az `app.css` „Alsó gombsorok” megjegyzésénél vannak; új témánál a két sort csak együtt szabad megváltoztatni.
 
-## Minimalist
+## Halk paletták (a megszűnt Minimalist téma)
 
-A leggyorsabb téma (id 7): nincs effekt, üveg, szabadkézi rajz, fényudvar (`glow: 0`, szűrő sem készül) és dobozkeret (`frame.kind: "none"`); egyenes vonalak, 6-os sarokkerekítés, kis csomópont. A világos és a sötét mód fényereje és kontrasztja hasonló: a vászon tört fehér, illetve grafit (egyik sem vakító vagy fekete), a szöveg kontrasztja mindkettőben kb. 9,3–10:1. Öt palettája (Kő, Fjord, Pasztell, Föld, Grafit) 21–21 színből áll, OKLCH-térben: 0 lap, 1 tinta, 2 felület (a vászonnál egy fokkal világosabb kártya), 3 vonal; 4–12 kilenc közép-tónusú szín (világosban egy fokkal mélyebb); 13–20 nyolc halvány (világos) / mély (sötét) kitöltésszín. A dobozfelület elválása a vászontól 1,24 (világos) / 1,34 (sötét), a szöveg a halvány kitöltéseken 8,6 / 6,1.
+A Minimalist téma (id 7) 2026-12-14-én megszűnt; öt palettája (Kő, Fjord, Pasztell, Föld, Grafit) a ThinkDefault 5–9. palettája lett. A régi lap megnyitáskor a ThinkDefault témát és a palettája megfelelőjét kapja (`Themes.retired`, `repairAppearance`), a színei nem változnak; a 7-es azonosító új témának nem adható ki.
+
+A paletták 21–21 színből állnak, OKLCH-térben: 0 lap, 1 tinta, 2 felület (a vászonnál egy fokkal világosabb kártya), 3 vonal; 4–12 kilenc közép-tónusú szín (világosban egy fokkal mélyebb); 13–20 nyolc halvány (világos) / mély (sötét) kitöltésszín. A világos és a sötét mód fényereje és kontrasztja hasonló: a vászon tört fehér, illetve grafit, a szöveg kontrasztja mindkettőben kb. 9,3–10:1. A színek szerepe a 4. sorszámtól eltér a ThinkDefault többi palettájától (ott pl. 9 halványkék, 10 halványzöld, itt 9 és 10 közép-tónusú szín): palettaváltáskor a doboz más árnyalatcsaládba kerülhet.
+
+A téma keret nélküli dobozrajza (`frame.kind: "none"`) a témaleírásban megmaradt, de jelenleg egy beépített téma sem használja.
 
 ## NCurses
 

@@ -392,11 +392,10 @@ struct LineStyle: Equatable {
 enum McpThemes {
     /// A téma neve → egy mondat arról, milyen és mire illik.
     static let notes: [String: String] = [
-        "ThinkDefault": "the default: clean, friendly rounded boxes on a light canvas; fits anything",
+        "ThinkDefault": "the default: clean, friendly rounded boxes on a light canvas; fits anything (its muted palettes Kő, Fjord, Pasztell, Föld, Grafit give a quiet, documentation-like look)",
         "Blueprint": "technical drawing on tracing paper; fits architecture, engineering, system diagrams",
         "Liquid Glass": "translucent glass boxes over soft colour gradients; fits presentations and showcase sheets",
         "WhiteBoard": "hand-drawn marker sketch on a whiteboard; fits brainstorming and the playful layout",
-        "Minimalist": "flat, quiet, lots of white space; fits documentation, strict grids and dense trees",
         "NCurses": "retro text-terminal look with monospace type; fits developer topics and a deliberate retro mood"
     ]
 
@@ -672,12 +671,12 @@ struct SheetEdit: Equatable {
     }
     static let junctionLabelLimit = 120
     /// A csomópont választható átmérői (a szerkesztő helyi menüjével egyezően) és az új csomópont mérete.
-    static let junctionSizes: [Double] = [5, 10, 20]
-    static let junctionSize = 5.0
+    static let junctionSizes: [Double] = [10, 20, 30]
+    static let junctionSize = 10.0
     static func checkJunction(label: String?, angle: Double?, size: Double?, at place: String) throws {
         if let label { guard label.count <= junctionLabelLimit, !label.contains(where: \.isNewline) else { throw OutlineError("\(place): a junction label is one line of at most \(junctionLabelLimit) characters.") } }
         if let angle { guard angle.isFinite, (-360...360).contains(angle) else { throw OutlineError("\(place).label_angle must be between -360 and 360 degrees.") } }
-        if let size { guard Self.junctionSizes.contains(size) else { throw OutlineError("\(place).size (the dot's diameter) must be 5, 10 or 20.") } }
+        if let size { guard Self.junctionSizes.contains(size) else { throw OutlineError("\(place).size (the dot's diameter) must be 10, 20 or 30.") } }
     }
     /// Meglévő vonal kijelölése: az azonosítójával (`id`, a `read_sheet`-ből), vagy a két végével (ha a dobozpár között
     /// egyetlen vonal van).
@@ -857,10 +856,18 @@ struct SheetEdit: Equatable {
             var node = sheet.nodes[index]
             let place = "update \"\(update.id)\""
             if node.isJunction {
-                // Csomópont: címke (és forgatása), hely, szín, átmérő; más mezője nincs.
-                var rest = update.style; rest.x = nil; rest.y = nil
+                // Csomópont: címke (és forgatása), hely, szín, átmérő, címkék (tags); más mezője nincs.
+                var rest = update.style; rest.x = nil; rest.y = nil; rest.tags = nil
                 guard rest == BoxStyle(), update.name == nil, update.comment == nil, update.shape == nil, update.url == nil, update.detach == nil else {
-                    throw OutlineError("\(place) is a line junction, not a box: it accepts only label, label_angle, label_auto, size, color, x, y. Nothing was changed.")
+                    throw OutlineError("\(place) is a line junction, not a box: it accepts only label, label_angle, label_auto, size, color, tags, x, y. Nothing was changed.")
+                }
+                if let tags = update.style.tags {
+                    let clean = Idea.normalizedTags(tags)
+                    let wanted = Set(tags.map { $0.trimmingCharacters(in: .whitespaces).lowercased() }.map { $0.hasPrefix("#") ? String($0.dropFirst()) : $0 })
+                    guard (clean?.count ?? 0) == wanted.count else {
+                        throw OutlineError("\(place): a tag is one word starting with a letter (letters, digits, - and _), e.g. \"draft\".")
+                    }
+                    node.tags = clean
                 }
                 let label = update.label ?? update.text
                 try Self.checkJunction(label: label, angle: update.labelAngle, size: update.size, at: place)

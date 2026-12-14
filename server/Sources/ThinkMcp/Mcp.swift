@@ -65,7 +65,7 @@ struct McpServer: @unchecked Sendable {
         (`lines: 2`) leads a line around boxes that are in the way; a distributor (`lines: 3` or more) fans one line \
         out to several boxes, or collects several into one, which is tidier than many lines leaving one box. Create \
         them with `add_junctions` in edit_sheet (`on_line` splits an existing line; otherwise connect it with \
-        `add_links` in the same call), change label, `label_angle` / `label_auto`, colour, size (5, 10, 20) and position with `update`, and \
+        `add_links` in the same call), change label, `label_angle` / `label_auto`, colour, size (10, 20, 30) and position with `update`, and \
         remove one with `delete_boxes`. A junction left with fewer than two lines disappears by itself. Put the \
         arrowhead only on the lines that leave the junction towards the targets.
 
@@ -150,7 +150,7 @@ struct McpServer: @unchecked Sendable {
         Themes: a sheet has a visual theme and, within it, a colour palette; set them by name with `theme` and \
         `palette` (create_sheet, or `sheet` in edit_sheet). Keep the user's theme unless they ask for another look or \
         you create a new sheet with an obvious mood. \(McpThemes.summary()) Good pairs: playful layout with \
-        WhiteBoard; strict grid or dense tree with Minimalist; technical diagrams with Blueprint. The colour names \
+        WhiteBoard; strict grid or dense tree with ThinkDefault and a muted palette; technical diagrams with Blueprint. The colour names \
         keep their role in every palette, but their exact shade changes with the palette.
 
         Box animations draw the eye, so use them on one or two boxes at most: `pulse` = the current focus or the \
@@ -403,7 +403,7 @@ struct McpServer: @unchecked Sendable {
                         "label": ["type": "string", "description": "Junctions only: the label beside the dot (\"\" removes it)."],
                         "label_angle": ["type": "number", "description": "Junctions only: rotation of the label around the dot in degrees (0 = right, 90 = down, -90 = up); beyond ±90 the text is turned so it stays readable."],
                         "label_auto": ["type": "boolean", "description": "Junctions only: true = automatic label place (horizontal, on the side of the dot with the fewest lines; label_angle is then ignored); false = back to label_angle."],
-                        "size": ["type": "number", "description": "Junctions only: diameter of the dot: 5, 10 or 20. A junction (type `junction` in read_sheet) accepts only label, label_angle, label_auto, size, color, x, y."],
+                        "size": ["type": "number", "description": "Junctions only: diameter of the dot: 10, 20 or 30. A junction (type `junction` in read_sheet) accepts only label, label_angle, label_auto, size, color, tags, x, y."],
                         "id": ["type": "string"], "text": ["type": "string", "description": "Markdown box text. On boxes marked `text_is: comment` by read_sheet (files, previews) it is the plain comment under the box: max 2 lines, 200 characters, no formatting."], "name": ["type": "string", "description": "Small caption above the box (\"\" removes it)."],
                         "comment": ["type": "string", "description": "Plain boxes only: a plain comment under the box (max 2 lines, 200 characters, no formatting; \"\" removes it)."],
                         "instance_of": ["type": "string", "description": "Id of another plain box on the sheet: this existing box becomes an instance of it. It keeps its id, place, container, lines, comment and tags, and takes the other box's text, name, size and look. Find repeated boxes with read_sheet {duplicates: true}."],
@@ -423,7 +423,7 @@ struct McpServer: @unchecked Sendable {
                                     "label_angle": ["type": "number", "description": "Rotation of the label around the dot in degrees, clockwise; 0 = to the right of the dot, 90 = downwards, -90 = upwards; beyond ±90 the text is turned so it stays readable."],
                                     "label_auto": ["type": "boolean", "description": "true: the label is placed automatically, horizontally, on the side of the dot with the fewest lines (label_angle is ignored)."],
                                     "color": ["type": "string", "description": "Colour of the dot (name or #rrggbb); usually the colour of its lines."],
-                                    "size": ["type": "number", "description": "Diameter of the dot: 5, 10 or 20 (default 5)."]
+                                    "size": ["type": "number", "description": "Diameter of the dot: 10, 20 or 30 (default 10)."]
                                   ] as [String: Any], "required": ["id"]] as [String: Any]] as [String: Any],
                 "add_links": ["type": "array", "description": "New lines between boxes (or junctions) already on the sheet, or junctions of `add_junctions` in this call. A line that ends in a junction gets no arrowhead unless `arrow` says so.",
                               "items": ["type": "object", "properties": lineProperties, "required": ["from", "to"]] as [String: Any]] as [String: Any],
