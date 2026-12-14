@@ -3,13 +3,6 @@ Jelölés – minden tétel ezzel kezdődik:
 - AI által megoldható vagy ellenőrizhető
 * mindenképpen megbeszélendő (döntés, igény, terv)
 
-# Bevitel: tablet, ceruza, egér (2026-12-14)
-- Android tableten ceruzával a lézer és a filc rajzolása nem működik: egy pont után megszakad a rajz (a toll pointer-eseményeinek kezelése – `pointercancel`, `touch-action`, `pointerType: "pen"` – vizsgálandó). Döntés 2026-12-14: most készül; a tableten a próba a felhasználóé.
-- macOS-en a Ctrl + bal egérgombbal nem lehet vonalat húzni (a Ctrl + kattintás a Macen jobb kattintás). Döntés 2026-12-14: Macen a ⌘ (Cmd) veszi át a vásznon a Ctrl szerepét (vonalhúzás, szabad helyre kötés, érintő kijelölés); a többi rendszeren marad a Ctrl.
-
-# Közös munka: kijelölés jelzése (2026-12-14)
-- Más felhasználó kijelölésének kerete pásztázáskor vagy egy másik doboz mozgatásakor eltörhet: csak a fele rajzolódik ki. Döntés 2026-12-14: most készül.
-
 # Módosításalapú szinkron (`server/docs/szinkron-modositasok-plan.md`, 2026-12-13)
 - Hiteles időmérés a rögzített készlettel (`Tests/Perf/sync-measure.mjs`, release build, előtte szólni); a forgalom fázisonként a `server/docs/szinkron-meresek-plan.md` naplóban van, az időadatok ott debug buildből valók.
 - A virtuális résztvevő (`virtual-client.mjs`) egy dobozt mozgat vagy gépel (`--type`): csoportos húzás (`grab`), átméretezés, törlés, új doboz, vonal és a lap mezői is kellenek a konvergencia-próbába és a mérésbe.

@@ -545,6 +545,20 @@ function nodeClasses(node, hasChildren = false) {
   return classes;
 }
 const isJunction = node => node?.type === "junction";
+// Macen a ⌘ (Cmd) veszi át a vásznon a Ctrl szerepét (döntés 2026-12-14: vonalhúzás, szabad helyre kötés, érintő
+// kijelölés stb.) – a Ctrl + kattintás ott a rendszer jobb kattintása. A vászonon belüli egér- és mutatóeseményekben a
+// `ctrlKey` a ⌘ állapotát adja (a Ctrl ott nem számít), a billentyű-figyelő (modifiers) is a ⌘-ot nézi. A görgő marad
+// (a csippentés `ctrlKey`-jel érkezik), és a billentyűparancsok (⌘Z, ⌘S …) is a saját águkon.
+const macCommand = /Mac|iPhone|iPad|iPod/i.test(navigator.userAgentData?.platform || navigator.platform || "");
+const ctrlName = macCommand ? "⌘" : "Ctrl";
+if (macCommand) {
+  const commandAsCtrl = event => {
+    if (!event.target?.closest?.(".canvas-area")) return;
+    Object.defineProperty(event, "ctrlKey", {value: event.metaKey, configurable: true});
+  };
+  for (const type of ["pointerdown", "pointermove", "pointerup", "pointercancel", "pointerover", "pointerout", "pointerenter", "pointerleave",
+    "mousedown", "mousemove", "mouseup", "click", "auxclick", "dblclick", "contextmenu"]) addEventListener(type, commandAsCtrl, {capture: true, passive: true});
+}
 // A vonal feliratának hossza (Model.swift Connection; többsoros, a `\n` sortörés).
 const wireLabelLimit = 300;
 // A csomópont választható átmérői (helyi menü) és az új csomópont mérete (a téma `junctionSize`-a nem számít, 2026-12-10).
@@ -611,10 +625,6 @@ function canvasSurface(node) {
 }
 const texturedCanvas = () => graphics.value.effects === "liquid" || !!graphics.value.sketch;
 const seeThrough = node => !isJunction(node) && canvasSurface(node) && texturedCanvas() && !paperKind(node);
-// Áttetsző felületű doboz (a téma szerint): Liquid Glass üveg, vagy a téma kitöltése nem fedő (graphics.frame.fillOpacity,
-// pl. WhiteBoard: 0,12). Ami alatta fut, átlátszana rajta, mintha fölötte lenne (wireHoles).
-const translucentSurface = node => isBox(node) && node.type !== "preview" && !node.file && !paperKind(node)
-  && backgroundMode(node) === "solid" && (liquid() || (graphics.value.frame?.fillOpacity ?? 1) < 1);
 // A doboz felületének színe: vászonszínű felületnél a munkalap háttere, egyébként a doboz saját színe.
 function surfaceColor(node) {
   return canvasSurface(node) ? paint(currentBoard.value?.background, 0) : paint(node.fill, 2);
@@ -4912,69 +4922,10 @@ createApp({
         return {id: node.id, index, x: node.position.x + shift.x, y: node.position.y + shift.y, width: node.width, height: node.height, d};
       });
     };
+    // Döntés 2026-12-14: nincs takaró maszk – az átlátszó (vászonszínű vagy áttetsző) dobozon átlátszik, ami mögötte van
+    // (vonal, doboz); csak a rács van kivágva alatta. A maszkok húzás közben képkockánként újraszámolódtak.
     const gridHoles = computed(() => holesOf(board.value && texturedCanvas()
       ? orderedNodes.value.map((node, index) => [node, index]).filter(([node]) => seeThrough(node)) : []));
-    // A vonalakat takaró alakok: az átlátszó vászonszínű dobozok, és az áttetsző felületű konténerek (2026-12-14: WhiteBoard,
-    // Liquid Glass – a konténer alatt futó vonal átlátszott rajta, mintha fölötte futna). Csak a konténerek: a sima doboz
-    // a vonalai végpontja, és a vonal–doboz vizsgálat húzás közben képkockánként fut.
-    const wireHoles = computed(() => {
-      if (!board.value) return noHoles;
-      const containers = containerIDs.value, textured = texturedCanvas();
-      const nodes = orderedNodes.value.map((node, index) => [node, index])
-        .filter(([node]) => (textured && seeThrough(node)) || (containers.has(node.id) && translucentSurface(node)));
-      return holesOf(nodes);
-    });
-    // Ami egy átlátszó vászonszínű doboz alatt van (a rajzolási sorrendben előtte), és átfedi, az a doboz alakjában ki
-    // van takarva (maszk): a dobozon át a vászon valódi (mozgó) textúrája látszik, az alatta álló doboz, vonal, árnyék
-    // nem. A doboz tartalma (a gyermekei) fölötte van, az látszik. Eredmény: elem kulcsa → a takaró dobozok azonosítói;
-    // ha a halmaz nem változik, ugyanaz az objektum (a jelenet így mozgatáskor nem rajzolódik újra, csak a maszkok).
-    const noMasks = new Map();
-    let lastMasks = noMasks, lastMaskKey = "";
-    const underMasks = computed(() => {
-      const holes = gridHoles.value, covers = wireHoles.value;
-      if (!holes.length && !covers.length) { lastMasks = noMasks; lastMaskKey = ""; return noMasks; }
-      const result = new Map(), drag = gesture.value, delta = drag?.type === "batch" && drag.delta ? drag.delta : null;
-      const area = (hole, pad) => ({x: hole.x - hole.width / 2 - pad, y: hole.y - hole.height / 2 - pad, width: hole.width + 2 * pad, height: hole.height + 2 * pad});
-      const overlaps = (a, b) => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
-      orderedNodes.value.forEach((node, index) => {
-        const above = holes.filter(hole => hole.index > index);
-        if (!above.length) return;
-        const shift = delta && drag.members?.has(node.id) ? delta
-          : liftShift.members?.has(node.id) && liftTick.value >= 0 ? {x: liftShift.dx, y: liftShift.dy} : {x: 0, y: 0};
-        // Az árnyék a doboz alatt-mellett túlnyúlik: bő ráhagyás.
-        const own = area({x: node.position.x + shift.x, y: node.position.y + shift.y, width: node.width, height: node.height}, 48);
-        const ids = above.filter(hole => overlaps(own, area(hole, 0))).map(hole => hole.id);
-        if (ids.length) result.set(node.id, ids);
-      });
-      wireLayers.value.forEach((edges, layer) => {
-        const position = layerPosition(layer), above = covers.filter(hole => hole.index >= position);
-        if (above.length) for (const edge of edges) {
-          const geometry = wireGeometry(edge);
-          const ids = above.filter(hole => edgeInRectangle(geometry, area(hole, 8), true)).map(hole => hole.id);
-          if (ids.length) result.set("edge/" + edge.id, ids);
-        }
-      });
-      const key = [...result].map(([item, ids]) => item + ":" + ids.join(",")).join(";");
-      if (key === lastMaskKey) return lastMasks;
-      lastMaskKey = key;
-      return lastMasks = result;
-    });
-    const underMaskID = key => "under-" + key.replace(/[^\w-]/g, "-");
-    // A takaró maszkok (vászonkoordinátában; a helyük mozgatáskor csak itt frissül).
-    const UnderMasks = {
-      setup: () => () => {
-        const masks = underMasks.value;
-        if (!masks.size) return null;
-        const holes = new Map([...gridHoles.value, ...wireHoles.value].map(hole => [hole.id, hole])), reach = 200000;
-        // "dom" rajzoló: a maszk területe a rétegek doboza (a ±200 000 egység ott óriási kompozitor-réteget adna).
-        const [left, top, width, height] = layerBox.value.split(" ").map(Number);
-        const region = {x: left, y: top, width, height};
-        return h("defs", {"data-editor-only": ""}, [...masks].map(([key, ids]) => h("mask", {key, id: underMaskID(key), maskUnits: "userSpaceOnUse", ...region}, [
-          h("rect", {...region, fill: "#fff"}),
-          ...ids.map(id => holes.get(id)).filter(Boolean).map(hole => h("path", {key: hole.id, d: hole.d, fill: "#000", transform: "translate(" + hole.x + " " + hole.y + ")"})),
-        ])));
-      },
-    };
     const roundedRectPath = (x, y, w, h, r) => r > 0
       ? `M${x + r} ${y}H${x + w - r}A${r} ${r} 0 0 1 ${x + w} ${y + r}V${y + h - r}A${r} ${r} 0 0 1 ${x + w - r} ${y + h}H${x + r}A${r} ${r} 0 0 1 ${x} ${y + h - r}V${y + r}A${r} ${r} 0 0 1 ${x + r} ${y}Z`
       : `M${x} ${y}H${x + w}V${y + h}H${x}Z`;
@@ -7103,7 +7054,25 @@ createApp({
       preparePlainZoom(true);
       plainZoomPictures(true);
     }
+    // Safari (WebKit): az SVG-szűrő eredményét a festéskor látható (vagy épp újrafestett) területre vágva tárolja, és a
+    // pásztázás (a világ transzformja) nem érvényteleníti. Ha a más felhasználó kijelölt doboza félig a képen kívül volt,
+    // vagy mellette egy másik doboz mozgott, visszapásztázás után a kerete izzásának csak a fele látszott (2026-12-14).
+    // A mozdulat (pásztázás, nagyítás, húzás) végén a szűrőt levesszük, egy elrendezés-számítás után visszatesszük: a
+    // WebKit így újraszámolja (villanás nélkül). Csak a többiek kijelölése (néhány elem); Chrome-ban nincs ilyen hiba.
+    const webKitFilterCache = /AppleWebKit/.test(navigator.userAgent) && !/Chrome|Chromium|Edg|Android/.test(navigator.userAgent);
+    function refreshPeerGlows() {
+      if (!webKitFilterCache) return;
+      requestAnimationFrame(() => {
+        const elements = [...(canvas.value?.querySelectorAll?.(":is(.selection-glow, .wire-glow, .wire-peer-frame)[filter]") ?? [])];
+        if (!elements.length) return;
+        const filters = elements.map(element => element.getAttribute("filter"));
+        for (const element of elements) element.removeAttribute("filter");
+        canvas.value.getBoundingClientRect();
+        elements.forEach((element, index) => element.setAttribute("filter", filters[index]));
+      });
+    }
     function markMoving(source, active) {
+      if (!active && (source === "zoom" || source === "gesture")) refreshPeerGlows();
       pauseAnimations(source, active);
       // A vászon görgetése (pásztázás, nagyítás) alatt a kijelölt élő ablak is áll (syncLiveRun).
       if (source === "zoom" && webLiveEnabled) liveViewMoving.value = active;
@@ -7645,9 +7614,12 @@ createApp({
 
     function modifiers(event) {
       // A Ctrl váltása húzás közben (vonal, vonalvég): a vég azonnal a doboz szélére ugrik, vagy vissza a mutatóhoz.
-      const toggled = event.type?.startsWith?.("key") && ctrl.value !== event.ctrlKey && pointerScreen &&
+      // Macen a ⌘ (macCommand; a vászon egéreseményeiben a ctrlKey már átfordítva érkezik).
+      // A belső, összerakott események (updatePointer({… ctrlKey: ctrl.value})) metaKey nélkül jönnek: azoknál a ctrlKey.
+      const control = macCommand && "metaKey" in event ? event.metaKey : event.ctrlKey;
+      const toggled = event.type?.startsWith?.("key") && ctrl.value !== control && pointerScreen &&
         (["cable", "endpoint"].includes(gesture.value?.type) || (!gesture.value && reconnect.value));
-      ctrl.value = event.ctrlKey;
+      ctrl.value = control;
       alt.value = event.altKey;
       shift.value = event.shiftKey;
       if (toggled) updatePointer({clientX: pointerScreen.x, clientY: pointerScreen.y, pointerId: pointerScreen.pointerId, ctrlKey: ctrl.value, altKey: alt.value, shiftKey: shift.value});
@@ -12028,12 +12000,11 @@ createApp({
         const pad = (wide ? 3 * nodePad : nodePad) + (isJunction(node) && node.text ? 24 + 10 * node.text.length : 0);
         const halfWidth = Math.max(Number.isFinite(extentX) ? extentX : 0, (node.width || 1) / 2) + pad;
         const halfHeight = Math.max(Number.isFinite(extentY) ? extentY : 0, (node.height || 1) / 2) + pad;
-        // Átlátszó vászonszínű doboz alatt álló doboz: maszkos csoportban (underMasks), mint a régi rajzolónál.
         const view = h(NodeView, {key: node.id, node, reachX: halfWidth, reachY: halfHeight});
         const box = [node.position.x - halfWidth, node.position.y - halfHeight, 2 * halfWidth, 2 * halfHeight];
         const svg = h("svg", mergeProps({key: "svg", class: props.upper ? "world-svg node-layer upper" : "world-svg node-layer", "data-layer": "node-layer",
           ...boxProps(...box)}, attrs),
-          [underMasks.value.has(node.id) ? h("g", {key: "masked", mask: "url(#" + underMaskID(node.id) + ")"}, [view]) : view]);
+          [view]);
         if (!hasHtml(node, ui)) return svg;
         const layer = props.upper ? "upper" : undefined;
         return [svg, h(NodeHtml, mergeProps({key: "html", node, class: layer}, attrs)), h(NodeTop, mergeProps({key: "top", node, box, class: layer}, attrs))];
@@ -12906,13 +12877,13 @@ createApp({
       props: {list: Array, labels: Boolean},
       setup: props => () => {
         tally(props.labels ? "wireLabels" : "wireChunk");
-        const masks = underMasks.value, out = [], kind = props.labels ? "label/" : "edge/";
+        const out = [], kind = props.labels ? "label/" : "edge/";
         for (const edge of props.list) {
           if (props.labels && !edge.label?.trim()) continue;
           const motion = edgeMotionOf(edge.id);
           if (motion.moving || motion.raised) continue;
           const view = h(EdgeView, {key: kind + edge.id, edge, part: props.labels ? "label" : "line"});
-          out.push(masks.has("edge/" + edge.id) ? h("g", {key: "masked/" + kind + edge.id, mask: "url(#" + underMaskID("edge/" + edge.id) + ")"}, [view]) : view);
+          out.push(view);
         }
         return out;
       },
@@ -13078,7 +13049,7 @@ createApp({
     const keepUnscrolled = event => { const area = event.currentTarget; if (area.scrollLeft || area.scrollTop) { area.scrollLeft = 0; area.scrollTop = 0; } };
     function canvasLayer(props, defs) {
       return h("div", {class: "canvas-layer dom-layer"}, [h("div", {...props, class: [props.class, "dom-canvas"], onScroll: keepUnscrolled}, [
-        h("svg", {class: "canvas-defs", "aria-hidden": "true", "data-editor-only": ""}, [defs, h(UnderMasks, {key: "under-masks"})]),
+        h("svg", {class: "canvas-defs", "aria-hidden": "true", "data-editor-only": ""}, [defs]),
         h("div", {class: "world-shift", ref: shiftElement}, [h("div", {class: "world", ref: worldElement}, [h(DomViewLayer)])]),
       ])]);
     }
@@ -14659,7 +14630,7 @@ createApp({
         const numericColumns = data?.columns.filter(column => column.numeric && column.index !== data.labelColumn) ?? [];
         const limitReached = data && data.valueColumns.length >= (pie ? 1 : scatter ? 3 : module.maximumSeries);
         const sourceNote = source ? h("p", {class: "muted"}, "Forrás: " + nodeName(source))
-          : h("p", {class: "muted"}, "Nincs bekötött táblázat. Húzz vonalat egy táblázatból vagy CSV-ből a grafikonra (Ctrl+húzás).");
+          : h("p", {class: "muted"}, "Nincs bekötött táblázat. Húzz vonalat egy táblázatból vagy CSV-ből a grafikonra (" + ctrlName + "+húzás).");
         const labelName = scatter ? "X tengely" : pie ? "Szeletek neve" : "Kategóriák";
         panels.push(group("Grafikon", [propertyTools(
           // A sorozatok kiosztása típusonként más (kör: egy, pont: szám az x tengelyen), ezért váltáskor újra automatikus.

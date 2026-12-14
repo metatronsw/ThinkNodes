@@ -61,7 +61,7 @@ package func htmlPage(title: String, body: String, scripts: Bool = false, update
     let assets = scripts ? """
         <script defer src="/vendor/vue.js"></script>
         <script defer src="/lib/d3-zoom.js?v=1"></script>
-                <script type="module" src="/editor.js?v=349"></script>
+                <script type="module" src="/editor.js?v=352"></script>
         """ : ""
     let live = updates.map { "<meta name=\"thinknodes-updates\" data-id=\"\($0.id)\" content=\"\($0.version)\" data-build=\"\(BuildStamp.current)\">" } ?? ""
     return response("""
@@ -78,7 +78,7 @@ package func htmlPage(title: String, body: String, scripts: Bool = false, update
           <link rel="icon" href="/favicon-32.png" sizes="32x32" type="image/png">
           <link rel="apple-touch-icon" href="/apple-touch-icon.png">
           <script src="/site-mode.js?v=2"></script>
-          <link rel="stylesheet" href="/app.css?v=227">
+          <link rel="stylesheet" href="/app.css?v=228">
           \(assets)
         </head>
         <body>\(body)\(footer ? "<footer class=\"site-footer\">ThinkNodes \(thinkNodesVersion)</footer>" : "")</body>
@@ -190,7 +190,9 @@ package func siteHeader(path: String? = nil, project: String? = nil, user: User?
     let waiting = user?.adminMessages ?? 0
     let badge = waiting > 0 ? "<span class=\"admin-badge\" title=\"\(waiting) elintézendő jelzés\"><span class=\"visually-hidden\">, </span>\(waiting > 99 ? "99+" : String(waiting))<span class=\"visually-hidden\"> elintézendő jelzés</span></span>" : ""
     let admin = user?.role == .admin
-        ? "<a class=\"\(headerButtonClass) admin-link\" href=\"/admin\(waiting > 0 ? "#admin-messages" : "")\">\(uiIcon("settings"))Admin\(badge)</a>" : ""
+        ? "<a class=\"\(headerButtonClass) admin-link\" href=\"/admin\(waiting > 0 ? "#admin-messages" : "")\">\(uiIcon("settings"))Admin\(badge)</a>"
+            // A jelvény a többi nyitott lapon is frissül, ha az Admin oldalt megnyitják (admin-link-sync.js).
+            + "<script type=\"module\" src=\"/admin-link-sync.js?v=1\"></script>" : ""
     // Névtér-azonosító (Public/ui-names.js): csak bejelentkezett adminoknak.
     let names = user?.role == .admin ? """
         <button type="button" class="\(headerButtonClass) ui-names-toggle" data-ui-names aria-pressed="false" aria-label="Névtér-azonosító" title="Névtér-azonosító: az elemek neve és class-a">\(uiIcon("namespace"))</button><script defer src="/ui-names.js?v=2"></script>

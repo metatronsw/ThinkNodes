@@ -1141,7 +1141,9 @@ img.avatar-photo { border-radius: 50%; object-fit: cover; box-sizing: border-box
 .laser-tool[aria-pressed="true"] { background: var(--accent); color: white; }
 /* Rajzmód (lézer / filc aktív, laser.js): a rajz canvasa fogja el az egeret a vászon fölött, így a dobozok nem kapnak
    egéreseményt (nincs rámutatási effekt), és a kurzort is ő adja – a váltás csak ezt az egy elemet érinti. */
-.laser-overlay[data-tool] { pointer-events: auto; cursor: url("/laser-cursor.svg") 5 5, crosshair; }
+/* touch-action: a rajz-canvas a vászon testvére, nem örökli a vászon `touch-action: none`-ját: Androidon a toll / ujj
+   mozdulatát a böngésző görgetésnek vette, és az első pont után pointercancel-lel megszakította a rajzot (2026-12-14). */
+.laser-overlay[data-tool] { pointer-events: auto; touch-action: none; cursor: url("/laser-cursor.svg") 5 5, crosshair; }
 .laser-overlay[data-tool="marker"] { cursor: url("/marker-cursor.svg") 3 29, crosshair; }
 /* Egyszeri eszköz (one-shot.js, pl. D: egyszeri rajz): a gomb csak fényes keretet kap, a bekapcsolt (kitöltött) állapot nem. */
 .one-shot-armed { box-shadow: 0 0 0 2px #fff, 0 0 0 4px var(--accent), 0 0 12px 3px var(--accent); }

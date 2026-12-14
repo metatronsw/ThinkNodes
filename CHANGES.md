@@ -1,5 +1,13 @@
 # Változások
 
+## 2026-12-14 – Átlátszó doboz takarás nélkül, ⌘ a Macen, Android ceruza, Admin-jelvény
+
+- **Az átlátszó vagy áttetsző doboz (WhiteBoard, Liquid Glass) nem takarja el a mögötte futó vonalat**: ami mögötte van, átlátszik rajta – a korábbi takaró maszk megszűnt, a szerkesztő gyorsabb (a lap képe is így készül).
+- **Macen a ⌘ (Cmd) veszi át a vásznon a Ctrl szerepét**: ⌘ + húzás vonalat húz, és a szabad helyre kötés, az érintő kijelölés és a vonal kettévágása is ⌘-mal megy (a Ctrl + kattintás a Macen jobb kattintás). A többi rendszeren marad a Ctrl.
+- **Android tableten a ceruzával a lézer és a filc folyamatosan rajzol** (eddig az első pont után megszakadt).
+- **Az Admin gomb jelvénye a böngésző többi nyitott lapján is frissül**, amikor az Admin oldalt megnyitják.
+- **Safariban a más felhasználó kijelölésének kerete pásztázás vagy dobozmozgatás után is teljes** (eddig néha csak a fele látszott).
+
 ## 2026-12-14 – Vonalak rétegrendje, konténer-befogás, automatikus közös törzs
 
 - **WhiteBoard és Liquid Glass témában a konténer alatt futó vonal nem látszik át a konténeren** (eddig úgy tűnt, mintha a konténer fölött futna); a lap képe is így készül.

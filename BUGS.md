@@ -6,15 +6,17 @@ Jelölés – minden tétel ezzel kezdődik:
 ## Nyitott
 
 ### Rétegrend, befogás, közös törzs (2026-12-14)
-- A WhiteBoard / Liquid Glass áttetsző konténer csak a vonalakat takarja ki a szerkesztőben (az alatta álló, nem tartalmazott dobozok átlátszanak); a szerveres képen a konténer alá tett vászonmásolat a rácsot is eltakarja, a szerkesztőben a rács átlátszik – apró eltérés.
-- Az áttetsző konténer maszkja húzás közben képkockánként újraszámolódik (vonal × konténer vizsgálat); sok konténeres, sok vonalas WhiteBoard / Liquid Glass lapon mérni kellene (chrome-dragdelay.mjs).
++ Safariban a más felhasználó kijelölésének kerete pásztázás / egy másik doboz mozgatása után csak félig rajzolódott ki: a mozdulat végén a szűrő újraszámolódik (WebKit-gyorsítótár) – a gépi képernyőkép újrarajzol, valódi képernyőfelvétel nincs engedélyezve, ezért szemmel kipróbálandó. Ha más felhasználó mozgat dobozt a keret mellett, arra nincs frissítés.
++ Android tableten ceruzával a lézer és a filc: a rajz-canvas `touch-action: none`-t kapott (a böngésző görgetésnek vette a toll mozdulatát, és az első pont után megszakította) – valódi tableten kipróbálandó.
++ Macen a ⌘ + húzás vonalat húz, a Ctrl + kattintás a rendszer jobb kattintása (Chrome-ban automatikusan ellenőrizve) – Safariban, valódi trackpaddel is kipróbálandó (⌘ + húzás vonal, ⌘ + Alt-os mozdulatok, ⌘ + téglalap érintő kijelölés).
+- Az Admin-jelvény csak ugyanabban a böngészőben frissül a többi lapon (BroadcastChannel); másik böngészőben vagy gépen továbbra is újratöltéskor.
+- Textúrás vásznon a vászonszínű doboz alatt a szerkesztő kivágja a rácsot, a szerveres képen a rács átlátszik (a vászonmásolat megszűnt) – apró eltérés.
 - Az MCP-befoglalás a befoglaló téglalapokkal számol (a szerkesztő az alakzattal): ellipszis vagy sokszög konténernél határesetben eltérhet.
 - A ráhúzásos befogás és az MCP-befoglalás nem vesz ki dobozt a konténeréből, ha az AI kimozgatja (csak a kisebb, benne álló dobozba helyezi át); a szerkesztőben a kihúzás kiveszi.
 * Az automatikus közös törzs (10-nél több kimenő vonal) a meglévő lapokon a megnyitáskor magától megjelenik ott, ahol eddig nem volt (kis lapokon is) – szemmel érdemes megnézni egy-két valódi lapon.
 
 ### Fiókom, avatar, Admin Projekt engedélyek (2026-12-14)
 - Böngészőben nincs megnézve (a fejléc kivételével, az Chrome-ban rendben): a Profilom ablak (három rész alcímmel, hosszú tartalomnál görgethető), a számlálógombok (tiltott állapot nullánál), a megosztott mutató avatarjának új helye, és a keret nélküli Google-fotó a felhasználók sorában (valódi fotóval; az Admin oldal elrendezése Chrome-ban rendben).
-- A fejléc jelvénye a többi nyitott lapon csak újratöltéskor frissül az Admin oldal megnyitása után (élő frissítés nincs). Döntés 2026-12-14: most készül.
 
 ### Időzítésre érzékeny Swift-tesztek a teljes körben (2026-12-13)
 - A teljes `./test.sh --swift` körben, terhelt gépen a `shutdownReleasesLongPolls` (1 mp-es korlát) egyszer 1,65 mp-et mért, a `idleHoldsCanBeTakenAndDisconnectedPeersLeave` pedig a tartalékok növelése előtt többször elcsúszott; külön futtatva mindkettő rendben. A korlátok terheléstől függetlenné teendők.

@@ -72,14 +72,13 @@ import VaporTesting
     themed.appearance = Appearance()
     themed.background = "#123456"
     #expect(boardSVG(themed).contains(##"class="node-surface" fill="#123456""##))
-    // Textúrás vásznon (Liquid Glass) a felület a vászon háttere a textúrával együtt: a doboz helyéhez igazított minta.
+    // Textúrás vásznon (Liquid Glass) a felület átlátszó: a vászon és ami mögötte van átlátszik (nincs vászonmásolat,
+    // döntés 2026-12-14).
     var liquid = themed
     liquid.appearance = Appearance(theme: 4, palette: 1)
     let glass = boardSVG(liquid)
-    #expect(glass.contains(##"<clipPath id="canvas-clip-box">"##))
-    #expect(glass.contains(##"<use href="#canvas-art" transform="translate(-0.000 -0.000)"/>"##) || glass.contains(##"<use href="#canvas-art" transform="translate(0.000 0.000)"/>"##))
-    #expect(glass.contains(##"class="node-surface" fill="none""##))
-    #expect(glass.contains(##"<g id="canvas-art"><rect"##) && glass.contains("fx-aurora"))
+    #expect(glass.contains(##"class="node-surface" fill="none""##) && glass.contains("fx-aurora"))
+    #expect(!glass.contains("canvas-art") && !glass.contains("canvas-clip"))
     // Közvetlen (#hex) szín: változatlanul megmarad és úgy rajzolódik.
     themed.nodes[0].fill = "#a1b2c3"
     #expect(boardSVG(themed).contains(##"fill="#a1b2c3""##))
@@ -412,22 +411,6 @@ import VaporTesting
     // A sima vonal a Nagy előtt (alatta), a két belső végű utána, és mind a Takaró konténer előtt (alatta).
     #expect(firstWire < bigBox && afterBig == 2)
     #expect(bigBox < coverBox && pointed[coverBox...].components(separatedBy: "class=\"wire\"").count - 1 == 0)
-}
-
-/// Áttetsző felületű konténer (Liquid Glass, WhiteBoard): alá a vászon másolata kerül, így a konténer alatt futó vonal nem
-/// látszik át rajta (2026-12-14; editor.js wireHoles). Sima doboz és más téma: nincs másolat.
-@Test func translucentContainersHideWiresBelow() throws {
-    for (theme, expected) in [(4, true), (6, true), (1, false)] {
-        let host = Idea(id: "k", text: "Konténer", position: Point(x: 0, y: 0), width: 520, height: 340, container: true)
-        let child = Idea(id: "b", text: "Belső", position: Point(x: 0, y: 40), parent: host.id)
-        let left = Idea(id: "a", text: "Bal", position: Point(x: -520, y: 0)), right = Idea(id: "c", text: "Jobb", position: Point(x: 520, y: 0))
-        var sheet = Worksheet(title: "Rétegek", nodes: [host, child, left, right],
-                              edges: [Connection(id: "w", source: "a", target: ConnectionTarget(node: "c"))])
-        sheet.appearance = Appearance(theme: theme, palette: 1)
-        let svg = boardSVG(sheet)
-        #expect(svg.contains("canvas-clip-k") == expected, "téma \(theme)")
-        #expect(!svg.contains("canvas-clip-a"), "téma \(theme)")
-    }
 }
 
 /// Egy vonalrétegben a feliratok a vonalak után állnak: más vonal nem takarja ki őket (editor.js WireLayer).

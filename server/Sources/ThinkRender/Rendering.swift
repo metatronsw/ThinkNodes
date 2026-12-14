@@ -1437,14 +1437,6 @@ private func sketchSurface(_ node: Idea, geometry: String, sketch: (fill: String
     return hit + fill + strokes
 }
 
-/// Vászonszínű doboz textúrás vásznon: a vászon hátterének (`canvas-art`) másolata a doboz alakjára vágva, a doboz
-/// helyéhez igazítva (a doboz rajza a helyére tolt csoportban áll).
-private func canvasCopy(_ node: Idea, geometry: String) -> String {
-    guard node.surfaceBorder != nil || node.coversBelow == true else { return "" }
-    let id = "canvas-clip-" + escaped(node.id)
-    return "<clipPath id=\"\(id)\"><\(geometry)/></clipPath><g class=\"canvas-copy\" clip-path=\"url(#\(id))\" pointer-events=\"none\" aria-hidden=\"true\"><use href=\"#canvas-art\" transform=\"translate(\(number(-node.position.x)) \(number(-node.position.y)))\"/></g>"
-}
-
 /// Szöveges képernyő (terminal) belső kerete egyetlen path-ként, a doboz szélétől beljebb (editor.js terminalFrame):
 /// lekerekített doboz: egy vonal kerek sarkokkal (╭─╮), a doboz szögletes marad; téglalap: dupla vonal (╔═╗); ellipszis és
 /// sokszög: dupla vonal a forma beljebb tolt másával (a sokszög oldalai párhuzamosan, egyforma távolságra).
@@ -1503,7 +1495,7 @@ private func boxSurface(_ node: Idea, geometry: String, graphics: VisualTheme.Gr
     if let kind = paperKind(node, graphics) { return paperSurface(node, kind: kind, graphics: graphics) }
     // A kép mindig háttér nélkül, a saját átlátszóságával jelenik meg (a régi alfa- és háttérbeállítások nem hatnak).
     // Vászonszín módban (canvas) a kép alatt a munkalap háttérszíne áll (a szín a `fill`-ben érkezik, lásd renderWorksheetCanvas).
-    if node.isImage { return canvasCopy(node, geometry: geometry) + (mode == .canvas ? "<\(geometry) class=\"node-surface\" fill=\"\(escaped(node.fill))\" stroke=\"none\"/>" : "") }
+    if node.isImage { return (mode == .canvas ? "<\(geometry) class=\"node-surface\" fill=\"\(escaped(node.fill))\" stroke=\"none\"/>" : "") }
     let image = node.isImage
     let locked = node.isBox && node.locked == true
     // Látványcsomag (liquid): áttetsző felület, fénylő perem és csillogás (editor.js shape).
@@ -1527,16 +1519,16 @@ private func boxSurface(_ node: Idea, geometry: String, graphics: VisualTheme.Gr
     let effect = opacity.map { " fill-opacity=\"\(number($0))\"" } ?? (glass ? " fill-opacity=\".66\"" : liquid ? " fill-opacity=\".64\"" : "")
     let halo = (frame?.halo).flatMap { $0 > 0 && stroke != "none" ? "<\(geometry) class=\"node-halo\" fill=\"none\" stroke=\"\(stroke)\" stroke-width=\"\(number(frameWidth * 3))\" stroke-opacity=\"\(number($0))\" stroke-linejoin=\"round\" pointer-events=\"none\" aria-hidden=\"true\"/>" : nil } ?? ""
     if sketchedBox(node, graphics), let sketch = boxSketch(node, graphics) {
-        return canvasCopy(node, geometry: geometry) + sketchSurface(node, geometry: geometry, sketch: sketch, graphics: graphics, stroke: stroke, locked: locked)
+        return sketchSurface(node, geometry: geometry, sketch: sketch, graphics: graphics, stroke: stroke, locked: locked)
     }
     // Szöveges képernyő (terminal): a sima doboz kerete dupla vonal a szöveg színében, a
     // felületnek nincs körvonala, csak a zárolt konténernek (editor.js shape, terminalFrame).
     if graphics?.effects == "terminal", node.type == "box", node.file == nil, stroke != "none" {
         let color = escaped(node.labelInk ?? node.textColor)
-        return canvasCopy(node, geometry: geometry) + "<\(geometry) class=\"node-surface\" fill=\"\(escaped(fill))\" stroke=\"\(locked ? color : "none")\" stroke-width=\"\(width)\"\(closed)\(effect)/>"
+        return "<\(geometry) class=\"node-surface\" fill=\"\(escaped(fill))\" stroke=\"\(locked ? color : "none")\" stroke-width=\"\(width)\"\(closed)\(effect)/>"
             + "<path class=\"tui-frame\" d=\"\(terminalFrame(node, graphics))\" fill=\"none\" stroke=\"\(color)\" stroke-width=\"\(number(frameWidth))\"\(dash) pointer-events=\"none\" aria-hidden=\"true\"/>"
     }
-    let surface = canvasCopy(node, geometry: geometry) + halo + "<\(geometry) class=\"node-surface\" fill=\"\(escaped(fill))\" stroke=\"\(stroke)\" stroke-width=\"\(width)\"\(closed)\(dash)\(effect)/>"
+    let surface = halo + "<\(geometry) class=\"node-surface\" fill=\"\(escaped(fill))\" stroke=\"\(stroke)\" stroke-width=\"\(width)\"\(closed)\(dash)\(effect)/>"
     if liquid { return surface + "<\(geometry) class=\"fx-sheen\" fill=\"url(#fx-sheen)\" pointer-events=\"none\" aria-hidden=\"true\"/>" }
     return surface + (glass ? "<\(geometry) fill=\"url(#glass-sheen)\" pointer-events=\"none\" aria-hidden=\"true\"/>" : "")
 }
@@ -2067,32 +2059,17 @@ package func renderWorksheetCanvas(_ board: Worksheet, siteHost: String?, assetB
     // Vászonszín háttérmód: a doboz felülete a munkalap háttérszínét kapja (editor.js surfaceColor); a papír (cetli) kivétel.
     // Összecsukott konténer: a tartalma nem rajzolódik, a vonalai a konténerhez futnak (collapsedView).
     var board = collapsedView(board.rankedInstances())
-    // Textúrás / effektes vásznon (Liquid Glass fényfoltjai, a téma textúrája) a felület a vászon háttere a textúrával
-    // együtt (a `canvas-art` másolata a doboz alakjára vágva, boxSurface): a rács, az alatta álló elemek és a doboz saját
-    // árnyéka nem látszik (editor.js seeThrough, underMasks). A fájl- és grafikondoboz (HTML-felület) a vászon színét kapja.
+    // Textúrás / effektes vásznon (Liquid Glass fényfoltjai, a téma textúrája) a felület átlátszó: a vászon (és ami a doboz
+    // mögött van) átlátszik rajta (editor.js seeThrough; döntés 2026-12-14: nincs takaró maszk, a vászonmásolat megszűnt).
+    // A fájl- és grafikondoboz (HTML-felület) a vászon színét kapja.
     let textured = graphics?.effects == "liquid" || graphics?.sketch != nil
-    var texturedSurfaces = false
     for index in board.nodes.indices where board.nodes[index].backgroundMode == .canvas && paperKind(board.nodes[index], graphics) == nil {
         let node = board.nodes[index]
         if textured, node.file == nil || node.isImage, node.type != "chart", !node.isJunction {
             board.nodes[index].surfaceBorder = automaticBorder(board.backgroundColor)
             board.nodes[index].fill = "none"
-            texturedSurfaces = true
         } else {
             board.nodes[index].fill = board.backgroundColor
-        }
-    }
-    // Áttetsző felületű konténer (Liquid Glass üveg, vagy a téma kitöltése nem fedő: WhiteBoard): alá a vászon másolata
-    // kerül, így az alatta (a rétegsorrendben előtte) álló vonal nem látszik át rajta, mintha fölötte futna (editor.js
-    // wireHoles, 2026-12-14). Csak a konténer, mint a szerkesztőben.
-    if graphics?.effects == "liquid" || (graphics?.frame?.fillOpacity ?? 1) < 1 {
-        let hosts = Set(board.nodes.compactMap(\.parent))
-        for index in board.nodes.indices where hosts.contains(board.nodes[index].id) {
-            let node = board.nodes[index]
-            guard node.isBox, node.file == nil, node.surfaceBorder == nil, node.backgroundMode != .free,
-                  paperKind(node, graphics) == nil else { continue }
-            board.nodes[index].coversBelow = true
-            texturedSurfaces = true
         }
     }
     // Kiemelt szabadkézi doboz: az áttetsző tónus alá tábla színű alap kerül, hogy az árnyéka ne látsszon át.
@@ -2840,11 +2817,10 @@ package func renderWorksheetCanvas(_ board: Worksheet, siteHost: String?, assetB
     let canvasArt = backdrop(escaped(board.backgroundColor))
         + (graphics?.textures?.canvas != nil ? backdrop("url(#worksheet-texture)") : "")
         + (liquid ? liquidAurora(originX: originX, originY: originY, width: spanX, height: spanY) : "")
-    let canvasFills = texturedSurfaces ? "<g id=\"canvas-art\">\(canvasArt)</g>" : ""
     let svg = """
         <svg xmlns="http://www.w3.org/2000/svg" class="canvas passive-canvas"\(liquid ? " data-effects=\"liquid\" style=\"--fx-accent: \(liquidAccent(board, 4))\"" : "") role="img" aria-label="\(escaped(board.title))" width="\(width)" height="\(height)" viewBox="\(number(originX)) \(number(originY)) \(width) \(height)">
           <title>\(escaped(board.title))</title>
-          <defs>\(textureDefinitions(graphics, dark: darkBackground(board)))\(definitions.joined())\(grid)\(glassDefinitions)\(canvasFills)</defs>
+          <defs>\(textureDefinitions(graphics, dark: darkBackground(board)))\(definitions.joined())\(grid)\(glassDefinitions)</defs>
           \(frame == nil ? canvasArt : "")
           \(grid.isEmpty || frame != nil ? "" : backdrop("url(#draft-grid)"))
           \(scene.joined(separator: "\n"))
