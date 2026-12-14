@@ -79,9 +79,11 @@ import VaporTesting
                                                 body: .init(string: body))
         #expect(off.status == .serviceUnavailable)
         #expect(off.body.string.contains("\"code\":\"off\""))
-        // Az Admin panelen látszik a kapcsoló és a projektlista.
+        // Az Admin panel Projekt engedélyek szekciójában látszik a kapcsoló és a projektek sora.
         let panel = try await get(browser, "/admin", headers: ["Cookie": session]).body.string
-        #expect(panel.contains("id=\"server-raster\"") && panel.contains("action=\"/admin/raster/project\""))
+        #expect(panel.contains("id=\"project-permissions\"") && panel.contains("action=\"/admin/raster/project\""))
+        #expect(panel.contains("class=\"permission-row\" data-project=\"alma\""))
+        #expect(!panel.contains("id=\"server-raster\"") && !panel.contains("name-migration"))
         // Bekapcsolva, engedély nélkül: a projekt engedélye hiányzik.
         try store.setServerRaster(true)
         let project = try await browser.sendRequest(.POST, "/api/web-render/alma", headers: ["Cookie": session, "X-CSRF-Token": csrf, "Content-Type": "application/json"],

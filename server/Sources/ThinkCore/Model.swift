@@ -27,6 +27,12 @@ package struct UserPreferences: Content {
     /// A Google-profilkép az avatar (UserPhotos.swift): a kép letöltésének ideje (másodperc 1970 óta; a kép címében a
     /// gyorsítótár-törő érték). `nil` = nincs fotó, az `avatar` ikon látszik.
     package var photo: Double?
+    /// A felhasználó a Google-profilkép helyett ikont választott (2026-12-14): a belépés nem teszi vissza a képet, csak a
+    /// Fiókom „Google-profilkép” gombja. `nil` = a Google-fiókhoz kötött felhasználó avatarja magától a profilképe.
+    package var photoOff: Bool?
+    /// Adminnál: az admin oldal utolsó megnyitása (másodperc 1970 óta). Az addig beérkezett JavaScript-jóváhagyási kérelmek
+    /// olvasottak: nem számítanak a fejléc piros jelvényébe (a Projekt engedélyek szekció továbbra is mutatja őket).
+    package var adminSeen: Double?
 
     // A memberwise inicializáló pontos mása (modulhatár).
     package init(snap: Bool = false, showGrid: Bool = true, avatar: Int? = nil, color: String? = nil, theme: String? = nil,
@@ -904,6 +910,8 @@ package final class WorksheetStore: @unchecked Sendable {
             updated.avatar = entries[name]?.avatar
             updated.color = entries[name]?.color
             updated.displayName = entries[name]?.displayName
+            updated.photoOff = entries[name]?.photoOff
+            updated.adminSeen = entries[name]?.adminSeen
             entries[name] = updated
             settings.preferences = entries
             try saveSiteSettings(settings)
@@ -935,9 +943,10 @@ package final class WorksheetStore: @unchecked Sendable {
             guard (1...avatarCount).contains(avatar), settings.users?.contains(where: { $0.name == name }) == true else { throw Abort(.badRequest) }
             var entries = settings.preferences ?? [:]
             entries[name, default: UserPreferences()].avatar = avatar
-            // Ikon választásával a fotó megszűnik (a fájl is törlődik); a következő belépés sem kapcsolja vissza.
+            // Ikon választásával a fotó megszűnik (a fájl is törlődik); a következő belépés sem kapcsolja vissza (`photoOff`).
             let hadPhoto = entries[name]?.photo != nil
             entries[name]?.photo = nil
+            if hadPhoto { entries[name]?.photoOff = true }
             settings.preferences = entries
             try saveSiteSettings(settings)
             if hadPhoto { removePhotoFile(name) }
@@ -1098,111 +1107,6 @@ package final class WorksheetStore: @unchecked Sendable {
                 guard let url = try? settingsURL(directory), files.fileExists(atPath: url.path), let rule = try? readPolicy(url) else { return part }
                 return rule.title.flatMap { $0.isEmpty ? nil : $0 } ?? part
             }
-        }
-    }
-
-    // MARK: Egyszeri névátállítás (ASCII fizikai nevek)
-
-    /// Egy átnevezés az egyszeri névátállításból (a régi és az új útvonal a gyökér után).
-    package struct NameChange: Sendable {
-        package let from: String
-        package let to: String
-        package let folder: Bool
-    }
-
-    /// A nem ASCII (ékezetes, nagybetűs, szóközös) nevű projektek, mappák és lapok útvonala – az admin oldal ebből tudja,
-    /// kell-e átállítás.
-    package func legacyNames() -> [String] {
-        lock.withLock {
-            var found: [String] = []
-            func visit(_ parts: [String]) {
-                guard let directory = try? folder(WorksheetPath(parts)) else { return }
-                for name in sheetNamesLocked(parts) where WorksheetPath.slug(name) != name { found.append((parts + [name]).joined(separator: "/")) }
-                for child in childFolderNames(directory, parts) {
-                    if WorksheetPath.slug(child) != child { found.append((parts + [child]).joined(separator: "/") + "/") }
-                    visit(parts + [child])
-                }
-            }
-            for project in childFolderNames(root, []) {
-                if WorksheetPath.slug(project) != project { found.append(project + "/") }
-                visit([project])
-            }
-            return found
-        }
-    }
-
-    /// A könyvtár almappáinak neve (rejtett, `.web` és link nélkül; csak érvényes útvonal-szegmens).
-    private func childFolderNames(_ directory: URL, _ parts: [String]) -> [String] {
-        return ((try? childDirectories(directory)) ?? []).compactMap { url in
-            guard url.pathExtension != "web" else { return nil }
-            let name = url.lastPathComponent.precomposedStringWithCanonicalMapping
-            if parts.isEmpty { guard files.fileExists(atPath: url.appendingPathComponent(".settings.json").path) else { return nil } }
-            return (try? WorksheetPath(parts + [name])) != nil ? name : nil
-        }.sorted()
-    }
-
-    /// Egyszeri névátállítás: minden projekt, mappa és lap fizikai neve az ASCII alakjára (WorksheetPath.slug), ütközésnél
-    /// sorszámmal. A mappák (projektek) régi neve a megjelenített nevük lesz (`title`, ha még nincs), a lapok címe marad.
-    /// A mappa beállításkulcsai, a lapok kísérő fájljai (mentett állapotok, csevegés, előnézet) és a projekt laplinkjei
-    /// (dobozok linkje) az új nevet követik. Belülről kifelé halad (előbb a lapok és almappák, a végén a projekt), és minden
-    /// lépés után a linkeket is átírja, így a relatív linkek mindig a pillanatnyi helyükről oldódnak fel. Ismételhető: a már
-    /// ASCII nevekhez nem nyúl. A nyitott szerkesztőket a hívó (Collaboration) zárja le.
-    package func migrateNamesToASCII() throws -> [NameChange] {
-        try lock.withLock {
-            var changes: [NameChange] = []
-            func relink(_ project: String, _ from: [String], _ to: [String]) throws {
-                for (path, var sheet) in folderLinkUpdatesLocked(project: project, from: from, to: to) {
-                    sheet.revision += 1
-                    try write(sheet, to: worksheetURL(path))
-                }
-            }
-            func unique(_ name: String, in parts: [String], sheet: Bool) throws -> String {
-                let (taken, valid) = try takenNamesLocked(sheet ? .sheet : (parts.isEmpty ? .project : .folder), in: parts, current: name)
-                return try freeName(WorksheetPath.slug(name), taken: taken, valid: valid)
-            }
-            // Egy mappa tartalma (a mappa maga a hívónál): almappák, majd a lapok.
-            func migrate(_ parts: [String]) throws {
-                let directory = try folder(WorksheetPath(parts))
-                for child in childFolderNames(directory, parts) {
-                    try migrate(parts + [child])
-                    let target = try unique(child, in: parts, sheet: false)
-                    guard target != child, !WorksheetPath.slug(child).isEmpty else { continue }
-                    let source = directory.appendingPathComponent(child), destination = directory.appendingPathComponent(target)
-                    let intermediate = directory.appendingPathComponent(".rename-" + UUID().uuidString)
-                    try files.moveItem(at: source, to: intermediate)
-                    try files.moveItem(at: intermediate, to: destination)
-                    let ctx = try context(WorksheetPath([parts[0]]))
-                    var settings = ctx.rules[ctx.project]!
-                    movePolicyKeysLocked(&settings, from: (parts + [child]).dropFirst().joined(separator: "/"), to: (parts + [target]).dropFirst().joined(separator: "/"))
-                    try write(settings, to: settingsURL(ctx.project))
-                    let url = try settingsURL(destination)
-                    let hasTitle = files.fileExists(atPath: url.path) ? (try readPolicy(url)).title != nil : false
-                    if !hasTitle { try writeFolderTitle(destination, child) }
-                    try relink(parts[0], parts + [child], parts + [target])
-                    changes.append(NameChange(from: (parts + [child]).joined(separator: "/"), to: (parts + [target]).joined(separator: "/"), folder: true))
-                }
-                for sheet in sheetNamesLocked(parts) {
-                    let target = try unique(sheet, in: parts, sheet: true)
-                    guard target != sheet, !WorksheetPath.slug(sheet).isEmpty else { continue }
-                    let path = try namedSheetLocked(parts, sheet)
-                    _ = try moveSheet(path, try context(path), name: nil, physical: target)
-                    try relink(parts[0], parts + [sheet], parts + [target])
-                    changes.append(NameChange(from: (parts + [sheet]).joined(separator: "/"), to: (parts + [target]).joined(separator: "/"), folder: false))
-                }
-            }
-            for project in childFolderNames(root, []) {
-                try migrate([project])
-                let target = try unique(project, in: [], sheet: false)
-                guard target != project, !WorksheetPath.slug(project).isEmpty else { continue }
-                let source = root.appendingPathComponent(project), destination = root.appendingPathComponent(target)
-                let intermediate = root.appendingPathComponent(".rename-" + UUID().uuidString)
-                try files.moveItem(at: source, to: intermediate)
-                try files.moveItem(at: intermediate, to: destination)
-                if (try readPolicy(settingsURL(destination))).title == nil { try writeFolderTitle(destination, project) }
-                try relink(target, [project], [target])
-                changes.append(NameChange(from: project, to: target, folder: true))
-            }
-            return changes
         }
     }
 
@@ -2968,10 +2872,9 @@ package final class WorksheetStore: @unchecked Sendable {
 
     /// Egy lap átnevezése (`name`; a mappa neve nem változik) vagy lomtárba tétele (nil) a kísérő fájljaival együtt.
     /// A laponkénti beállítás és a főlap-jelölés az új névvel megy tovább; törlésnél a főlap-jelölés megszűnik.
-    private func moveSheet(_ path: WorksheetPath, _ ctx: Context, name displayName: String?, physical: String? = nil) throws -> WorksheetPath? {
-        // A fizikai név a megjelenített név ASCII alakja (vagy a megadott, `physical`); a lap címe a megjelenített név lesz
-        // (a végén) – az egyszeri névátállításnál (`physical`) a cím marad.
-        let name = physical ?? displayName.map(WorksheetPath.slug)
+    private func moveSheet(_ path: WorksheetPath, _ ctx: Context, name displayName: String?) throws -> WorksheetPath? {
+        // A fizikai név a megjelenített név ASCII alakja; a lap címe a megjelenített név lesz (a végén).
+        let name = displayName.map(WorksheetPath.slug)
         let file = try worksheetURL(path)
         guard files.fileExists(atPath: file.path) else { throw Abort(.notFound) }
         let directory = ctx.directory
@@ -2993,7 +2896,7 @@ package final class WorksheetStore: @unchecked Sendable {
         do {
             if let name {
                 renamed = try WorksheetPath(folder: path.parts, sheet: name, main: false)
-                if name == old { if physical == nil { try retitleSheet(file, displayName ?? name) }; return path }
+                if name == old { try retitleSheet(file, displayName ?? name); return path }
                 let target = directory.appendingPathComponent(name + ".thnode")
                 let caseOnly = name.caseInsensitiveCompare(old) == .orderedSame
                 guard caseOnly || (!files.fileExists(atPath: target.path) && !files.fileExists(atPath: directory.appendingPathComponent(name).path))
@@ -3046,7 +2949,7 @@ package final class WorksheetStore: @unchecked Sendable {
             throw error
         }
         guard let name else { return nil }
-        if physical == nil { try? retitleSheet(directory.appendingPathComponent(name + ".thnode"), displayName ?? name) }
+        try? retitleSheet(directory.appendingPathComponent(name + ".thnode"), displayName ?? name)
         return (try? namedSheetLocked(path.parts, name)) ?? renamed
     }
 
@@ -4485,8 +4388,21 @@ package final class WorksheetStore: @unchecked Sendable {
 
     // MARK: Adminisztrátori jelzések
 
-    /// Az adminokra váró teendők, fajtánként egy jelzés (ami nem áll fenn, az nincs a listában).
-    package func adminMessages(now: Date = Date()) throws -> [AdminMessage] {
+    /// Az admin oldal megnyitása: az eddig beérkezett JavaScript-jóváhagyási kérelmek olvasottak (`UserPreferences.adminSeen`).
+    package func markAdminSeen(_ name: String, now: Date = Date()) throws {
+        try lock.withLock {
+            var settings = try readSettings()
+            guard settings.users?.contains(where: { $0.name == name }) == true else { return }
+            var entries = settings.preferences ?? [:]
+            entries[name, default: UserPreferences()].adminSeen = now.timeIntervalSince1970
+            settings.preferences = entries
+            try saveSiteSettings(settings)
+        }
+    }
+
+    /// Az adminokra váró teendők, fajtánként egy jelzés (ami nem áll fenn, az nincs a listában). `viewer`: a néző admin – a
+    /// JavaScript-kérelmek közül csak az admin oldal utolsó megnyitása óta érkezettek számítanak (`markAdminSeen`).
+    package func adminMessages(for viewer: String? = nil, now: Date = Date()) throws -> [AdminMessage] {
         let settings = try lock.keepingLive { try readSettings() }
         var messages: [AdminMessage] = []
         let pending = liveRequests(settings, now: now).count
@@ -4494,10 +4410,11 @@ package final class WorksheetStore: @unchecked Sendable {
             messages.append(AdminMessage(kind: .accessRequests, count: pending,
                                          text: "\(pending) hozzáférési kérelem vár elbírálásra", link: "/admin#access-requests"))
         }
-        let scripts = webScripts.pending().count
+        let seen = viewer.flatMap { settings.preferences?[$0]?.adminSeen } ?? 0
+        let scripts = webScripts.pending().filter { $0.date > seen }.count
         if scripts > 0 {
             messages.append(AdminMessage(kind: .webScripts, count: scripts,
-                                         text: "\(scripts) weboldal vár jóváhagyásra (JavaScript, külső elérés)", link: "/admin#web-approvals"))
+                                         text: "\(scripts) weboldal vár jóváhagyásra (JavaScript, külső elérés)", link: "/admin#project-permissions"))
         }
         if let disk = alerts.disk(now: now), SystemAlerts.isLow(disk) {
             messages.append(AdminMessage(kind: .lowDisk, count: 1, text: "Kevés a szabad lemezterület: \(SystemAlerts.describe(disk))", link: "/admin#system"))

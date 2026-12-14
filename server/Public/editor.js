@@ -9,7 +9,7 @@ import {askTags} from "./tag-dialog.js";
 import {chooseZip, exportPackage, importPackage, isPackageZip} from "./package.js";
 import {decodeWorksheet, encodeWorksheet, sharedPart, instanceOwnKeys} from "./worksheet-json.js?v=4";
 import {applyPatch, carryPrints, decodePatch, diffSheet, emptyPatch, encodePatch, forgetPrint, printDifference, printHash, sameContent, sheetPrint, touchedEdges as patchEdges, touchedNodes as patchNodes, warmPrints} from "./sheet-patch.js?v=2";
-import {sharedMouse} from "./mouse.js?v=14";
+import {sharedMouse} from "./mouse.js?v=15";
 import {avatarIcon, cursorSharing, guestName, photoAddress, useAccountCursorSharing, usePhotos} from "./presence.js?v=3";
 import {sharedLaser} from "./laser.js?v=6";
 import {csvFromReader, csvToReader, csvTopRow} from "./csv-scroll.js";
@@ -25,11 +25,11 @@ import {justifyRows, justifyShifts} from "./justify.js?v=7";
 import {forfeitNodes, liveConnection, rebaseEntity, rebaseWorksheet, scopedChange} from "./collaboration.js?v=21";
 import {worksheetLink, linkIcons, openExternalLink} from "./links.js";
 import {indentLines} from "./text-indent.js?v=1";
-import {centeringShift, commandGhost, commandRows as listCommandRows, completeCommand, duplicateGroups, isolatedBoxes, linesOf, objectKinds, objectsOfKind, parseCommand, shiftSheet, shortestPaths} from "./commands.js?v=7";
+import {centeringShift, commandGhost, commandRows as listCommandRows, completeCommand, duplicateGroups, isolatedBoxes, linesOf, objectKinds, objectsOfKind, parseCommand, shiftSheet, shortestPaths} from "./commands.js?v=8";
 import {youtubeCommand, youtubeEmbedURL, youtubeID, youtubeListen, youtubeOrigin, youtubeThumbURL} from "./youtube.js?v=4";
-import {isRoutedType, orthoRoute, orthoBox, circuitRoute, splitOrthoPath, lineBundles as bundlesOf, bundleShape, displayShape, useWorksheetGeometry, visibleComment, outsideTextBoxes, commentText, automaticBorder, automaticGridColor, defaultGridSpacing, anchorBox, anchoredBox, placedBox, edgeEndpoint, edgeGeometry, wireHeads, reverseWidth, wireRoutes, edgeInRectangle, edgePaint, labelLayout, editLabelLayout, sourceLabelLayout, limit, linkCaption, nameLayout, nameStyle, previewNameLift, fitCaption, textWidth, isMonospaceFont, lineAppearances, lineTypes, maximumLineWidth, isDataLink, isGridType, isStructureFileNode, plugPath, plugTransform, polygonVertices, selectionOutline, shapeDistance, shapeGeometry, shapeLabelRatios, labelArea, capsuleVertices, junctionLabelPlacement, freeLabelPadding, shapes, taperedArc, lineSize, wireLabelLayout, wireLabelExtent, bundleLook, arrowLength} from "./geometry.js?v=70";
+import {isRoutedType, orthoRoute, orthoBox, circuitRoute, splitOrthoPath, lineBundles as bundlesOf, bundleShape, displayShape, useWorksheetGeometry, visibleComment, outsideTextBoxes, commentText, automaticBorder, automaticGridColor, defaultGridSpacing, anchorBox, anchoredBox, placedBox, edgeEndpoint, edgeGeometry, wireHeads, reverseWidth, wireRoutes, edgeInRectangle, edgePaint, labelLayout, editLabelLayout, sourceLabelLayout, limit, linkCaption, nameLayout, nameStyle, previewNameLift, fitCaption, textWidth, isMonospaceFont, lineAppearances, lineTypes, maximumLineWidth, isDataLink, isGridType, isStructureFileNode, plugPath, plugTransform, polygonVertices, selectionOutline, shapeDistance, shapeGeometry, shapeLabelRatios, labelArea, capsuleVertices, junctionLabelPlacement, freeLabelPadding, shapes, taperedArc, lineSize, wireLabelLayout, wireLabelExtent, bundleLook, arrowLength} from "./geometry.js?v=71";
 
-import {ancestors, layerOrder, overlapFraction} from "./containers.js?v=27";
+import {ancestors, layerOrder, overlapFraction} from "./containers.js?v=28";
 import {glowFilter, glowId, glowMargin, glowReach, glowVNode} from "./glow.js?v=2";
 import {boxLimits, fitBoxSize, frameAttributes, liveFrames, liveSlots, pageCost, validAct, validSelector} from "./web-live.js?v=3";
 import {captureFrame, forgetStoredPreviews, rasterize, selfContained} from "./web-snapshot.js?v=2";
@@ -1248,13 +1248,16 @@ createApp({
     });
     // Vonalak rétege (2026-12-12) – alapszabály: a vonal a dobozok alatt fut, nem halad át dobozon, és nem takarja ki a
     // doboz szövegét, nevét, megjegyzését. Csak azok fölött a dobozok fölött van, amelyekben a vége áll: a végei dobozainak
-    // ősei (konténerei) fölött, és ha a vége a dobozon belüli szabad helyre van kötve, annak a doboznak a fölött is. A
-    // horgonyos vonal (a .web doboz eleméhez kötött) változatlanul minden nem kiemelt doboz fölött fut. A konténer tartalmát összekötő vonal így a konténer fölött, a tartalma alatt fut;
+    // ősei (konténerei) fölött. A konténer tartalmát összekötő vonal így a konténer fölött, a tartalma alatt fut;
     // a réteg a legmagasabb ilyen doboz utáni (a rétegsorrendben a konténer és a tartalma egy tömb: layerOrder). Ős nélküli
     // vonal a legalsó rétegben. Kivételek: a data-connection (táblázatot és grafikont összekötő adatvonal) és a szabad végű
     // vonal (legalább az egyik vége a vásznon áll, nem dobozon) mindig a legalsó rétegben; a kigörgetett horgonyú vonal
-    // (sunkEdges) a .web doboza alatt. Húzás közben a mozgó vonal a mozgó rétegbe kerül (a legalsó rétegbeli a dobozok
-    // alá, a többi fölé: DomScene), a kijelölt vonal a kijelöltek rétegébe (minden doboz és vonal fölé); elengedés, illetve
+    // (sunkEdges) a .web doboza alatt.
+    // Horgonyos réteg (2026-12-14): a vonal, amelynek legalább egyik vége a doboz belsejébe, rögzített helyre mutat (a .web
+    // doboz eleme – `anchor` –, vagy a dobozon belüli szabad hely – `at` –, akkor is, ha a másik vége a vásznon áll), saját
+    // rétegben fut: minden nem Kiemelt doboz és a többi vonal fölött, a Kiemelt dobozok alatt. A tömbben az utolsó
+    // (dobozok száma + 1) helyen áll, a rajzban a Kiemeltek előtti réteg után (anchoredSlot, layerPosition).
+    // Húzás közben a mozgó vonal a mozgó rétegbe kerül (a legalsó rétegbeli a dobozok alá, a többi fölé: DomScene), a kijelölt vonal a kijelöltek rétegébe (minden doboz és vonal fölé); elengedés, illetve
     // a kijelölés vége után áll vissza a helyére. Rendering.swift a párja.
     // A rejtett dobozhoz kötött vonal rajzolt változata: a végpontja a látható ősé (az objektum ugyanaz marad, amíg a
     // végpontok nem változnak – a geometria-gyorsítótár objektum szerint működik). Ha mindkét vége ugyanoda kerül, nem rajzolódik.
@@ -1270,9 +1273,11 @@ createApp({
       displayEdges.set(edge, {source, target, from: edge, edge: copy});
       return copy;
     }
-    // Szabad végű vonal – kivéve, ha a másik vége egy doboz belső elemére (horgonyra) van kötve: az a doboz tartalmára
-    // mutat, a doboz nem takarhatja ki (passzív .web dobozon a kép mögé került volna; 2026-12-09).
-    const freeEnded = edge => (!edge.source || !edge.target?.node) && !edge.sourceAnchor && !edge.target?.anchor;
+    // Doboz belsejébe, rögzített helyre mutató vég: a .web doboz eleme (`anchor`) vagy a dobozon belüli szabad hely (`at`).
+    // Szabad végű vonal – kivéve, ha a másik vége így a doboz belsejébe mutat: a doboz nem takarhatja ki (passzív .web
+    // dobozon a kép mögé került volna; 2026-12-09; a dobozon belüli szabad hely 2026-12-14 óta).
+    const anchoredEnd = edge => !!(edge.sourceAnchor || edge.target?.anchor || (edge.source && edge.sourceAt) || (edge.target?.node && edge.target.at));
+    const freeEnded = edge => (!edge.source || !edge.target?.node) && !anchoredEnd(edge);
     // Kigörgetett horgony: ha a vonal .web dobozbeli eleme (horgonya) teljesen a doboz látható részén kívül van, a vonal a
     // doboz mögé kerül – nem fut át a weboldalon, a dobozon kívül ugyanúgy látszik. Eredmény: vonal → a .web doboz
     // azonosítója; a tartalma szerint azonos halmaz ugyanaz az objektum marad (a görgetés minden lépése ide fut, a rétegek
@@ -1294,10 +1299,19 @@ createApp({
       if (next.size === knownSunk.size && [...next].every(([edge, node]) => knownSunk.get(edge) === node)) return knownSunk;
       return knownSunk = next;
     });
+    // Az első Kiemelt doboz helye a rétegsorrendben (nincs ilyen: a dobozok száma).
+    const elevatedStart = computed(() => {
+      const nodes = orderedNodes.value, first = nodes.findIndex(node => elevatedNodes.value.has(node.id));
+      return first >= 0 ? first : nodes.length;
+    });
+    // A horgonyos réteg helye a wireLayers tömbjében, és egy réteg helye a dobozok sorrendjéhez mérve (a horgonyos réteg a
+    // Kiemelt dobozok előtt, az oda tartozó többi vonal után).
+    const anchoredSlot = () => orderedNodes.value.length + 1;
+    const layerPosition = index => index === anchoredSlot() ? elevatedStart.value : index;
     let lastLayers = [];
     const wireLayers = computed(() => {
       const nodes = orderedNodes.value, lookup = nodeMap.value;
-      const layers = Array.from({length: nodes.length + 1}, () => []), sunk = sunkEdges.value;
+      const layers = Array.from({length: nodes.length + 2}, () => []), sunk = sunkEdges.value;
       const order = new Map(nodes.map((node, index) => [node.id, index]));
       // A doboz őseinek legmagasabb sorszáma a rétegsorrendben (önmaga nélkül; -1: nincs őse), dobozonként egyszer.
       const reach = new Map();
@@ -1314,20 +1328,14 @@ createApp({
         reach.set(id, best);
         return best;
       };
-      // A Kiemelt dobozok előtti réteg: a horgonyos vonalaké (változatlanul, mint 2026-12-12 előtt minden vonalé).
-      const firstElevated = nodes.findIndex(node => elevatedNodes.value.has(node.id));
-      const top = firstElevated >= 0 ? firstElevated : nodes.length;
-      // A dobozon belüli szabad helyre kötött vég: a vonal a doboz fölött is.
-      const within = (id, at) => id && at ? order.get(id) ?? -1 : -1;
+      const anchored = nodes.length + 1;
       for (const original of sceneEdges.value) {
         const edge = displayEdge(original);
         if (!edge) continue;
         if (dataLink(edge) || freeEnded(edge)) { layers[0].push(edge); continue; }
         const source = edge.source, target = edge.target?.node;
-        // Horgonyos vonal (.web doboz eleme): a régi szabály szerint minden nem kiemelt doboz fölött; a kigörgetett
-        // horgonyú a .web doboza alatt (sunkEdges).
-        let layer = edge.sourceAnchor || edge.target?.anchor ? top
-          : 1 + Math.max(above(source), above(target), within(source, edge.sourceAt), within(target, edge.target?.at));
+        // Doboz belsejébe mutató vonal: a horgonyos rétegben; a kigörgetett horgonyú a .web doboza alatt (sunkEdges).
+        let layer = anchoredEnd(edge) ? anchored : 1 + Math.max(above(source), above(target));
         const under = sunk.size && sunk.has(original.id) ? order.get(sunk.get(original.id)) ?? -1 : -1;
         if (under >= 0) layer = Math.min(layer, under);
         layers[layer].push(edge);
@@ -1337,6 +1345,51 @@ createApp({
       let unchanged = layers.length === lastLayers.length;
       for (let i = 0; i < layers.length; i++) if (sameList(layers[i], lastLayers[i])) layers[i] = lastLayers[i]; else unchanged = false;
       return unchanged ? lastLayers : (lastLayers = layers);
+    });
+    // Csomópontok rétege (2026-12-14): a csomópont (pötty és címke) a vonalai fölött, a dobozok alatt áll – vonal soha nem
+    // takarja ki, és soha nem kerül doboz fölé. Helye a rajzban: a hozzá kötött vonalak legfelső rétege után (layerPosition),
+    // de legalább a konténerei (ősei) után; a következő doboz előtt. Eredmény: csomópont → hely (0…dobozok száma), és a
+    // csomópontok vonalai (raisedJunctions). Változatlan tartalomnál ugyanaz az objektum (a jelenet nem rajzolódik újra).
+    let lastJunctionSlots = {slots: new Map(), wires: []};
+    const junctionPlacement = computed(() => {
+      const nodes = orderedNodes.value, lookup = nodeMap.value, slots = new Map(), wires = [];
+      const order = new Map();
+      nodes.forEach((node, index) => {
+        order.set(node.id, index);
+        if (isJunction(node)) slots.set(node.id, 0);
+      });
+      if (!slots.size) return lastJunctionSlots.slots.size ? (lastJunctionSlots = {slots, wires}) : lastJunctionSlots;
+      for (const id of slots.keys()) {
+        let slot = 0;
+        for (let at = lookup.get(id), steps = 0; at?.parent && steps < 64; steps++) {
+          at = lookup.get(at.parent);
+          if (!at) break;
+          slot = Math.max(slot, (order.get(at.id) ?? -1) + 1);
+        }
+        slots.set(id, slot);
+      }
+      wireLayers.value.forEach((edges, index) => {
+        const position = layerPosition(index);
+        for (const edge of edges) for (const id of [edge.source, edge.target?.node]) {
+          const slot = id ? slots.get(id) : undefined;
+          if (slot === undefined) continue;
+          wires.push(edge.id, id);
+          if (position > slot) slots.set(id, position);
+        }
+      });
+      const known = lastJunctionSlots;
+      if (known.slots.size === slots.size && [...slots].every(([id, slot]) => known.slots.get(id) === slot) && sameList(known.wires, wires)) return known;
+      return lastJunctionSlots = {slots, wires};
+    });
+    const junctionSlots = computed(() => junctionPlacement.value.slots);
+    // A kijelölés miatt a felső rétegbe emelt vonalú csomópontok (a vonal ott sem takarja ki őket). Csak a csomópontok
+    // vonalainak mozgásjelzőjét olvassa; változatlan halmaznál ugyanaz az objektum.
+    let lastRaisedJunctions = new Set();
+    const raisedJunctions = computed(() => {
+      const wires = junctionPlacement.value.wires, next = new Set();
+      for (let i = 0; i < wires.length; i += 2) if (edgeMotionOf(wires[i]).raised) next.add(wires[i + 1]);
+      if (next.size === lastRaisedJunctions.size && [...next].every(id => lastRaisedJunctions.has(id))) return lastRaisedJunctions;
+      return lastRaisedJunctions = next;
     });
     const nodeMap = computed(() => new Map(sceneNodes.value.map(node => [node.id, node])));
     // Rátakarás jelzése: csak az élő adatkapcsolatú struktúra-konténeren (be van kötve a forrásfájlhoz; sima dobozon és
@@ -2325,10 +2378,10 @@ createApp({
     }
     function layoutJob(kind, request, onProgress, text = JSON.stringify(request)) {
       if (typeof Worker === "undefined") {
-        return {cancel() {}, promise: import("./layout-task.js?v=7").then(module => module.layoutTask(kind, JSON.parse(text), {progress: onProgress}))};
+        return {cancel() {}, promise: import("./layout-task.js?v=8").then(module => module.layoutTask(kind, JSON.parse(text), {progress: onProgress}))};
       }
       if (!layoutWorker) {
-        layoutWorker = new Worker(new URL("./layout-worker.js?v=7", import.meta.url), {type: "module"});
+        layoutWorker = new Worker(new URL("./layout-worker.js?v=8", import.meta.url), {type: "module"});
         layoutWorker.onmessage = ({data}) => {
           const job = layoutJobs.get(data.id);
           if (!job) return;
@@ -4875,7 +4928,7 @@ createApp({
         if (ids.length) result.set(node.id, ids);
       });
       wireLayers.value.forEach((edges, layer) => {
-        const above = holes.filter(hole => hole.index >= layer);
+        const position = layerPosition(layer), above = holes.filter(hole => hole.index >= position);
         if (above.length) for (const edge of edges) {
           const geometry = wireGeometry(edge);
           const ids = above.filter(hole => edgeInRectangle(geometry, area(hole, 8), true)).map(hole => hole.id);
@@ -7096,6 +7149,33 @@ createApp({
     }
     function touchUpCapture(event) { if (touchHold && event.pointerId === touchHold.init.pointerId) releaseTouch(); }
 
+    // A mutató alatti csomópont (junctionUnder): a kijelölő karika (selectionOutline: a pötty + 10 egység + a körvonal),
+    // de legalább ennyi képpont sugarú kör – távoli nézetben a karika csak pár képpont.
+    const junctionReach = 14;
+    function junctionUnder(event, hit) {
+      const hitNode = hit?.dataset?.node ? nodeMap.value.get(hit.dataset.node) : null;
+      if (hit?.dataset?.nodePart || (hitNode && !isJunction(hitNode))) return null;
+      const nodes = orderedNodes.value, point = world(event), slots = junctionSlots.value, lifted = raisedJunctions.value;
+      const least = junctionReach / zoomScale.value;
+      let best = null, bestDistance = Infinity;
+      for (const node of nodes) {
+        if (!isJunction(node)) continue;
+        const drawn = drawnNode(node.id) ?? node;
+        const distance = Math.hypot(point.x - drawn.position.x, point.y - drawn.position.y);
+        if (distance > Math.max(Math.max(drawn.width, drawn.height) / 2 + 12, least) || distance >= bestDistance) continue;
+        best = node; bestDistance = distance;
+      }
+      if (!best || hitNode?.id === best.id || lifted.has(best.id)) return best;
+      // Doboz a csomópont fölött (a rétegsorrendben a helye után álló, a pontot tartalmazó doboz): az nyer.
+      const slot = slots.get(best.id) ?? 0;
+      for (let index = slot; index < nodes.length; index++) {
+        const node = nodes[index];
+        if (isJunction(node)) continue;
+        const drawn = drawnNode(node.id) ?? node;
+        if (Math.abs(point.x - drawn.position.x) <= drawn.width / 2 && Math.abs(point.y - drawn.position.y) <= drawn.height / 2) return null;
+      }
+      return best;
+    }
     function pressCanvas(event) {
       if (event.pointerType === "touch" && event.isPrimary && !replayedTouches.has(event) && !reconnect.value) {
         event.stopPropagation();
@@ -7115,7 +7195,15 @@ createApp({
       canDeselectOnClick = false;
       if (event.target.closest?.("[data-audio-player]")) return;
       if (event.target.closest("[role=link]")?.getAttribute?.("role") === "link") return;
-      const hit = event.target.closest("[data-node], [data-node-part], [data-edge]");
+      let hit = event.target.closest("[data-node], [data-node-part], [data-edge]");
+      // Csomópont elsőbbsége (2026-12-14): a kijelölő karikáján belül (távoli nézetben legalább junctionReach képpontra)
+      // a lenyomás a csomóponté, akkor is, ha a célpont a belé futó vonal vége, a vonal találati sávja vagy a vászon – a
+      // fogantyúk rétege minden fölött áll, így a vonalvég különben elvenné. Ha a ponton a csomópont fölött doboz áll, az nyer.
+      const junction = event.button === 0 && !event.altKey && !event.shiftKey && !reconnect.value ? junctionUnder(event, hit) : null;
+      if (junction) {
+        if (!event.ctrlKey && batch.value?.nodes.has(junction.id)) hit = {dataset: {node: junction.id}};
+        else { pressNode(event, junction); return; }
+      }
       if (event.button === 0 && !reconnect.value) {
         if (event.altKey && !hit) {
           if (!event.shiftKey) clearSelection();
@@ -9684,7 +9772,7 @@ createApp({
     let structureTypeColors = null;
     function loadStructureModule() {
       structureLoading ??= Promise.all([
-        import("./structure-boxes.js?v=20"),
+        import("./structure-boxes.js?v=21"),
         fetch("/structure-types.json", {cache: "no-cache"}).then(response => response.json()).catch(() => ({})),
       ]).then(([module, types]) => {
         structureTypeColors = {...module.defaultTypeColors, ...(types?.types ?? {})};
@@ -11363,6 +11451,11 @@ createApp({
         reachX ? h("path", {key: "pins", class: "node-pins", "data-editor-only": "", d: "M" + (1 - reachX) + " " + (1 - reachY) + "h1M" + (reachX - 2) + " " + (reachY - 2) + "h1",
           stroke: "#000", "stroke-opacity": .004, "stroke-width": 1, fill: "none", "pointer-events": "none"}) : null,
         terminal() || webBox ? null : peerFrame,
+        // A csomópont fogható területe a kijelölő karikája (selectionOutline; 2026-12-14): a csomópont saját elemében, így a
+        // rétegrendje is az övé (dobozok alatt, vonalai fölött). A belé futó vonalak végei és találati sávjai elől a vászon
+        // elfogó kezelője adja neki a lenyomást (junctionUnder), távoli nézetben a karikánál nagyobb körből is.
+        junction ? h(outline, {key: "hit", "data-editor-only": "", ...dimensions, class: "junction-hit", fill: "transparent",
+          stroke: "transparent", "stroke-width": 4, "pointer-events": "all"}) : null,
         // Saját kijelölés látható felület nélküli objektumon (Free doboz, átlátszó kép, csomópont): vékony, nyugodt körvonal.
         // Keret nélküli témában (themeFrameless) a kitöltött dobozon sincs vastagodó keret, ezért ott is ez jelzi a kijelölést.
         ownSelected && !peerOwner && (junction || backgroundMode(node) === "free" || isImage(node) || themeFrameless())
@@ -11496,22 +11589,6 @@ createApp({
       }
       return directions;
     }
-    function renderJunctionHandles() {
-      // Transparent centers keep junctions reachable under the wires' wider hit areas.
-      const handles = orderedNodes.value.filter(isJunction).map(node => {
-        const drawn = drawnNode(node.id);
-        // Bő fogható terület: a kör körül nagyítástól független, 13 képpontos átlátszó sáv (a vonalvég fogantyúja fölött),
-        // így a csomópont könnyen kijelölhető; a vonalat távolabb, a hosszában is meg lehet fogni.
-        return h("circle", {key: node.id, "data-node": node.id,
-          cx: drawn.position.x, cy: drawn.position.y, r: drawn.width/2, fill: "transparent", stroke: "transparent",
-          "stroke-width": 26, "vector-effect": "non-scaling-stroke", "pointer-events": "all",
-          class: "junction-handle", onPointerdown: event => pressNode(event,node),
-          onContextmenu: event => context(event,"node",node.id),
-          onDblclick: event => { event.stopPropagation(); editObject("node",node.id,true); }});
-      });
-      return h("g", {"data-editor-only": ""}, handles);
-    }
-
     function renderArrow(head, color) {
       if (!head.visible) return null;
       return h("path", {class: "wire-arrow", stroke: "none", fill: color, "pointer-events": "none", d: arrowPath(head.transform)});
@@ -11798,7 +11875,6 @@ createApp({
         return [endpointHandle(props.edge, "source", from), endpointHandle(props.edge, "target", to)];
       },
     };
-    const JunctionHandles = {setup: () => () => renderJunctionHandles()};
     const HandleChunk = {props: {list: Array}, setup: props => () => props.list.map(edge => h(EdgeHandles, {key: edge.id, edge}))};
     const HandleLayer = {
       setup: () => {
@@ -11815,7 +11891,7 @@ createApp({
           return [h("g", {"data-editor-only": "", "data-endpoint-handles": ""}, [
             ...slices.map((list, i) => h(HandleChunk, {key: "handles/" + i, list})),
             h("g", {key: "selected-handles", class: "selected-handles"}, chosen.map(edge => h(EdgeHandles, {key: edge.id, edge}))),
-          ]), h(JunctionHandles)];
+          ])];
         };
       },
     };
@@ -12881,33 +12957,42 @@ createApp({
     const DomScene = {
       setup: () => () => {
         tally("scene");
-        const layers = wireLayers.value, children = [];
-        const wires = index => {
-          if (!layers[index].length) return;
+        const layers = wireLayers.value, children = [], count = orderedNodes.value.length, anchored = anchoredSlot();
+        // A Kiemelt dobozok és ami fölöttük áll (a Kiemelt doboz fölötti vonalak, mozgó és kijelölt vonalak, fogantyúk): `upper`.
+        const top = elevatedStart.value;
+        const layer = index => {
+          if (!layers[index]?.length) return;
           // Köztes rétegek (wireLayers): a konténer fölött futó vonalak (a konténer után, a tartalma alatt) és a kigörgetett
           // horgonyú vonalak a .web dobozuk alatt (sunkEdges). A réteg kulcsa a közvetlenül fölötte álló doboz.
-          const key = !index ? "wires/data" : index >= orderedNodes.value.length ? "wires/top" : "wires/under/" + orderedNodes.value[index].id;
-          children.push(h(WireLayer, {key: "layer/" + key, index, layerKey: key, flag: index > 0 && index >= top}));
+          const key = index === anchored ? "wires/anchored" : !index ? "wires/data" : index >= count ? "wires/top" : "wires/under/" + orderedNodes.value[index].id;
+          const position = layerPosition(index);
+          children.push(h(WireLayer, {key: "layer/" + key, index, layerKey: key, flag: position > 0 && position >= top}));
         };
-        // A Kiemelt dobozok és ami fölöttük áll (a Kiemelt doboz fölötti vonalak, mozgó és kijelölt vonalak, fogantyúk): `upper`.
-        const firstElevated = orderedNodes.value.findIndex(node => elevatedNodes.value.has(node.id));
-        const top = firstElevated >= 0 ? firstElevated : orderedNodes.value.length;
-        // A csomópontok (pötty és címke) minden vonal és doboz fölött: a beléjük futó vonalak végét a pötty takarja, a
-        // címkét semmi.
-        const junctions = [];
+        // A Kiemeltek előtti helyen a horgonyos réteg az ott álló többi vonal után jön.
+        const wires = index => { layer(index); if (index === top) layer(anchored); };
+        // A csomópontok (pötty és címke) a vonalaik fölött, a dobozok alatt (junctionSlots): a saját vonalaik legfelső
+        // rétege után, a következő doboz előtt. A kijelölés miatt felső rétegbe emelt vonalú csomópont (raisedJunctions)
+        // a felső vonalréteg fölé kerül, hogy a vonal akkor se takarja ki. A felső réteg jelzője (`upper`) a helye szerint
+        // jár, mint a dobozé: jelző nélkül a `z-index: 2`-es felső vonalrétegek alá kerülne (Safariban így látszott).
+        const slots = junctionSlots.value, lifted = raisedJunctions.value, placed = new Map(), raised = [];
+        for (const node of orderedNodes.value) {
+          if (!isJunction(node)) continue;
+          if (lifted.has(node.id)) { raised.push(h(NodeBox, {key: "node/" + node.id, node, upper: true})); continue; }
+          const slot = slots.get(node.id) ?? 0;
+          (placed.get(slot) ?? placed.set(slot, []).get(slot)).push(h(NodeBox, {key: "node/" + node.id, node, upper: slot >= top}));
+        }
         orderedNodes.value.forEach((node, index) => {
           wires(index);
           if (!index) children.push(h(MovingWires, {key: "wires/moving-low", low: true}));
-          // A csomópont a felső réteg jelzőjét is kapja: a vonalak felső rétege `z-index: 2` (app.css `.world > .upper`),
-          // jelző nélkül a DOM-sorrend hiába, a vonal fölé kerülne (Safariban így látszott).
-          if (isJunction(node)) junctions.push(h(NodeBox, {key: "node/" + node.id, node, upper: true}));
-          else children.push(h(NodeBox, {key: "node/" + node.id, node, upper: index >= top}));
+          if (placed.has(index)) children.push(...placed.get(index));
+          if (!isJunction(node)) children.push(h(NodeBox, {key: "node/" + node.id, node, upper: index >= top}));
         });
-        if (layers.length > 1 || !orderedNodes.value.length) wires(layers.length - 1);
+        wires(count);
         if (!orderedNodes.value.length) children.push(h(MovingWires, {key: "wires/moving-low", low: true}));
+        if (placed.has(count)) children.push(...placed.get(count));
         children.push(h(MovingWires, {key: "wires/moving"}));
         children.push(h(RaisedWires, {key: "wires/raised"}));
-        children.push(...junctions);
+        children.push(...raised);
         // A fogantyúk egy csoportban: a réteg SVG-je maga nem fog egeret (app.css .world-svg), a közvetlen csoportjai igen.
         children.push(worldSvg("handles", "handle-layer", [h("g", [h(HandleLayer, {key: "handles"})])], true));
         children.push(h(EdgeLabelEdit, {key: "edge-label-edit"}));

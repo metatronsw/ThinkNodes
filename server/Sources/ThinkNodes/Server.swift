@@ -208,7 +208,7 @@ private func authenticatedUser(_ data: SessionData, store: WorksheetStore) throw
         let settings = try store.settings()
         var tester = User(name: name, role: .admin, passwordHash: "", avatar: settings.preferences?[name]?.avatar)
         tester.color = settings.color(for: name)
-        tester.adminMessages = try store.adminMessages().reduce(0) { $0 + $1.count }
+        tester.adminMessages = try store.adminMessages(for: name).reduce(0) { $0 + $1.count }
         return tester
     }
     guard let name = data["user"], var user = try store.user(named: name),
@@ -216,7 +216,7 @@ private func authenticatedUser(_ data: SessionData, store: WorksheetStore) throw
     // Google-lal indult munkamenet: csak addig él, amíg ugyanaz a Google-fiók tartozik a felhasználóhoz.
     if let google = data["google"], google != user.google { return nil }
     // Adminnak: a fejléc jelvénye (hány jelzés vár).
-    if user.role == .admin { user.adminMessages = try store.adminMessages().reduce(0) { $0 + $1.count } }
+    if user.role == .admin { user.adminMessages = try store.adminMessages(for: user.name).reduce(0) { $0 + $1.count } }
     return user
 }
 
@@ -800,6 +800,8 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
         }
         try await signIn(req, user: user)
         live.signedIn(user.name)
+        // A Google-fiókhoz kötött felhasználó jelszavas belépéskor is a profilképét kapja avatarnak (a tárolt képcímmel).
+        if let google, user.google != nil { googlePhotoAfterSignIn(req, name: user.name, picture: nil, google: google, store: store, live: live) }
         return redirect(next)
     }
 
@@ -4350,7 +4352,7 @@ private func sitemapPage(_ req: Request, tree: FolderTree, selected: WorksheetPa
     return htmlPage(title: folder.name, body: """
         \(siteHeader(path: folder.folderURL, project: folder.name, user: session.user, csrf: session.csrf, canEdit: access.editable, up: parentFolder, labels: labels))
         <script type="module" src="/sitemap.js?v=42"></script>
-        <script type="module" src="/account.js?v=4"></script>
+        <script type="module" src="/account.js?v=5"></script>
         <main class="shell sitemap" id="sitemap" data-csrf="\(token(req))" data-folder="\(folder.folderURL)" data-editable="\(access.editable)" data-manage="\(access.manageable)" data-member="\(session.user != nil)"\(uploadDenied)>
           \(document)
           <div class="sitemap-columns">
@@ -4679,28 +4681,29 @@ private func configureAdmin(_ app: any RoutesBuilder, store: WorksheetStore, liv
                 <main class="shell narrow"><h1>Első beállítás</h1>\(form)</main>
                 """)
         }
-        guard let user = identity.user, let csrf = identity.csrf else { return redirect("/login?next=/admin") }
+        guard var user = identity.user, let csrf = identity.csrf else { return redirect("/login?next=/admin") }
         guard user.role == .admin else { throw Abort(.forbidden) }
+        // A megnyitás olvasottá teszi a JavaScript-kérelmeket: a fejléc jelvénye (már ezen a lapon is) csak az újakat számolja.
+        try store.markAdminSeen(user.name)
+        let messages = try store.adminMessages(for: user.name)
+        user.adminMessages = messages.reduce(0) { $0 + $1.count }
         let settings = try store.settings()
-        let legacy = try await req.application.threadPool.runIfActive { store.legacyNames() }
         let raster = (ServerRaster.shared.status(), try await req.application.threadPool.runIfActive { store.rasterProjects() })
         return adminPage(users: users, settings: settings, requests: try store.accessRequests(),
-                         messages: try store.adminMessages(), webApprovals: store.webScripts.pending(),
+                         messages: messages, webApprovals: store.webScripts.pending(),
                          disk: store.alerts.disk(), saveFailures: store.alerts.saveFailures,
                          deleted: store.deletedProjects(), user: user, csrf: csrf,
                          dataDirectoryPath: store.dataDirectoryPath, google: google, updates: updates,
-                         legacyNames: legacy, renamed: req.query[Int.self, at: "ok"],
                          restoreFailure: req.query[String.self, at: "restore"].map { (id: $0, taken: req.query[String.self, at: "err"] == "taken",
                                                                                          name: req.query[String.self, at: "name"] ?? "") },
                          raster: raster, tokens: mcp.all, tokensRevoked: req.query[Int.self, at: "tokens"],
                          mcp: (mcp.enabled, req.query[String.self, at: "mcp"]),
-                         presence: adminPresenceSection(live: live, store: store),
-                         photoChecked: Dictionary(uniqueKeysWithValues: users.compactMap { account in store.photoChecked(of: account.name).map { (account.name, $0) } }),
-                         logins: Dictionary(uniqueKeysWithValues: users.compactMap { account in live.logins.entry(account.name).map { (account.name, $0) } }),
-                         online: Set(live.recentActivity().keys))
+                         presence: adminPresence(live: live, store: store),
+                         photoChecked: Dictionary(uniqueKeysWithValues: users.compactMap { account in store.photoChecked(of: account.name).map { (account.name, $0) } }))
     }
 
-    // Az admin „Jelenlévők” szakasza önmagában (HTML-darab): az admin-presence.js 10 mp-enként kéri le (látható fülön).
+    // Az admin Felhasználók jelenléti cellái egy darabban (adminPresence): az admin-presence.js a `presence` csatorna
+    // változásakor kéri le (látható fülön), és soronként cseréli őket.
     app.get("admin", "presence") { req async throws -> Response in
         _ = try requireAdmin(req, store: store)
         let section = try await req.application.threadPool.runIfActive { adminPresenceSection(live: live, store: store) }
@@ -4743,7 +4746,7 @@ private func configureAdmin(_ app: any RoutesBuilder, store: WorksheetStore, liv
         try verify(req, token: form.csrf)
         try store.setServerRaster(form.enabled == "on", processes: form.processes, queue: form.queue)
         live.accountChanged()
-        return redirect("/admin#server-raster")
+        return redirect("/admin#project-permissions")
     }
     app.post("admin", "raster", "project") { req async throws -> Response in
         struct Form: Content { var project: String; var csrf: String }
@@ -4755,7 +4758,7 @@ private func configureAdmin(_ app: any RoutesBuilder, store: WorksheetStore, liv
             try store.manage(WorksheetPath([form.project]), operation: DocumentAction(scope: "project", action: "raster"), user: admin, unlocks: identity.unlocks)
         }
         live.accountChanged()
-        return redirect("/admin#server-raster")
+        return redirect("/admin#project-permissions")
     }
 
     app.post("admin", "settings") { req -> Response in
@@ -4854,7 +4857,7 @@ private func configureAdmin(_ app: any RoutesBuilder, store: WorksheetStore, liv
         if let project = form.path.split(separator: "/").first, let path = try? WorksheetPath([String(project)]) {
             live.pages.publish(.structure, at: path)
         }
-        return redirect("/admin#web-approvals")
+        return redirect("/admin#project-permissions")
     }
 
     app.post("admin", "save-failures", "clear") { req async throws -> Response in
@@ -4903,18 +4906,6 @@ private func configureAdmin(_ app: any RoutesBuilder, store: WorksheetStore, liv
         return redirect("/admin#deleted-projects")
     }
 
-    // Egyszeri névátállítás (admin): minden projekt, mappa és lap fizikai neve ASCII-ra; a régi név a megjelenített név.
-    app.post("admin", "migrate-names") { req async throws -> Response in
-        struct Form: Content { var csrf: String; var confirm: String? }
-        _ = try requireAdmin(req, store: store)
-        let form = try req.content.decode(Form.self)
-        try verify(req, token: form.csrf)
-        guard form.confirm == "on" else { throw Abort(.badRequest, reason: "Az átállításhoz be kell jelölni a megerősítést.") }
-        let changes = try await req.application.threadPool.runIfActive { try live.migrateNames() }
-        req.logger.notice("Name migration: \(changes.count) renamed: \(changes.map { $0.from + " → " + $0.to }.joined(separator: ", "))")
-        return redirect("/admin?ok=\(changes.count)#name-migration")
-    }
-
     app.delete("api", "worksheet", "**") { req async throws -> Response in
         _ = try requireAdmin(req, store: store)
         try verify(req, token: req.headers.first(name: "X-CSRF-Token"))
@@ -4929,19 +4920,19 @@ private func configureAdmin(_ app: any RoutesBuilder, store: WorksheetStore, liv
 private func adminPage(users: [User], settings: SiteSettings, requests: (pending: [AccessRequest], rejected: [String]),
                        messages: [AdminMessage], webApprovals: [WebScripts.Pending] = [],
                        disk: SystemAlerts.Disk? = nil, saveFailures: [SystemAlerts.SaveFailure] = [], deleted: [WorksheetStore.DeletedProject], user: User, csrf: String,
-                       dataDirectoryPath: String, google: Bool, updates: PageUpdates.Subscription, legacyNames: [String] = [], renamed: Int? = nil,
+                       dataDirectoryPath: String, google: Bool, updates: PageUpdates.Subscription,
                        restoreFailure: (id: String, taken: Bool, name: String)? = nil,
                        raster: (status: RasterStatus, projects: [(name: String, title: String, allowed: Bool)])? = nil,
                        tokens: [String: [McpAccess.Token]] = [:], tokensRevoked: Int? = nil,
-                       mcp: (enabled: Bool, changed: String?) = (false, nil), presence: String = "",
-                       photoChecked: [String: Date] = [:], logins: [String: LoginLog.Entry] = [:], online: Set<String> = []) -> Response {
+                       mcp: (enabled: Bool, changed: String?) = (false, nil), presence: AdminPresence = AdminPresence(),
+                       photoChecked: [String: Date] = [:]) -> Response {
     let photoDates = DateFormatter()
     photoDates.locale = Locale(identifier: "hu_HU")
     photoDates.dateFormat = "yyyy. MM. dd. HH:mm"
     // AI-hozzáférés (MCP): a végpont kapcsolója (a tokeneket a felhasználók a Fiókom → AI-hozzáférés oldalon készítik).
-    let mcpPanel = """
-        <section class="panel admin-panel" id="mcp-endpoint">
-          <h2>AI-hozzáférés (MCP)</h2>
+    let mcpBlock = """
+        <div class="access-block" id="mcp-endpoint">
+          <h3>AI-hozzáférés (MCP)</h3>
           \(mcp.changed.map { "<p class=\"muted\" role=\"status\">Az MCP-végpont \($0 == "on" ? "bekapcsolva" : "kikapcsolva").</p>" } ?? "")
           <form method="post" action="/admin/mcp" class="stack">
             \(csrfInput(csrf))
@@ -4949,7 +4940,7 @@ private func adminPage(users: [User], settings: SiteSettings, requests: (pending
             <button class="button primary" type="submit">\(uiIcon("save"))Mentés</button>
           </form>
           <p class="muted">A végpont címe <code>/mcp</code>; alapból bekapcsolva. Kikapcsolva egyetlen token sem működik. Egy token a felhasználó összes projektjére szól (ahol a projekt beállításában az AI-hozzáférés nincs kikapcsolva). A tokenek a <a href="#users">Felhasználók</a> szekcióban látszanak és törölhetők; újat mindenki a <a href="/account/mcp">Fiókom → AI-hozzáférés</a> oldalon készít.</p>
-        </section>
+        </div>
         """
     // Szekciójelvény: az a szekció kapja, amelyikben elintézendő tétel van (ezek adják össze a fejléc Admin gombjának
     // piros számát; AdminMessage).
@@ -5019,7 +5010,7 @@ private func adminPage(users: [User], settings: SiteSettings, requests: (pending
         """
     }.joined()
     let deletedPanel = deleted.isEmpty ? "" : """
-        <section class="panel admin-panel" id="deleted-projects">
+        <section class="panel admin-panel admin-wide" id="deleted-projects">
           <h2>Törölt projektek <small class="muted">\(deleted.count)</small></h2>
           <p class="muted">A törölt projektek a projektmappa <code>.trash</code> mappájában vannak. A visszaállítás az eredeti néven történik, vagy – ha megadsz új nevet (pl. mert az eredeti közben foglalt lett) – azon; a végleges törlés nem vonható vissza.</p>
           \(deletedRows)
@@ -5031,23 +5022,6 @@ private func adminPage(users: [User], settings: SiteSettings, requests: (pending
               <button class="button danger" type="submit" name="action" value="empty" data-purge disabled>\(uiIcon("trash"))Lomtár ürítése</button>
             </span>
           </form>
-        </section>
-        """
-    // Egyszeri névátállítás: ha van még nem ASCII nevű projekt, mappa vagy lap (vagy most futott le).
-    let legacyList = legacyNames.prefix(40).map { "<li><code>\(escaped($0))</code></li>" }.joined()
-    let namePanel = legacyNames.isEmpty && renamed == nil ? "" : """
-        <section class="panel admin-panel admin-wide" id="name-migration">
-          <h2>Mappa- és fájlnevek ASCII-ra</h2>
-          \(renamed.map { "<p role=\"status\"><strong>Kész: \($0) név átállítva.</strong></p>" } ?? "")
-          \(legacyNames.isEmpty ? "<p class=\"muted\">Minden projekt, mappa és lap neve ASCII.</p>" : """
-            <p>\(legacyNames.count) projekt, mappa vagy lap neve ékezetes, nagybetűs vagy szóközös – a címükben százalékos kódolás van. Az átállítás a fizikai nevüket ASCII-ra cseréli (kisbetű, ékezet nélkül, a szóköz <code>_</code>), a régi név a megjelenített név marad; a laplinkek az új címre mutatnak, a régi címek átirányítanak. A nyitott szerkesztők kapcsolata lezárul.</p>
-            <ul class="muted">\(legacyList)\(legacyNames.count > 40 ? "<li>… és még \(legacyNames.count - 40)</li>" : "")</ul>
-            <form method="post" action="/admin/migrate-names" class="rejected-request">
-              \(csrfInput(csrf))
-              <label class="check"><input type="checkbox" name="confirm" data-enables="purge">Megerősítem</label>
-              <button class="button primary" type="submit" data-purge disabled>Átállítás</button>
-            </form>
-            """)
         </section>
         """
     // Adminisztrátori jelzések (AdminMessage): a fejléc jelvénye ide vezet.
@@ -5079,69 +5053,97 @@ private func adminPage(users: [User], settings: SiteSettings, requests: (pending
         let parts = path.split(separator: "/").map(String.init)
         return "/" + (parts.dropLast().map(WorksheetPath.encodeSegment) + [encodeWebAsset(parts.last ?? "")]).joined(separator: "/") + "/"
     }
-    let approvalRows = webApprovals.map { entry in
+    // Egy jóváhagyásra váró .web oldal a projekt sorában: az oldal (új lapon; a szkriptjei nem futnak), a szkriptfájlok
+    // forrása és a Jóváhagyás gomb (az ujjlenyomatra szól).
+    func approvalItem(_ entry: WebScripts.Pending) -> String {
         let page = webPageURL(entry.path)
         let files = entry.scripts.map { file in
             "<a href=\"\(escaped(page + file.split(separator: "/").map { encodeWebAsset(String($0)) }.joined(separator: "/")))\" target=\"_blank\" rel=\"noopener\"><code>\(escaped(file))</code></a>"
         }.joined(separator: " ") + (entry.scriptCount > entry.scripts.count ? " … és még \(entry.scriptCount - entry.scripts.count)" : "")
+        let inner = entry.path.split(separator: "/").dropFirst().joined(separator: "/")
         return """
-        <form method="post" action="/admin/web-approve" class="rejected-request web-approval">
+        <li><form method="post" action="/admin/web-approve" class="permission-web">
           \(csrfInput(csrf))<input type="hidden" name="path" value="\(escaped(entry.path))"><input type="hidden" name="fingerprint" value="\(escaped(entry.fingerprint))">
-          <span><a href="\(escaped(page))" target="_blank" rel="noopener"><strong>\(escaped(entry.path))</strong></a> <small class="muted">\(day.string(from: Date(timeIntervalSince1970: entry.date)))\(entry.external == true ? " · külső forrást használ" : "")</small><br><small>\(files)</small></span>
-          <span class="deleted-actions"><button class="button primary" type="submit">\(uiIcon("code"))Jóváhagyás</button></span>
-        </form>
+          <span class="permission-web-page"><a href="\(escaped(page))" target="_blank" rel="noopener"><strong>\(escaped(inner.isEmpty ? entry.path : inner))</strong></a>
+            <small class="muted">\(day.string(from: Date(timeIntervalSince1970: entry.date)))\(entry.external == true ? " · külső forrást használ" : "")</small>
+            <small class="permission-web-files">\(files)</small></span>
+          <button class="button small primary" type="submit" title="A JavaScript és a külső elérés engedélyezése ennek az oldalnak">\(uiIcon("code"))JavaScript jóváhagyása</button>
+        </form></li>
         """
-    }.joined()
+    }
+    let approvalsByProject = Dictionary(grouping: webApprovals) { String($0.path.split(separator: "/").first ?? "") }
     // Szerveres .web-raszterezés (ServerRaster.swift, docs/szerver-raszter-plan.md): kapcsoló, a renderelő állapota, a
     // projektenkénti engedély és az utolsó hibák – hogy látszódjon, miért nem a szerveren készül egy kép.
-    let rasterPanel: String = {
-        guard let raster else { return "" }
-        let on = settings.serverRaster == true, status = raster.status
+    // Projekt engedélyek (2026-12-14): a szerveres raszterezés és a .web oldalak JavaScript-jóváhagyása egy szekcióban.
+    // Felül a raszterezés szerverszintű beállításai, alatta projektenként egy sor: a raszterezés engedélye (gomb) és a
+    // projekt jóváhagyásra váró .web oldalai (oldalanként egy Jóváhagyás gomb). A fejléc jelvénye a lap megnyitásakor
+    // olvasottá válik (`WorksheetStore.markAdminSeen`); a várakozó oldalakat a sorok jelzik.
+    let permissionsPanel: String = {
+        let projects = raster?.projects ?? []
+        let known = Set(projects.map(\.name))
         let time = DateFormatter()
         time.dateFormat = "MM.dd. HH:mm:ss"
-        let binary = status.binary.map { "<code>\(escaped($0))</code>" + (status.version.map { " <small class=\"muted\">\(escaped($0))</small>" } ?? "") }
-            ?? "<strong>nincs telepítve</strong> – a szerveren a <code>deploy/install.sh</code> telepíti (chromium-headless), vagy a <code>THINKNODES_CHROMIUM</code> változó adja meg"
-        let processes = status.processes.isEmpty ? "nincs futó folyamat"
-            : status.processes.map { "\(escaped($0.project)): " + ($0.busy ? "dolgozik" : "tétlen \($0.idleSeconds) mp") + ($0.queued > 0 ? ", \($0.queued) vár" : "") }.joined(separator: " · ")
-        let projectRows = raster.projects.map { project in
-            """
-            <form method="post" action="/admin/raster/project" class="deleted-row">
-              \(csrfInput(csrf))<input type="hidden" name="project" value="\(escaped(project.name))">
-              <span><strong>\(escaped(project.title))</strong>\(project.title != project.name ? " <small class=\"muted\">\(escaped(project.name))</small>" : "") – \(project.allowed ? "engedélyezve" : "nincs engedélyezve")</span>
-              <span class="deleted-actions"><button class="button\(project.allowed ? "" : " primary")" type="submit">\(project.allowed ? "Tiltás" : "Engedélyezés")</button></span>
-            </form>
-            """
-        }.joined()
-        let problems = status.problems.isEmpty ? "" : "<details class=\"new-account\"><summary>Utolsó hibák (\(status.problems.count))</summary><ul>" +
-            status.problems.map { "<li><small class=\"muted\">\(time.string(from: $0.at))</small> \(escaped($0.project)): \(escaped($0.reason))</li>" }.joined() + "</ul></details>"
+        func row(name: String, title: String, allowed: Bool?) -> String {
+            let pending = approvalsByProject[name] ?? []
+            let rasterButton = allowed.map { allowed in """
+                <form method="post" action="/admin/raster/project" class="permission-raster">
+                  \(csrfInput(csrf))<input type="hidden" name="project" value="\(escaped(name))">
+                  <button class="button small\(allowed ? " is-on" : "")" type="submit" aria-pressed="\(allowed)" \
+                title="\(allowed ? "Szerveres raszterezés engedélyezve – kattintásra tiltás" : "Szerveres raszterezés nincs engedélyezve – kattintásra engedélyezés")">\
+                \(uiIcon("camera"))Raszterezés: \(allowed ? "engedélyezve" : "tiltva")</button>
+                </form>
+                """ } ?? ""
+            return """
+                <div class="permission-row\(pending.isEmpty ? "" : " is-waiting")" data-project="\(escaped(name))">
+                  <div class="permission-head">
+                    <span class="permission-name"><strong>\(escaped(title))</strong>\(title != name ? " <small class=\"muted\">\(escaped(name))</small>" : "")\
+                \(pending.isEmpty ? "" : " <small class=\"permission-waiting\">\(pending.count) oldal vár jóváhagyásra</small>")</span>
+                    \(rasterButton)
+                  </div>
+                  \(pending.isEmpty ? "" : "<ul class=\"permission-webs\" aria-label=\"Jóváhagyásra váró oldalak · \(escaped(title))\">\(pending.map(approvalItem).joined())</ul>")
+                </div>
+                """
+        }
+        let rows = projects.map { row(name: $0.name, title: $0.title, allowed: $0.allowed) }.joined()
+            + approvalsByProject.keys.filter { !known.contains($0) }.sorted().map { row(name: $0, title: $0, allowed: nil) }.joined()
+        let settingsBlock: String = {
+            guard let raster else { return "" }
+            let on = settings.serverRaster == true, status = raster.status
+            let binary = status.binary.map { "<code>\(escaped($0))</code>" + (status.version.map { " <small class=\"muted\">\(escaped($0))</small>" } ?? "") }
+                ?? "<strong>nincs telepítve</strong> – a szerveren a <code>deploy/install.sh</code> telepíti (chromium-headless), vagy a <code>THINKNODES_CHROMIUM</code> változó adja meg"
+            let processes = status.processes.isEmpty ? "nincs futó folyamat"
+                : status.processes.map { "\(escaped($0.project)): " + ($0.busy ? "dolgozik" : "tétlen \($0.idleSeconds) mp") + ($0.queued > 0 ? ", \($0.queued) vár" : "") }.joined(separator: " · ")
+            let problems = status.problems.isEmpty ? "" : "<details class=\"new-account\"><summary>Utolsó hibák (\(status.problems.count))</summary><ul>" +
+                status.problems.map { "<li><small class=\"muted\">\(time.string(from: $0.at))</small> \(escaped($0.project)): \(escaped($0.reason))</li>" }.joined() + "</ul></details>"
+            return """
+                <details class="new-account permission-settings"\(on ? "" : " open")>
+                  <summary class="button"><span>Szerveres raszterezés</span> <small class="muted">.web képek · \(on ? "bekapcsolva" : "kikapcsolva")</small></summary>
+                  <p class="muted">Bekapcsolva a .web dobozok képét (pillanatkép, passzív kép, bélyegkép) a szerveren futó fej nélküli Chrome készíti a böngészőbeli képkészítés helyett – csak a lent engedélyezett projektekben. Ilyenkor a .web oldal JavaScriptje a szerveren is fut (a képet kérő szerkesztő jogával, csak a saját szerver felé). Ha a szerver éppen nem tudja elkészíteni a képet, a szerkesztő a böngészős módszerre vált, és kiírja az okot.</p>
+                  <form method="post" action="/admin/raster" class="stack">
+                    \(csrfInput(csrf))
+                    <label class="check"><input type="checkbox" name="enabled"\(on ? " checked" : "")>Szerveres raszterezés bekapcsolva</label>
+                    <label>Összesen: egyszerre legfeljebb ennyi Chrome-folyamat fut (1–\(ServerRaster.processCeiling))
+                      <input type="number" name="processes" min="1" max="\(ServerRaster.processCeiling)" step="1" value="\(ServerRaster.shared.limits.processes)" required></label>
+                    <label>Projektenként: legfeljebb ennyi kép várhat a sorban (1–\(ServerRaster.queueCeiling)); projektenként egy folyamat, egyszerre egy kép készül
+                      <input type="number" name="queue" min="1" max="\(ServerRaster.queueCeiling)" step="1" value="\(ServerRaster.shared.limits.queue)" required></label>
+                    <p class="muted">Ha a korlát betelt, a szerkesztő kiírja az okot, és a képet a böngésző készíti el.</p>
+                    <button class="button primary" type="submit">\(uiIcon("save"))Mentés</button>
+                  </form>
+                  <p>Renderelő: \(binary)<br>Folyamatok (legfeljebb \(ServerRaster.shared.limits.processes), projektenként egy; soronként legfeljebb \(ServerRaster.shared.limits.queue) várakozó kép): \(processes)<br>Elkészült képek: \(status.made)\(status.made > 0 ? ", átlagosan \(status.averageMs) ms" : "")</p>
+                  \(problems)
+                </details>
+                """
+        }()
+        guard raster != nil || !webApprovals.isEmpty else { return "" }
         return """
-            <section class="panel admin-panel admin-wide" id="server-raster">
-              <h2>Szerveres raszterezés <small class="muted">.web képek</small></h2>
-              <p class="muted">Bekapcsolva a .web dobozok képét (pillanatkép, passzív kép, bélyegkép) a szerveren futó fej nélküli Chrome készíti a böngészőbeli képkészítés helyett – csak az itt engedélyezett projektekben. Ilyenkor a .web oldal JavaScriptje a szerveren is fut (a képet kérő szerkesztő jogával, csak a saját szerver felé). Ha a szerver éppen nem tudja elkészíteni a képet, a szerkesztő a böngészős módszerre vált, és kiírja az okot.</p>
-              <form method="post" action="/admin/raster" class="stack">
-                \(csrfInput(csrf))
-                <label class="check"><input type="checkbox" name="enabled"\(on ? " checked" : "")>Szerveres raszterezés bekapcsolva</label>
-                <label>Összesen: egyszerre legfeljebb ennyi Chrome-folyamat fut (1–\(ServerRaster.processCeiling))
-                  <input type="number" name="processes" min="1" max="\(ServerRaster.processCeiling)" step="1" value="\(ServerRaster.shared.limits.processes)" required></label>
-                <label>Projektenként: legfeljebb ennyi kép várhat a sorban (1–\(ServerRaster.queueCeiling)); projektenként egy folyamat, egyszerre egy kép készül
-                  <input type="number" name="queue" min="1" max="\(ServerRaster.queueCeiling)" step="1" value="\(ServerRaster.shared.limits.queue)" required></label>
-                <p class="muted">Ha a korlát betelt, a szerkesztő kiírja az okot, és a képet a böngésző készíti el.</p>
-                <button class="button primary" type="submit">\(uiIcon("save"))Mentés</button>
-              </form>
-              <p>Renderelő: \(binary)<br>Folyamatok (legfeljebb \(ServerRaster.shared.limits.processes), projektenként egy; soronként legfeljebb \(ServerRaster.shared.limits.queue) várakozó kép): \(processes)<br>Elkészült képek: \(status.made)\(status.made > 0 ? ", átlagosan \(status.averageMs) ms" : "")</p>
-              <h3>Projektek</h3>
-              \(projectRows.isEmpty ? "<p class=\"muted\">Nincs projekt.</p>" : projectRows)
-              \(problems)
+            <section class="panel admin-panel admin-wide" id="project-permissions">
+              <h2>Projekt engedélyek\(webApprovals.isEmpty ? "" : " <small class=\"muted\">· \(webApprovals.count) oldal vár jóváhagyásra</small>")</h2>
+              <p class="muted">Projektenként egy sor. <strong>Raszterezés</strong>: a projekt .web képeit a szerver készítheti (ha a szerveres raszterezés be van kapcsolva). <strong>JavaScript jóváhagyása</strong>: a nem adminisztrátor által feltöltött .web oldal JavaScriptet futtathat és külső címről tölthet be (CDN, webbetű, kép); jóváhagyásig ezek nélkül látszik. A szkript a néző jogával olvashatja a projekt fájljait és külső címre is küldhet adatot – jóváhagyás előtt nézd meg a fájlokat. Ha a tartalom később változik, újra jóváhagyásra vár.</p>
+              \(settingsBlock)
+              <div class="permission-list">\(rows.isEmpty ? "<p class=\"muted\">Nincs projekt.</p>" : rows)</div>
             </section>
             """
     }()
-    let approvalPanel = webApprovals.isEmpty ? "" : """
-        <section class="panel admin-panel admin-wide" id="web-approvals">
-          <h2>Jóváhagyásra váró weboldalak <small class="muted">JavaScript és külső elérés</small>\(sectionBadge(.webScripts))</h2>
-          <p class="muted">Ezekben a .web oldalakban JavaScript van, vagy külső címről töltenek be valamit (CDN, pl. Tailwind; webbetű, kép, stíluslap), és nem adminisztrátor töltötte fel őket. Jóváhagyásig a szkriptjeik nem futnak és külső forrást nem érnek el (az oldal ezek nélkül látszik). A jóváhagyás egyszerre engedi a szkriptet és a külső elérést: a szkript a néző jogával olvashatja a projekt fájljait, és külső címre is küldhet adatot – jóváhagyás előtt nézd meg a fájlokat. Ha a tartalom később változik, újra jóváhagyásra vár.</p>
-          \(approvalRows)
-        </section>
-        """
     let requestPanel = requests.pending.isEmpty && requests.rejected.isEmpty && !(google && access.requests) ? "" : """
         <section class="panel admin-panel admin-wide" id="access-requests">
           <h2>Hozzáférési kérelmek\(sectionBadge(.accessRequests))</h2>
@@ -5183,27 +5185,13 @@ private func adminPage(users: [User], settings: SiteSettings, requests: (pending
             """)
         </form>
         """
-    // Az utolsó belépés és a bejelentkezett idő (LoginLog): a belépéstől a kilépésig, illetve az utolsó kérésig; aki
-    // most is aktív (15 percen belül kérése volt, és nem lépett ki), annál „most is bent”.
-    func loginLine(_ name: String) -> String {
-        guard let entry = logins[name] else { return "<small class=\"user-login muted\">Még nem lépett be (a napló 2026-12-13 óta)</small>" }
-        let now = online.contains(name) && entry.out != true
-        var parts: [String] = []
-        if let login = entry.login {
-            parts.append("Utolsó belépés: " + photoDates.string(from: Date(timeIntervalSince1970: login)))
-            if let duration = entry.duration { parts.append((now ? "eddig " : "") + loginDuration(duration)) }
-        } else {
-            parts.append("Utoljára aktív: " + photoDates.string(from: Date(timeIntervalSince1970: entry.seen)))
-        }
-        if now { parts.append("most is bent") }
-        return "<small class=\"user-login muted\"\(now ? " data-online" : "")>" + escaped(parts.joined(separator: " · ")) + "</small>"
-    }
     let accountRows = users.map { account in
         let currentAvatar = settings.preferences?[account.name]?.avatar ?? 1
         let explicitColor = settings.preferences?[account.name]?.color
         let currentColor = settings.color(for: account.name)
         let photo = settings.photoAddress(of: account.name)
-        let avatarIcon = avatarMarkup(currentAvatar, color: currentColor, photo: photo)
+        // A Google-fotó keret nélkül, az ikonokkal azonos méretben (2026-12-14).
+        let avatarIcon = avatarMarkup(currentAvatar, color: currentColor, photo: photo, framed: false)
         // A Google-profilkép állapota a párbeszédablakban: mikor ellenőrizte a szerver utoljára (belépéskor frissül).
         let photoNote = photo == nil ? "" : "<p class=\"muted account-hint\">Avatarja a Google-profilképe"
             + (photoChecked[account.name].map { "; utoljára ellenőrizve: " + photoDates.string(from: $0) } ?? "") + ". Ikon választásával a kép törlődik.</p>"
@@ -5229,53 +5217,50 @@ private func adminPage(users: [User], settings: SiteSettings, requests: (pending
               </dialog>
               <form method="post" action="/admin/users" class="\(fieldsClass) user-fields">
                 \(csrfInput(csrf))<input type="hidden" name="name" value="\(escaped(account.name))">
-                <strong class="user-name">\(escaped(account.name))\(user.name == account.name ? " <small class=\"muted\">(te)</small>" : "")\(loginLine(account.name))</strong>
+                <strong class="user-name">\(escaped(account.name))\(user.name == account.name ? " <small class=\"muted\">(te)</small>" : "")</strong>
                 \(userField("role", "Szerepkör", roles(account.role)))
                 \(userField("pass", "Új jelszó", "<input name=\"password\" type=\"password\" autocomplete=\"new-password\" minlength=\"10\" placeholder=\"Új jelszó\">"))
                 \(google ? userField("google", "Google-fiók", "<input name=\"google\" type=\"email\" autocomplete=\"off\" maxlength=\"254\" value=\"\(escaped(account.google ?? ""))\" placeholder=\"Google-fiók\">") : "")
                 <button class="button small user-save" type="submit">\(uiIcon("save"))Mentés</button>
               </form>
               \(delete)
+              \(presence.cells[account.name] ?? "")
             </div>\(tokenRows(account.name))
             """
     }.joined()
+    // Fülek (2026-12-14): a szakaszok fülenként (admin-tabs.js); a régi horgonyok (`#users`, `#project-permissions`, …) a
+    // tartalmazó fület nyitják. Szkript nélkül minden fül látszik egymás alatt, a fülsor ugrólinkként működik.
+    let overviewTab = messagePanel + systemPanel
+    func tabLink(_ id: String, _ label: String, _ extra: String = "") -> String {
+        "<a class=\"admin-tab-link\" id=\"tab-\(id)-link\" href=\"#tab-\(id)\">\(label)\(extra)</a>"
+    }
+    let overviewCount = messages.reduce(0) { $0 + $1.count }
+    let tabBar = "<nav class=\"admin-tabs\" aria-label=\"Beállítások szakaszai\">"
+        + (overviewTab.isEmpty ? "" : tabLink("teendok", "Teendők", overviewCount == 0 ? "" : " <span class=\"section-badge\">\(overviewCount > 99 ? "99+" : String(overviewCount))</span>"))
+        + tabLink("felhasznalok", "Felhasználók", " <small>\(users.count)</small>")
+        + tabLink("hozzaferesek", "Hozzáférések", sectionBadge(.accessRequests))
+        + tabLink("engedelyek", "Projekt engedélyek", webApprovals.isEmpty ? "" : " <small class=\"admin-tab-waiting\">\(webApprovals.count)</small>")
+        + (deletedPanel.isEmpty ? "" : tabLink("torolt", "Törölt projektek", " <small>\(deleted.count)</small>"))
+        + "</nav>"
     return htmlPage(title: "Beállítások", body: """
         \(siteHeader(user: user, csrf: csrf, showAdminLogout: true))
         <script type="module" src="/admin-avatars.js?v=3"></script>
-        <script type="module" src="/admin-presence.js?v=2"></script>
+        <script type="module" src="/admin-presence.js?v=3"></script>
         <script type="module" src="/inplace-forms.js?v=2"></script>
+        <script type="module" src="/admin-tabs.js?v=1"></script>
         <main class="shell admin-shell" data-inplace=".admin-shell, .site-header .header-actions">
           <h1>Beállítások</h1>
+          \(tabBar)
           <div class="admin-columns">
-          \(messagePanel)
-          \(presence)
-          \(systemPanel)
-          <section class="panel admin-panel">
-            <h2>Hozzáférés</h2>
-            <form method="post" action="/admin/settings" class="stack">
-              \(csrfInput(csrf))
-              <label class="check"><input type="checkbox" name="requireLogin"\(settings.requireLogin ? " checked" : "")>Megtekintéshez is szükséges bejelentkezni</label>
-              \(accessFields)
-              <button class="button primary" type="submit">\(uiIcon("save"))Beállítások mentése</button>
-            </form>
-          </section>
-          <section class="panel admin-panel">
-            <h2>Projektmappa</h2>
-            <p>Az aktív projektadatok teljes elérési útja:</p>
-            <code class="admin-path">\(escaped(dataDirectoryPath))</code>
-          </section>
-          \(approvalPanel)
-          \(mcpPanel)
-          \(rasterPanel)
-          \(requestPanel)
-          \(namePanel)
-          \(deletedPanel)
-          <section class="panel admin-panel admin-users\(deleted.isEmpty ? " admin-wide" : "")" id="users">
-            <h2>Felhasználók <small class="muted">\(users.count)</small></h2>
+          \(overviewTab.isEmpty ? "" : "<div class=\"admin-tab\" id=\"tab-teendok\" aria-labelledby=\"tab-teendok-link\">" + overviewTab + "</div>")
+          <div class="admin-tab" id="tab-felhasznalok" aria-labelledby="tab-felhasznalok-link">
+          <section class="panel admin-panel admin-users admin-wide" id="users" \(presence.feed)>
+            <h2>Felhasználók <small class="muted">\(users.count)</small> \(presence.countLabel)</h2>
             <div class="user-table\(google ? " with-google" : "")">
               <div class="user-head" aria-hidden="true"><span class="user-name">Felhasználó</span><span class="user-role">Szerepkör</span><span class="user-pass">Új jelszó</span>\(google ? "<span class=\"user-google\">Google-fiók</span>" : "")</div>
               \(accountRows)
             </div>
+            \(presence.guests)
             \(tokenPanel)
             <details class="new-account">
               <summary class="button">\(uiIcon("plus"))Új felhasználó</summary>
@@ -5290,20 +5275,61 @@ private func adminPage(users: [User], settings: SiteSettings, requests: (pending
             </details>
           </section>
           </div>
+          <div class="admin-tab" id="tab-hozzaferesek" aria-labelledby="tab-hozzaferesek-link">
+          <section class="panel admin-panel admin-wide" id="access">
+            <h2>Hozzáférések</h2>
+            <div class="access-grid">
+              <div class="access-block">
+                <h3>Megtekintés és belépés</h3>
+                <form method="post" action="/admin/settings" class="stack">
+                  \(csrfInput(csrf))
+                  <label class="check"><input type="checkbox" name="requireLogin"\(settings.requireLogin ? " checked" : "")>Megtekintéshez is szükséges bejelentkezni</label>
+                  \(accessFields)
+                  <button class="button primary" type="submit">\(uiIcon("save"))Mentés</button>
+                </form>
+              </div>
+              \(mcpBlock)
+            </div>
+          </section>
+          \(requestPanel)
+          </div>
+          <div class="admin-tab" id="tab-engedelyek" aria-labelledby="tab-engedelyek-link">
+          \(permissionsPanel)
+          </div>
+          \(deletedPanel.isEmpty ? "" : "<div class=\"admin-tab\" id=\"tab-torolt\" aria-labelledby=\"tab-torolt-link\">" + deletedPanel + "</div>")
+          </div>
+          <p class="admin-data-path muted">Projektmappa (az aktív projektadatok teljes elérési útja): <code class="admin-path">\(escaped(dataDirectoryPath))</code></p>
         </main>
         """, updates: updates)
 }
 
-/// Az admin „Jelenlévők” szakasza (docs/google-avatar-plan.md, 10. pont): ki van most a szerveren, melyik projektben és
-/// ott hol (oldaltérkép, Chat, lap – szerkeszti vagy nézi); aki be van jelentkezve, de egyik projektben sincs, a
-/// legutóbbi kérése idejével; alul a vendégek projektenként. Csak a pillanatnyi állapot, előzmény nincs.
-func adminPresenceSection(live: Collaboration, store: WorksheetStore, now: Date = Date()) -> String {
-    let settings = (try? store.settings()) ?? SiteSettings()
-    let accounts = Set(((try? store.allUsers()) ?? []).map(\.name))
+/// Az admin Felhasználók szakaszának jelenléte (2026-12-14; korábban külön „Jelenlévők” szakasz, docs/google-avatar-plan.md
+/// 10. pont): felhasználónként egy sor – jelen van-e, és ha igen, melyik projektben és ott hol (oldaltérkép, Chat, lap –
+/// szerkeszti vagy nézi); ha bejelentkezett, de egyik projektben sincs, a legutóbbi kérése ideje; különben mikor volt
+/// utoljára (LoginLog). A szakasz alján a vendégek projektenként. Élő frissítés: a `presence` csatorna (PageUpdates)
+/// változásakor az admin-presence.js lekéri a darabot (`GET /admin/presence`, `fragment`), és soronként cseréli a cellákat.
+struct AdminPresence {
+    /// Felhasználó → a jelenléti sor (`.user-presence[data-presence-user]`).
+    var cells: [String: String] = [:]
+    /// A jelenlévők száma (a szakasz címében) és a vendégek sora (üresen is megvan: a helye cserélhető).
+    var count = 0
+    var guests = "<p class=\"muted presence-guests\" data-presence-guests hidden></p>"
+    /// A változás csatornája: `data-refresh`, `data-feed`, `data-version` (a Felhasználók szakaszán).
+    var feed = ""
+    var countLabel: String { "<small class=\"muted\" data-presence-count>\(count == 0 ? "" : "· \(count) jelen")</small>" }
+    /// A `GET /admin/presence` válasza: minden cella, a számláló és a vendégek egy csatornát hordozó tárolóban.
+    var fragment: String {
+        "<div id=\"presence\" \(feed)>" + countLabel + cells.keys.sorted().compactMap { cells[$0] }.joined() + guests + "</div>"
+    }
+}
+
+func adminPresence(live: Collaboration, store: WorksheetStore, now: Date = Date()) -> AdminPresence {
+    let accounts = ((try? store.allUsers()) ?? []).map(\.name)
     // A változás csatornája (`PageUpdates.Scope.presence`): a feliratkozás az összesítés előtt, így a közben történt
-    // változás sem vész el (a kliens hosszú lekérdezése rögtön visszatér, és újra lekéri a szakaszt).
+    // változás sem vész el (a kliens hosszú lekérdezése rögtön visszatér, és újra lekéri a darabot).
     let feed = live.pages.subscribe(.presence)
     let (people, guests) = live.serverPeople()
+    let recent = live.recentActivity(now: now)
     let projectName = { (key: String) in key.removingPercentEncoding ?? key }
     let encode = { (path: String) in path.split(separator: "/").map { WorksheetPath.encodeSegment(String($0)) }.joined(separator: "/") }
     func placeLink(_ key: String, _ place: ProjectPlace) -> String {
@@ -5315,46 +5341,61 @@ func adminPresenceSection(live: Collaboration, store: WorksheetStore, now: Date 
         else { href = "/" + key + "/" + (place.folder.map { $0.isEmpty ? "" : encode($0) + "/" } ?? "") + "?map" }
         return "<a href=\"\(escaped(href))\"\(place.away ? " class=\"muted\"" : "")>\(escaped(place.label))</a>"
     }
-    let rows = people.map { person -> String in
-        var byProject: [(String, [ProjectPlace])] = []
-        for (key, place) in person.places {
-            if let index = byProject.firstIndex(where: { $0.0 == key }) { byProject[index].1.append(place) } else { byProject.append((key, [place])) }
-        }
-        let places = byProject.map { key, list in
-            "<span class=\"presence-project\"><a href=\"/\(escaped(key))/\"><strong>\(escaped(projectName(key)))</strong></a>: "
-                + list.map { placeLink(key, $0) }.joined(separator: ", ") + "</span>"
-        }.joined()
-        let display = person.display == nil ? "" : " <small class=\"muted\">(\(escaped(person.name)))</small>"
-        return "<li class=\"presence-row\"\(person.away ? " data-away" : "")><span class=\"presence-person\">"
-            + avatarMarkup(person.avatar, color: person.color, photo: person.photo, classes: "track-avatar")
-            + "<strong>\(escaped(person.display ?? person.name))</strong>\(display)</span><span class=\"presence-places\">\(places)</span></li>"
-    }
-    let present = Set(people.map(\.name))
-    let elsewhere = live.recentActivity(now: now).filter { !present.contains($0.key) && accounts.contains($0.key) }
-        .sorted { $0.value > $1.value }
     let iso = ISO8601DateFormatter()
+    let dates = DateFormatter()
+    dates.locale = Locale(identifier: "hu_HU")
+    dates.dateFormat = "yyyy. MM. dd. HH:mm"
     func ago(_ date: Date) -> String {
         let minutes = Int(now.timeIntervalSince(date) / 60)
         return minutes < 1 ? "most" : "\(minutes) perce"
     }
-    let outside = elsewhere.map { name, date -> String in
-        let preferences = settings.preferences?[name]
-        let photo = UserPhotos.address(name: name, stamp: preferences?.photo)
-        return "<li class=\"presence-row\" data-away><span class=\"presence-person\">"
-            + avatarMarkup(preferences?.avatar ?? 1, color: settings.color(for: name), photo: photo, classes: "track-avatar")
-            + "<strong>\(escaped(preferences?.displayName ?? name))</strong></span><span class=\"presence-places muted\">Projekten kívül · <time data-ago datetime=\"\(iso.string(from: date))\">\(ago(date))</time></span></li>"
+    // Az utolsó belépés és a bejelentkezett idő (LoginLog): a belépéstől a kilépésig, illetve az utolsó kérésig.
+    func loginText(_ name: String, active: Bool) -> String {
+        guard let entry = live.logins.entry(name) else { return "Még nem lépett be (a napló 2026-12-13 óta)" }
+        let now = active && entry.out != true
+        guard let login = entry.login else { return "Utoljára aktív: " + dates.string(from: Date(timeIntervalSince1970: entry.seen)) }
+        return "Utolsó belépés: " + dates.string(from: Date(timeIntervalSince1970: login))
+            + (entry.duration.map { " · " + (now ? "eddig " : "") + loginDuration($0) } ?? "")
     }
-    let guestLine = guests.isEmpty ? "" : "<p class=\"muted presence-guests\">Vendégek: "
-        + guests.sorted { $0.key < $1.key }.map { "\(escaped(projectName($0.key))) \($0.value)" }.joined(separator: ", ") + "</p>"
-    let count = people.count + elsewhere.count
-    let list = rows + outside
-    return """
-        <section class="panel admin-panel admin-wide" id="presence" data-refresh="/admin/presence" data-feed="\(feed.id.uuidString)" data-version="\(feed.version.uuidString)">
-          <h2>Jelenlévők <small class="muted">\(count)</small></h2>
-          \(list.isEmpty ? "<p class=\"muted\">Most senki sincs bejelentkezve.</p>" : "<ul class=\"presence-list\">\(list.joined())</ul>")
-          \(guestLine)
-        </section>
-        """
+    let present = Dictionary(people.map { ($0.name, $0) }, uniquingKeysWith: { first, _ in first })
+    var result = AdminPresence()
+    for name in accounts {
+        let state: String, attributes: String
+        if let person = present[name] {
+            var byProject: [(String, [ProjectPlace])] = []
+            for (key, place) in person.places {
+                if let index = byProject.firstIndex(where: { $0.0 == key }) { byProject[index].1.append(place) } else { byProject.append((key, [place])) }
+            }
+            let places = byProject.map { key, list in
+                "<span class=\"presence-project\"><a href=\"/\(escaped(key))/\"><strong>\(escaped(projectName(key)))</strong></a>: "
+                    + list.map { placeLink(key, $0) }.joined(separator: ", ") + "</span>"
+            }.joined()
+            state = "<span class=\"presence-state\">Jelen van</span><span class=\"presence-places\">\(places)</span>"
+            attributes = " data-online" + (person.away ? " data-away" : "")
+            result.count += 1
+        } else if let seen = recent[name] {
+            state = "<span class=\"presence-state\">Bejelentkezve</span><span class=\"presence-places muted\">Projekten kívül · <time data-ago datetime=\"\(iso.string(from: seen))\">\(ago(seen))</time></span>"
+            attributes = " data-online data-away"
+            result.count += 1
+        } else {
+            state = "<span class=\"presence-state\">Nincs jelen</span>"
+            attributes = ""
+        }
+        let active = present[name] != nil || recent[name] != nil
+        result.cells[name] = "<div class=\"user-presence\" data-presence-user=\"\(escaped(name))\"\(attributes)>\(state)"
+            + "<small class=\"presence-login muted\">\(escaped(loginText(name, active: active)))</small></div>"
+    }
+    if !guests.isEmpty {
+        result.guests = "<p class=\"muted presence-guests\" data-presence-guests>Vendégek: "
+            + guests.sorted { $0.key < $1.key }.map { "\(escaped(projectName($0.key))) \($0.value)" }.joined(separator: ", ") + "</p>"
+    }
+    result.feed = "data-refresh=\"/admin/presence\" data-feed=\"\(feed.id.uuidString)\" data-version=\"\(feed.version.uuidString)\""
+    return result
+}
+
+/// A jelenlét frissítő darabja (`GET /admin/presence`; a tesztek is ezt nézik).
+func adminPresenceSection(live: Collaboration, store: WorksheetStore, now: Date = Date()) -> String {
+    adminPresence(live: live, store: store, now: now).fragment
 }
 
 /// Bejelentkezett idő olvashatóan: „1 percnél rövidebb”, „25 perc”, „2 óra 5 perc”, „3 nap 4 óra”.
@@ -5427,6 +5468,41 @@ private struct AccountInbox: Sendable {
     var mentions = 0
 }
 
+/// A bejegyzés neked szól: címzett, említett vagy felelős vagy (vagy egy csoportod).
+private func addressed(_ ticket: TicketSummary, to me: String, groups: Set<String>) -> Bool {
+    let names = Set(ticket.recipients + ticket.mentions + [ticket.assignee].compactMap { $0 })
+    return names.contains(me) || !names.isDisjoint(with: groups)
+}
+
+/// A Fiókom számlálóinak gombjai (2026-12-14): az olvasatlanok egy csoportja olvasott lesz a tag projektjeiben (ugyanazokban,
+/// amelyeket a Fiókom összesít). `log`: minden olvasatlan Log-bejegyzés; `direct`: csak a neked szólók; `mentions`: a
+/// csevegések említései. A fejléc jelvényei a szokásos élő úton frissülnek (Track `onChange`, említés-figyelő).
+private func markAccountRead(_ what: String, store: WorksheetStore, track: TrackStore, user: User, unlocks: Set<String>) throws {
+    let now = Date()
+    for item in (try? store.list(user: user, rootsOnly: true, unlocks: unlocks)) ?? [] {
+        let name = item.path.parts[0]
+        guard let access = try? store.access(item.path, sheet: item.worksheet, user: user, unlocks: unlocks),
+              access.projectRule.owner == user.name || access.editorNames.contains(user.name) || user.role == .admin else { continue }
+        if what == "mentions" {
+            if !store.unreadMentions(project: name, user: user, unlocks: unlocks).isEmpty {
+                try store.markChatRead(project: name, time: now, user: user, unlocks: unlocks)
+            }
+            continue
+        }
+        guard let trackAccess = try? store.trackAccess(name, user: user, unlocks: unlocks),
+              let snapshot = try? track.snapshot(trackAccess.project, rights: trackAccess.rights), let me = snapshot.me,
+              !snapshot.unseen.isEmpty else { continue }
+        func perform(_ request: TrackRequest) throws {
+            _ = try track.perform(trackAccess.project, request, rights: trackAccess.rights, members: trackAccess.members)
+        }
+        if what == "log" { try perform(TrackRequest(action: "readAll")); continue }
+        let unseen = Set(snapshot.unseen), mine = Set(snapshot.groups.filter { $0.members.contains(me) }.map(\.name))
+        for ticket in snapshot.tickets where ticket.trashed == nil && unseen.contains(ticket.id) && addressed(ticket, to: me, groups: mine) {
+            try perform(TrackRequest(action: "seen", id: ticket.id))
+        }
+    }
+}
+
 private func accountInbox(store: WorksheetStore, track: TrackStore, user: User, unlocks: Set<String>) -> AccountInbox {
     var result = AccountInbox()
     let settings = try? store.settings()
@@ -5444,10 +5520,7 @@ private func accountInbox(store: WorksheetStore, track: TrackStore, user: User, 
            let snapshot = try? track.snapshot(trackAccess.project, rights: trackAccess.rights), let me = snapshot.me {
             let unseen = Set(snapshot.unseen)
             let mine = Set(snapshot.groups.filter { $0.members.contains(me) }.map(\.name))
-            func direct(_ ticket: TicketSummary) -> Bool {
-                let names = Set(ticket.recipients + ticket.mentions + [ticket.assignee].compactMap { $0 })
-                return names.contains(me) || !names.isDisjoint(with: mine)
-            }
+            func direct(_ ticket: TicketSummary) -> Bool { addressed(ticket, to: me, groups: mine) }
             let listed = snapshot.tickets.filter { $0.trashed == nil && unseen.contains($0.id) }
                 .sorted { a, b in direct(a) != direct(b) ? direct(a) : a.updated > b.updated }
             result.unseen += listed.count
@@ -5492,8 +5565,21 @@ private func configureAccount(_ app: any RoutesBuilder, store: WorksheetStore, l
                       "photo": "A Google-profilkép nem tölthető le. Lépj be egyszer a Google-fiókoddal, és próbáld újra."]
         return accountPage(user: user, stored: stored, settings: settings, csrf: csrf, notice: req.query[String.self, at: "ok"],
                            problem: req.query[String.self, at: "err"].flatMap { errors[$0] },
-                           panel: req.query[String.self, at: "tab"].flatMap { ["ava": "avatar", "pw": "password", "nev": "name", "google": "google"][$0] },
+                           panel: req.query[String.self, at: "tab"].flatMap { ["pro": "profile", "ava": "profile", "pw": "password", "nev": "profile", "google": "profile"][$0] },
                            google: google, inbox: inbox)
+    }
+
+    // A számlálók gombjai: olvasottá tétel, majd vissza a Fiókomra.
+    app.post("account", "read") { req async throws -> Response in
+        struct Form: Content { var what: String; var csrf: String }
+        let (identity, user, _) = try member(req)
+        let form = try req.content.decode(Form.self)
+        try verify(req, token: form.csrf)
+        guard ["log", "direct", "mentions"].contains(form.what) else { throw Abort(.badRequest) }
+        try await req.application.threadPool.runIfActive {
+            try markAccountRead(form.what, store: store, track: track, user: user, unlocks: identity.unlocks)
+        }
+        return redirect("/account")
     }
 
     app.post("account", "name") { req async throws -> Response in
@@ -5609,6 +5695,8 @@ private func configureAccount(_ app: any RoutesBuilder, store: WorksheetStore, l
 /// jelszócserénél a jelszó ablaka nyitva marad.
 private func accountPage(user: User, stored: Bool, settings: SiteSettings, csrf: String, notice: String? = nil, problem: String? = nil,
                          panel: String? = nil, google: Bool = false, inbox: AccountInbox = AccountInbox()) -> Response {
+    // Az avatar és szín, a megjeleníthető név és a Google-fiók egy ablakban (Profilom, 2026-12-14).
+    let panel = panel.map { ["avatar", "name", "google"].contains($0) ? "profile" : $0 }
     let explicitColor = settings.preferences?[user.name]?.color
     let color = settings.color(for: user.name)
     let avatar = settings.preferences?[user.name]?.avatar ?? 1
@@ -5640,17 +5728,30 @@ private func accountPage(user: User, stored: Bool, settings: SiteSettings, csrf:
             : "<label>Jelenlegi jelszó <small class=\"muted\">(ha van; Google-fiókkal elhagyható)</small><input name=\"current\" type=\"password\" autocomplete=\"current-password\"></label>"
         actions = """
             <div class="account-actions">
-              <a class="button" href="/account?tab=ava" data-dialog="account-avatar">\(avatarMarkup(avatar, color: color, photo: photo, classes: "avatar-symbol account-action-avatar"))Avatar és szín</a>
-              <a class="button" href="/account?tab=nev" data-dialog="account-name">\(uiIcon("edit"))Megjeleníthető név</a>
+              <a class="button" href="/account?tab=pro" data-dialog="account-profile">\(avatarMarkup(avatar, color: color, photo: photo, classes: "avatar-symbol account-action-avatar"))Profilom</a>
               <a class="button" href="/account?tab=pw" data-dialog="account-password">\(uiIcon("lock"))Jelszó módosítása</a>
-              \(google || user.google != nil ? "<a class=\"button\" href=\"/account?tab=google\" data-dialog=\"account-google\">Google-fiók</a>" : "")
               <a class="button" href="/account/mcp">AI-hozzáférés (MCP)</a>
             </div>
             """
-        dialogs = dialog("avatar", "Avatar és szín",
-                         appearanceForms(name: user.name, avatar: photo == nil ? avatar : 0, color: color, explicitColor: explicitColor, csrf: csrf, base: "/account",
-                                         photo: user.google == nil ? nil : (photo != nil, user.googlePicture != nil)))
-            + dialog("name", "Megjeleníthető név", """
+        // Profilom: egy ablak három részlettel (avatar és szín, megjeleníthető név, Google-fiók).
+        let googlePart = !(google || user.google != nil) ? "" : "<h3>Google-fiók</h3>" + (user.google.map { email in """
+            <p>Összekötve: <strong>\(escaped(email))</strong>. Ezzel a Google-fiókkal jelszó nélkül is be tudsz lépni, és a profilképe az avatarod (ha nem választasz helyette ikont).</p>
+            <form method="post" action="/account/google-unlink" class="stack">
+              \(csrfInput(csrf))
+              <input type="text" name="username" autocomplete="username" value="\(escaped(user.name))" hidden>
+              <label>Jelenlegi jelszó<input name="current" type="password" autocomplete="current-password" required></label>
+              <p class="muted account-hint">Leválasztás után csak jelszóval tudsz belépni. Ha még nincs jelszavad (Google-lal jött létre a fiókod), előbb állíts be egyet.</p>
+              <button class="button danger" type="submit">Leválasztás</button>
+            </form>
+            """ } ?? """
+            <p>Nincs Google-fiók összekötve. Összekötés után a Google-fiókoddal jelszó nélkül is be tudsz lépni, a profilképe lesz az avatarod; az e-mail-címed a Google-fiókból jön.</p>
+            <a class="button primary" href="/account/google">Google-fiók összekötése</a>
+            """)
+        dialogs = dialog("profile", "Profilom", """
+                <h3>Avatar és szín</h3>
+                \(appearanceForms(name: user.name, avatar: photo == nil ? avatar : 0, color: color, explicitColor: explicitColor, csrf: csrf, base: "/account",
+                                   photo: user.google == nil ? nil : (photo != nil, user.googlePicture != nil)))
+                <h3>Megjeleníthető név</h3>
                 <form method="post" action="/account/name" class="stack">
                   \(csrfInput(csrf))
                   <label>Név <small class="muted">(a felhasználónév mellett látszik, pl. a jelenlévők között)</small>\
@@ -5658,20 +5759,8 @@ private func accountPage(user: User, stored: Bool, settings: SiteSettings, csrf:
                   <p class="muted account-hint">Bejelentkezéshez, említéshez (@\(escaped(user.name))) továbbra is a felhasználónév kell. Üresen hagyva törlődik.</p>
                   <button class="button primary" type="submit">\(uiIcon("save"))Mentés</button>
                 </form>
+                \(googlePart)
                 """)
-            + (google || user.google != nil ? dialog("google", "Google-fiók", user.google.map { email in """
-                <p>Összekötve: <strong>\(escaped(email))</strong>. Ezzel a Google-fiókkal jelszó nélkül is be tudsz lépni.</p>
-                <form method="post" action="/account/google-unlink" class="stack">
-                  \(csrfInput(csrf))
-                  <input type="text" name="username" autocomplete="username" value="\(escaped(user.name))" hidden>
-                  <label>Jelenlegi jelszó<input name="current" type="password" autocomplete="current-password" required></label>
-                  <p class="muted account-hint">Leválasztás után csak jelszóval tudsz belépni. Ha még nincs jelszavad (Google-lal jött létre a fiókod), előbb állíts be egyet.</p>
-                  <button class="button danger" type="submit">Leválasztás</button>
-                </form>
-                """ } ?? """
-                <p>Nincs Google-fiók összekötve. Összekötés után a Google-fiókoddal jelszó nélkül is be tudsz lépni; az e-mail-címed a Google-fiókból jön.</p>
-                <a class="button primary" href="/account/google">Google-fiók összekötése</a>
-                """) : "")
             + dialog("password", "Jelszó módosítása", """
                 <form method="post" action="/account/password" class="stack">
                   \(csrfInput(csrf))
@@ -5686,8 +5775,13 @@ private func accountPage(user: User, stored: Bool, settings: SiteSettings, csrf:
     } else {
         actions = "<p class=\"muted\">Ehhez a belépéshez (tesztmód) nem tartozik tárolt fiók, így nincs mit beállítani.</p>"
     }
-    func stat(_ count: Int, _ label: String, _ highlight: Bool = false) -> String {
-        "<li class=\"account-stat\(highlight && count > 0 ? " is-highlight" : "")\"><strong>\(count)</strong> \(label)</li>"
+    // A számlálók gombok (2026-12-14): a megnyomás olvasottá teszi a csoportot (POST /account/read); nullánál tiltott.
+    func stat(_ count: Int, _ label: String, _ what: String, _ highlight: Bool = false) -> String {
+        """
+        <li><form method="post" action="/account/read">\(csrfInput(csrf))<input type="hidden" name="what" value="\(what)">\
+        <button class="account-stat\(highlight && count > 0 ? " is-highlight" : "")" type="submit"\(count == 0 ? " disabled" : "") \
+        title="\(count == 0 ? "Nincs olvasatlan" : "Olvasottnak jelöli")"><strong>\(count)</strong> \(label)</button></form></li>
+        """
     }
     let profile = """
         <section class="panel account-profile">
@@ -5699,7 +5793,7 @@ private func accountPage(user: User, stored: Bool, settings: SiteSettings, csrf:
             </div>
           </div>
           <ul class="account-stats" aria-label="Olvasatlanok a projektjeidben">
-            \(stat(inbox.unseen, "olvasatlan Log-bejegyzés"))\(stat(inbox.direct, "neked szól", true))\(stat(inbox.mentions, "olvasatlan említés", true))
+            \(stat(inbox.unseen, "olvasatlan Log-bejegyzés", "log"))\(stat(inbox.direct, "neked szól", "direct", true))\(stat(inbox.mentions, "olvasatlan említés", "mentions", true))
           </ul>
           \(actions)
           \(panel == nil || problem == nil ? message : "")
@@ -5762,7 +5856,7 @@ private func accountPage(user: User, stored: Bool, settings: SiteSettings, csrf:
     return htmlPage(title: "Fiókom", body: """
         \(siteHeader(user: user, csrf: csrf))
         <script type="module" src="/inplace-forms.js?v=2"></script>
-        <script type="module" src="/account.js?v=4"></script>
+        <script type="module" src="/account.js?v=5"></script>
         <main class="shell account-page" data-inplace=".account-profile, .site-header .account">
           <h1>Fiókom</h1>
           \(profile)

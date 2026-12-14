@@ -5,8 +5,10 @@ Jelölés – minden tétel ezzel kezdődik:
 
 ## Nyitott
 
-### Horgonyos, szabad végű vonal rétege eltér a szerkesztő és a szerver között (2026-12-12)
-- Ha a vonal egyik vége a vásznon áll, a másik egy .web doboz eleméhez (horgonyhoz) kötött, a szerkesztő a nem kiemelt dobozok fölé rajzolja (`editor.js freeEnded` a horgonyosat nem tekinti szabad végűnek), a szerver (bélyegkép, letöltött SVG) minden doboz alá (`Rendering.swift freeEnded`). Régi eltérés; a .web bekötéshez a felhasználó kérésére most nem nyúltunk.
+### Fiókom, avatar, Admin Projekt engedélyek (2026-12-14)
++ Valódi Google-fiókkal nincs kipróbálva: az összekötés és a belépés után a profilkép magától lesz az avatar (új felhasználónál is); jelszavas belépésnél a tárolt képcímmel frissül.
+- Böngészőben nincs megnézve (a fejléc kivételével, az Chrome-ban rendben): a Profilom ablak (három rész alcímmel, hosszú tartalomnál görgethető), a számlálógombok (tiltott állapot nullánál), a megosztott mutató avatarjának új helye, és a keret nélküli Google-fotó a felhasználók sorában (valódi fotóval; az Admin oldal elrendezése Chrome-ban rendben).
+- A fejléc jelvénye a többi nyitott lapon csak újratöltéskor frissül az Admin oldal megnyitása után (élő frissítés nincs).
 
 ### Közös munka a távoli szerveren belassul, beakad (2026-12-12)
 + Több felhasználónál az éles szerveren a kijelölés és a helyi menü nem reagál, a munkamenet megbízhatatlan; egyedül, helyben nem jön elő. Nincs reprodukálva és nincs mérve.
@@ -55,10 +57,12 @@ Jelölés – minden tétel ezzel kezdődik:
 + Szemmel nincs megnézve: az üzenetsáv helye (középen, a gombsor fölött a gombok és a vászon széle közti réssel; kis és összehúzott ablakban is), és hogy a kapcsolat megszakadása csak itt jelenik meg.
 + Szemmel nincs megnézve: csomópont 5 / 10 / 20 méretben (a vonal rés nélkül fut be, a nyílhegy 2 egységre áll meg), a ±90° fölött megforduló és az automatikus címke, a címke a vonalak és dobozok fölött.
 + Szemmel nincs megnézve: a formaválasztó (új sorrend, négy új forma, választás után nem olvad össze a két ikon), a kisebb levágott sarok, az egyforma szövegmargó.
-+ Szemmel nincs megnézve: Safariban a csomópont és a címkéje most a vonalak és dobozok fölött van-e (szerkesztőben és szerveres képen).
++ Szemmel nincs megnézve (2026-12-14): a csomópont és a címkéje a vonalai fölött, a dobozok alatt (Chrome, Safari; szerkesztőben és szerveres képen); kijelöléskor a felső rétegbe emelt vonalaival együtt fölül.
 + Szemmel nincs megnézve: a vonalfelirat három módja (fölötte, a vonalban, vízszintesen), a többsoros tördelés, a Shift+Enter a felirat szerkesztésekor, a szerkesztőmező helye többsoros feliratnál.
 + Szemmel nincs megnézve: a nyíl és a szár közti rés eltűnt-e (Safari, Chrome), a kerek vonalvég, a hullámos / zigzag vonal egyenes vége, az új szövegmargó (10 / 12).
-- A csomópont fogója távoli nézetben nagyobb lett (CSS); hogy a gyakorlatban a vonalvég helyett valóban a csomópontot fogja-e meg, böngészős próba nem volt.
++ Admin Felhasználók jelenléte (2026-12-14): szemmel nincs megnézve (széles és keskeny panelen a sor alatti jelenléti sor, a zöld jelzés, a vendégsor, a lap alji projektmappa), és az élő frissítés két böngészővel (belépés, projektváltás, kilépés; 15 perc után „Nincs jelen”).
+- Circuit közeli dobozok között egyenes (2026-12-14): böngészőben nincs kipróbálva (két doboz közelítése húzással, majd eltávolítása – a vonal újra Circuit-vázat kap-e; nyilas vég; csomópontos vonal), és a 40 egységes küszöb megfelelő-e. Egységteszt sincs még rá (`circuit-core.mjs` / `wires.mjs`, Swift `RenderingTests`).
+- A csomópont megfogása (2026-12-14, új megoldás): a fogható terület a kijelölő karika, távoli nézetben legalább 14 képpont sugarú kör; a vászon elfogó kezelője (`junctionUnder`) a vonalvég és a vonal előtt a csomópontnak adja a lenyomást, kivéve ha fölötte doboz áll. Böngészős próba még nem volt (közeli és távoli nézet, kijelölt és nem kijelölt csomópont, többes kijelölés húzása, Ctrl-os vonalindítás csomópontból).
 
 ### MCP: ellenőrzés és rendezés a dobozon kívüli szöveggel (2026-12-11)
 - A konténer saját neve a rendezésben helyet kap, de a konténer fejlécének szövegével együtt valódi AI-menetben nem próbáltuk ki (`test/` alatti próbalapon).

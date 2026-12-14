@@ -673,11 +673,6 @@ extension WorksheetStore {
         return components.string
     }
 
-    /// A mappa beállításkulcsainak áthelyezése (a projekt beállításában) – az egyszeri névátállításhoz (Model.swift).
-    func movePolicyKeysLocked(_ settings: inout DocumentPolicy, from prefix: String, to newPrefix: String) {
-        movePolicyKeys(&settings, from: prefix, to: newPrefix)
-    }
-
     /// Indításkor: a félbemaradt mappás feltöltések (`.upload-…` ideiglenes fájlok) törlése a projektek mappáiban.
     /// A streamelt feltöltés nem folytatható, így az újraindítást túlélt ideiglenes fájl már senkié. Szimbolikus linket
     /// nem követ; a `.web` mappák tartalmát nem nézi (ott nincs ilyen fájl). A törölt fájlok száma.

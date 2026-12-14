@@ -7,9 +7,11 @@ import Vapor
 /// A kép címét a Google-belépés adja (`User.googlePicture`). A szerver a képet egyszer letölti (128 px, négyzetes),
 /// az adatmappa `.avatars/<név>.img` fájljába teszi (0600), és a saját címéről szolgálja ki (`/avatar/<név>?v=…`):
 /// a nézők böngészője nem fordul a Google-höz, és a lapok CSP-je (`img-src 'self'`) is csak így engedi.
-/// Az első Google-belépéskor a fotó magától lesz az avatar, ha a felhasználó még nem választott ikont; ikon
-/// választásával a fotó megszűnik. A frissítés csak belépéskor történik: új képcímnél, vagy ha a kép 30 napnál
-/// régebben volt ellenőrizve (a fájl módosítási ideje az utolsó ellenőrzés ideje).
+/// A Google-fiókhoz kötött felhasználó avatarja magától a fotó (2026-12-14 óta akkor is, ha korábban ikont választott):
+/// Google-belépéskor, a Google-fiók összekötésekor és jelszavas belépéskor is (a tárolt képcímmel). Ha a fotó helyett
+/// ikont választ, a fotó megszűnik, és a belépés sem teszi vissza (`UserPreferences.photoOff`), csak a Fiókom
+/// „Google-profilkép” gombja. A frissítés csak belépéskor történik: új képcímnél, vagy ha a kép 30 napnál régebben volt
+/// ellenőrizve (a fájl módosítási ideje az utolsó ellenőrzés ideje).
 package enum UserPhotos {
     /// A letöltött kép legnagyobb mérete.
     package static let sizeLimit = 256 * 1024
@@ -35,7 +37,7 @@ package enum UserPhotos {
 /// Egy letöltendő profilkép: kié, melyik címről, és miért.
 package struct PhotoDownload: Sendable, Equatable {
     package enum Reason: Sendable, Equatable {
-        /// Első Google-belépés: a fotó magától lesz az avatar, ha közben sem választott ikont.
+        /// Belépés vagy összekötés: a fotó magától lesz az avatar, ha nem választott helyette ikont (`photoOff`).
         case automatic
         /// A felhasználó maga kérte (Fiókom „Google-profilkép” gombja): az ikon helyére lép.
         case requested
@@ -92,7 +94,7 @@ extension WorksheetStore {
                 let stale = checked.map { now.timeIntervalSince($0) > UserPhotos.refreshAge } ?? true
                 return address != previous || stale ? PhotoDownload(name: name, picture: address, reason: .refresh) : nil
             }
-            return preferences?.avatar == nil ? PhotoDownload(name: name, picture: address, reason: .automatic) : nil
+            return preferences?.photoOff == true ? nil : PhotoDownload(name: name, picture: address, reason: .automatic)
         }
     }
 
@@ -121,7 +123,7 @@ extension WorksheetStore {
             var preferences = settings.preferences ?? [:]
             let current = preferences[name]?.photo
             switch download.reason {
-            case .automatic: if current == nil && preferences[name]?.avatar != nil { return false }
+            case .automatic: if current == nil && preferences[name]?.photoOff == true { return false }
             case .refresh: if current == nil { return false }
             case .requested: break
             }
@@ -136,6 +138,8 @@ extension WorksheetStore {
             try files.setAttributes([.posixPermissions: 0o600, .modificationDate: now], ofItemAtPath: file.path)
             // Az új időbélyeg mindig nagyobb a réginél (a kép címe biztosan megváltozik).
             preferences[name, default: UserPreferences()].photo = max(now.timeIntervalSince1970.rounded(.down), (current ?? 0) + 1)
+            // Kérésre (Fiókom gomb) a fotó újra magától jár (a belépés frissíti, ikon nélkül is).
+            if download.reason == .requested { preferences[name]?.photoOff = nil }
             settings.preferences = preferences
             try saveSiteSettings(settings)
             return true

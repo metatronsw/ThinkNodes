@@ -244,6 +244,24 @@ import VaporTesting
         #expect(marked.status == .noContent)
         let after = try await get(browser, "/account", headers: ["Cookie": reader.cookie]).body.string
         #expect(after.contains("<strong>0</strong> olvasatlan említés") && !after.contains("@anna nézd meg ezt"))
+        // A számlálók gombok: „neked szól” → csak a neki szóló bejegyzés lesz olvasott; „Log” → mind.
+        #expect(page.contains("action=\"/account/read\"") && page.contains("name=\"what\" value=\"direct\""))
+        struct MarkRead: Content { var what: String; var csrf: String }
+        func markRead(_ what: String) async throws -> String {
+            let response = try await browser.sendRequest(.POST, "/account/read", headers: ["Cookie": reader.cookie]) { request in
+                try request.content.encode(MarkRead(what: what, csrf: reader.csrf), as: .urlEncodedForm)
+            }
+            #expect(response.status == .seeOther && response.headers.first(name: .location) == "/account")
+            return try await get(browser, "/account", headers: ["Cookie": reader.cookie]).body.string
+        }
+        let direct = try await markRead("direct")
+        #expect(direct.contains("<strong>2</strong> olvasatlan Log-bejegyzés") && direct.contains("<strong>0</strong> neked szól"))
+        let all = try await markRead("log")
+        #expect(all.contains("<strong>0</strong> olvasatlan Log-bejegyzés"))
+        let wrong = try await browser.sendRequest(.POST, "/account/read", headers: ["Cookie": reader.cookie]) { request in
+            try request.content.encode(MarkRead(what: "minden", csrf: reader.csrf), as: .urlEncodedForm)
+        }
+        #expect(wrong.status == .badRequest)
     }
 }
 
@@ -360,8 +378,10 @@ import VaporTesting
         let session = try cookie(signedIn)
         #expect(!(try await get(browser, "/account", headers: ["Cookie": session]).body.string.contains("account-google")))
         _ = try store.linkOwnGoogle(name: "Anna", email: "anna@example.com")
+        // A Google-fiók a Profilom ablakban (a régi `?tab=google` cím is ezt nyitja).
         let page = try await get(browser, "/account?tab=google", headers: ["Cookie": session]).body.string
-        #expect(page.contains("id=\"account-google\"") && page.contains("anna@example.com") && page.contains("action=\"/account/google-unlink\""))
+        #expect(page.contains("id=\"account-profile\" aria-labelledby=\"account-profile-title\" open") && page.contains("anna@example.com")
+                && page.contains("action=\"/account/google-unlink\""))
         let csrf = try attribute("name=\"csrf\" value=\"", in: page)
         struct Unlink: Content { var current: String; var csrf: String }
         let wrong = try await browser.sendRequest(.POST, "/account/google-unlink", headers: ["Cookie": session]) { request in

@@ -446,6 +446,16 @@ export function orthoBox(node, point) {
   const dot = node.type === "junction";
   return {x: node.position.x, y: node.position.y, w: dot ? 0 : node.width / 2, h: dot ? 0 : node.height / 2};
 }
+// Túl közeli dobozok (2026-12-14): ha a két vég doboza (csomópont és belső helyre kötött vég: pont) között egyik tengely
+// mentén sincs `circuitClose`-nál nagyobb rés, a Circuit vonal egyenes, mint az egymásba ágyazott dobozok között – a
+// derékszögű váz a szűk résben (a végek egyenes kilépése nem fér el) hurkot vetett. Átfedő dobozokra is igaz. Párja:
+// route-core.js tooClose, OrthoLine.swift circuitTooClose (egyezniük kell).
+export const circuitClose = 40;
+export function circuitTooClose(sourceNode, targetNode) {
+  if (!sourceNode || !targetNode) return false;
+  const a = orthoBox(sourceNode), b = orthoBox(targetNode);
+  return Math.max(Math.abs(a.x - b.x) - a.w - b.w, Math.abs(a.y - b.y) - a.h - b.h) < circuitClose;
+}
 const orthoInside = (box, p) => Math.abs(p.x - box.x) <= box.w && Math.abs(p.y - box.y) <= box.h;
 // A vég helye a doboz (téglalap) oldalán a szomszédos törésponthoz (`p`): annak merőleges vetülete. Ha a pont a doboz
 // egyik oldala elé sem esik (átlósan áll, pl. a doboz mozgatása közben), a vonal egy könyökkel (`elbow`) jut el hozzá:
@@ -947,9 +957,9 @@ export function edgeGeometry(edge, findNode, nested = 0, paired = 0, texts = nul
   const dx = target.x-source.x, dy = target.y-source.y;
   const rise = type === "straight" ? graphics.lineArc : 0;
   const custom = type === graphics.line && graphics.linePoints;
-  // Circuit vonal (egymásba ágyazott dobozok között egyenes): a tárolt derékszögű váz (orthoRoute), a sarkai helyén
-  // ferde szakasz (circuitRoute), éles sarkokkal.
-  const circuit = type === "circuit" && !nested;
+  // Circuit vonal (egymásba ágyazott és túl közeli dobozok között egyenes: circuitTooClose): a tárolt derékszögű váz
+  // (orthoRoute), a sarkai helyén ferde szakasz (circuitRoute), éles sarkokkal.
+  const circuit = type === "circuit" && !nested && !circuitTooClose(sourceNode, targetNode);
   const ortho = circuit ? routedPath(edge, orthoBox(sourceNode, source), orthoBox(targetNode, target)) : null;
   const inner = ortho && trunk ? trunk.path.slice(1, -1) : null;
   const forkStart = inner && trunk.atSource ? trunk.path[0] : null, forkEnd = inner && !trunk.atSource ? trunk.path[0] : null;

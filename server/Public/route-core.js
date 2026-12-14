@@ -19,6 +19,8 @@ const shortExit = 400;
 // nyílhegy + 4, ha az több), nyíl nélkül `endRun`. `tight`: szűk helyen ennél kevesebb nem lehet: a nyílhegy + 4 (a
 // nyílhegy egészen egyenesen áll), nyíl nélkül `endTight`. `arrow`: a nyílhegy hossza, 0: nincs nyíl.
 export const arrowRun = 50, endRun = 12, endTight = 6;
+// Ennél kisebb rés a két vég doboza között (egyik tengely mentén sem nagyobb): egyenes vonal (LineRouter.tooClose).
+export const circuitClose = 40;
 // Az előző oldal elhagyásának ára (Circuit): a két doboz távolságának ötöde, legalább 40.
 const stickCost = line => Math.max(40, 0.2 * (Math.abs(line.source.centre.x - line.target.centre.x) + Math.abs(line.source.centre.y - line.target.centre.y)));
 export function endStraight(arrow) {
@@ -547,6 +549,19 @@ class LineRouter {
       }
     }
     return result;
+  }
+
+  // Túl közeli végek (geometry.js circuitTooClose párja, egyezniük kell): a két vég doboza (csomópont, szabad helyre
+  // kötött vég: pont) között egyik tengely mentén sincs `circuitClose`-nál nagyobb rés – a vonal egyenes, nem vezetődik.
+  tooClose(line) {
+    const a = line.source, b = line.target;
+    if (a.node == null || b.node == null) return false;
+    const rect = end => {
+      const o = end.pinned ? null : this.host(end);
+      return o ? {x: (o.x0 + o.x1) / 2, y: (o.y0 + o.y1) / 2, w: (o.x1 - o.x0) / 2, h: (o.y1 - o.y0) / 2} : {x: end.centre.x, y: end.centre.y, w: 0, h: 0};
+    };
+    const p = rect(a), q = rect(b);
+    return Math.max(Math.abs(p.x - q.x) - p.w - q.w, Math.abs(p.y - q.y) - p.h - q.h) < circuitClose;
   }
 
   // A vég doboza (ha dobozra kötött és nem csomópont).
@@ -1401,7 +1416,8 @@ class LineRouter {
         break;
       }
       const a = line.source.node, b = line.target.node;
-      if (a != null && b != null && (a === b || this.isAncestor(a, b) || this.isAncestor(b, a))) result.nested.push(line.id);
+      // Egymásba ágyazott vagy túl közeli dobozok: egyenes vonal (a rajzoló sem vezeti), a töréspontjai törlődnek.
+      if (a != null && b != null && (a === b || this.isAncestor(a, b) || this.isAncestor(b, a) || this.tooClose(line))) result.nested.push(line.id);
       else {
         const skipped = this.excluded(line);
         for (const obstacle of skipped) this.mark(obstacle, -1);

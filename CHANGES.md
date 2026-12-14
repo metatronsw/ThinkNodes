@@ -1,5 +1,20 @@
 # Változások
 
+## 2026-12-14 – Admin oldal fülekre bontva, Profilom, automatikus Google-profilkép, vonalrétegek
+
+- **Az Admin (Beállítások) oldal fülekre bontva**: Teendők, Felhasználók, Hozzáférések, Projekt engedélyek, Törölt projektek; egyszerre egy látszik, a füleken jelvény mutatja a teendőket. A régi címek (pl. `/admin#project-permissions`) a megfelelő fület nyitják, a választott fül újratöltés és mentés után is marad.
+- **Admin: Felhasználók** – soronként a jelenlét is (jelen van-e és hol, projekten kívül mióta, mikor volt utoljára; élőben frissül), a külön Jelenlévők szekció megszűnt. A Google-profilkép keret nélkül, az ikonokkal egyező méretben látszik.
+- **Admin: Hozzáférések** – a megtekintés és belépés beállítása, az AI-hozzáférés (MCP) és a hozzáférési kérelmek egy fülön.
+- **Admin: Projekt engedélyek** – a szerveres raszterezés és a .web oldalak JavaScript-jóváhagyása egy helyen: projektenként egy sor a Raszterezés gombbal, alatta a jóváhagyásra váró oldalak soronként. Az Admin piros jelvénye az oldal megnyitásakor olvasott lesz; csak az azóta érkezett kérelmek számítanak.
+- **Admin: a „Mappa- és fájlnevek ASCII-ra” szekció megszűnt**: minden új vagy átnevezett név magától ASCII.
+- **A Google-fiókhoz kötött felhasználó avatarja magától a Google-profilképe** (új felhasználó, összekötés, belépés – akkor is, ha korábban ikont kapott); csak az marad ikonnal, aki a kép helyett ikont választott.
+- **Fiókom: „Profilom”** – az avatar és szín, a megjeleníthető név és a Google-fiók egy gombbal nyíló ablakban. **Az olvasatlan Log-bejegyzés, a „neked szól” és az olvasatlan említés számlálója gomb**: megnyomva a csoport minden projektben olvasott lesz.
+- **A többiek mutatója mellett az avatar a nyíl alá került** (pár képponttal balra).
+- **Sötét módban a kiemelt gombok felirata sötét**, jól olvasható.
+- **A doboz belsejébe, rögzített helyre mutató (horgonyos) vonal saját rétegben fut**, minden nem Kiemelt doboz és a többi vonal fölött (a vászonról induló is; a szerveres kép ugyanígy).
+- **A csomópont a vonalai fölött, a dobozok alatt áll**, és a belé futó vonal helyett mindig a csomópont fogható meg (távoli nézetben is legalább 14 képpontos területen).
+- **A Circuit vonal túl közeli dobozok között egyenes**, nem vet hurkot.
+
 ## 2026-12-14 – Közös szerkesztés: kijelölő téglalap a többieknél, rövidebb foglalási üzenetek
 
 - **A kijelölő téglalap a többieknél is látszik** a felhasználó színével, ugyanúgy, mint a saját szerkesztőben (érintő módban szaggatott), ha a mutatómegosztás be van kapcsolva.

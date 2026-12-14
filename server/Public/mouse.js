@@ -38,8 +38,10 @@ export function sharedMouse(send, {pace = 100, follow = null, who = null} = {}) 
     return entry.last ?? entry.point;
   }
   const anchorOf = frame => frame.follow ? {follow: frame.follow, ...(frame.grip ? {grip: frame.grip} : {}), ...(frame.corner ? {corner: frame.corner} : {})} : null;
-  // A címke helye a nyíl hegyéhez képest (képernyőpontban): az avatar, vendégnél utána a sorszám.
-  const AVATAR = {x: 11, y: 13, size: 20}, PILL = {x: 33, y: 16, height: 17};
+  // A címke helye a nyíl hegyéhez képest (képernyőpontban): az avatar, vendégnél utána a sorszám. Az avatar a nyíl alatt
+  // (2026-12-14: 4 ponttal balra, x 11 → 7): a közepe közelebb a nyíl tengelyéhez, a nyíl farka (4,18 – 8,12) még a kör
+  // előtt ér véget.
+  const AVATAR = {x: 7, y: 13, size: 20}, PILL = {x: 29, y: 16, height: 17};
   // --- Canvas-mód ---
   const ARROW = typeof Path2D === "function" ? new Path2D("M0 0L4 18L8 12L15 10Z") : null;
   // Avatar képként: az ikonkészlet szimbóluma önálló SVG-ként, a felhasználó színével és fehér szegéllyel (blob: a CSP engedi).

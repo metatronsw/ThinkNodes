@@ -2157,25 +2157,6 @@ final class Collaboration: @unchecked Sendable {
         return moved
     }
 
-    /// Egyszeri névátállítás (WorksheetStore.migrateNamesToASCII): közben semmi nem menthet; utána minden nyitott
-    /// szerkesztő kapcsolata lezárul (újratöltéskor az új címen nyílik), és minden oldal frissül.
-    func migrateNames() throws -> [WorksheetStore.NameChange] {
-        let changes = try store.migrateNamesToASCII()
-        if !changes.isEmpty {
-            for key in roomKeys() {
-                withRoom(key, people: true) { slot in
-                    slot?.peers.values.forEach {
-                        $0.socket?.close(promise: nil)
-                        $0.waiter?.succeed(())
-                    }
-                    slot = nil
-                }
-            }
-            pages.publishAccountChange()
-        }
-        return changes
-    }
-
     private func invalidate(_ path: WorksheetPath, movedTo: String? = nil) {
         struct Moved: Encodable { let moved: String }
         // Csak magának a lapnak a szobája kapja az új címet (a mappa alatti lapoké más címre költözik: azok újratöltenek).

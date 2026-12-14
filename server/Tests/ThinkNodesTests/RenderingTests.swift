@@ -390,6 +390,27 @@ import VaporTesting
                                     edges: [anchored]))
     let hook = try #require(hooked.range(of: "class=\"wire\"")).lowerBound
     #expect(try #require(hooked.range(of: ">Egyik")).lowerBound < hook && (try #require(hooked.range(of: ">Másik")).lowerBound) < hook)
+    // Horgonyos réteg (2026-12-14): a dobozon belüli szabad helyre mutató vonal is minden nem Kiemelt doboz és a többi vonal
+    // fölött – a vászonról induló nyíl is (korábban szabad végűként a dobozok alá került).
+    let big = Idea(id: "big", text: "Nagy", position: Point(x: 0, y: 0), width: 400, height: 300)
+    let small = Idea(id: "small", text: "Kicsi", position: Point(x: 300, y: 0))
+    var pointer = Connection(id: "p", sourcePoint: Point(x: -400, y: -300), target: ConnectionTarget(node: big.id))
+    pointer.target.at = [0.25, 0.25]
+    var inner = Connection(id: "i", source: small.id, target: ConnectionTarget(node: big.id))
+    inner.target.at = [0.75, 0.5]
+    let plainWire = Connection(id: "s", source: small.id, target: ConnectionTarget(node: big.id))
+    let raisedBox = Idea(id: "kiemelt", text: "Kiemelt", position: Point(x: 0, y: 400), elevated: true)
+    let pointed = boardSVG(Worksheet(title: "Rétegek", nodes: [big, small, raisedBox], edges: [pointer, inner, plainWire]))
+    let wires = pointed.components(separatedBy: "class=\"wire\"").count - 1
+    #expect(wires == 3)
+    let smallBox = try #require(pointed.range(of: ">Kicsi")).upperBound
+    let bigBox = try #require(pointed.range(of: ">Nagy")).lowerBound
+    let raisedText = try #require(pointed.range(of: ">Kiemelt")).lowerBound
+    let firstAnchored = try #require(pointed.range(of: "class=\"wire\"", range: smallBox..<pointed.endIndex)).lowerBound
+    #expect(bigBox < firstAnchored && firstAnchored < raisedText)
+    // A sima vonal (nincs belső vége) a dobozok alatt marad, a két horgonyos utána, a dobozok fölött.
+    let afterBoxes = pointed[firstAnchored...].components(separatedBy: "class=\"wire\"").count - 1
+    #expect(afterBoxes == 2)
 }
 
 /// Egy vonalrétegben a feliratok a vonalak után állnak: más vonal nem takarja ki őket (editor.js WireLayer).

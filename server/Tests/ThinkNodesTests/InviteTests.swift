@@ -180,7 +180,9 @@ import VaporTesting
     #expect(html.contains("href=\"/masik/almappa/?map\""))
     #expect(html.contains("href=\"\((try store.sheetPath(url: "main/lap")).address)\""))
     #expect(html.contains("Projekten kívül"))
-    #expect(html.contains(">bela<"))
+    #expect(html.contains("data-presence-user=\"bela\""))
+    #expect(html.contains("data-presence-user=\"anna\" data-online"))
+    #expect(html.contains("Jelen van"))
     #expect(!html.contains("nincs-ilyen"))
     #expect(html.contains("Vendégek: main 1"))
     // Lejárat: 15 perc csend után kikerül.
@@ -197,11 +199,15 @@ import VaporTesting
         #expect(section.status == .ok)
         #expect(section.body.string.contains("id=\"presence\""))
         let page = try await get(browser, "/admin", headers: ["Cookie": a.cookie])
-        #expect(page.body.string.contains("Jelenlévők"))
-        // Felhasználók: az utolsó belépés és a bejelentkezett idő (anna most is bent).
+        // A jelenlét a Felhasználók szakaszában (külön Jelenlévők szakasz nincs): az utolsó belépés és a bejelentkezett idő.
+        #expect(!page.body.string.contains("Jelenlévők"))
+        #expect(page.body.string.contains("id=\"users\" data-refresh=\"/admin/presence\""))
         #expect(page.body.string.contains("Utolsó belépés:"))
-        #expect(page.body.string.contains("most is bent"))
+        #expect(page.body.string.contains("data-presence-user=\"anna\" data-online"))
         #expect(page.body.string.contains("/admin-presence.js"))
+        // A projektmappa a lap alján, külön szakasz nélkül.
+        #expect(page.body.string.contains("class=\"admin-data-path muted\""))
+        #expect(!page.body.string.contains("<h2>Projektmappa</h2>"))
     }
 }
 

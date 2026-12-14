@@ -18,6 +18,16 @@ package struct OrthoBox: Equatable, Sendable {
     package func contains(_ p: Point) -> Bool { abs(p.x - x) <= w && abs(p.y - y) <= h }
 }
 
+/// Túl közeli dobozok (geometry.js circuitTooClose, route-core.js tooClose párja; egyezniük kell): ha a két vég doboza
+/// (csomópont és belső helyre kötött vég: pont) között egyik tengely mentén sincs `circuitClose`-nál nagyobb rés, a Circuit
+/// vonal egyenes, mint az egymásba ágyazott dobozok között – a derékszögű váz a szűk résben hurkot vetett.
+package let circuitClose = 40.0
+package func circuitTooClose(_ source: Idea?, _ target: Idea?) -> Bool {
+    guard let source, let target else { return false }
+    let a = OrthoBox(source, point: source.position), b = OrthoBox(target, point: target.position)
+    return max(abs(a.x - b.x) - a.w - b.w, abs(a.y - b.y) - a.h - b.h) < circuitClose
+}
+
 /// Előjel nullával (a JavaScript `Math.sign` párja).
 private func sign(_ value: Double) -> Double { value > 0 ? 1 : value < 0 ? -1 : 0 }
 

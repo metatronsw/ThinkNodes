@@ -513,52 +513,6 @@ import VaporTesting
     }
 }
 
-@Test func legacyNamesMigrateToASCIIWithLinksAndRedirects() async throws {
-    let root = FileManager.default.temporaryDirectory.appendingPathComponent("thinknodes-migrate-\(UUID().uuidString)")
-    defer { try? FileManager.default.removeItem(at: root) }
-    let store = try WorksheetStore(root: root)
-    let owner = User(name: "owner", role: .admin, passwordHash: "")
-    // Régi, ékezetes / nagybetűs nevek: projekt, almappa (a főlapjával), egy második lap.
-    let project = try WorksheetPath(["Régi Projekt".replacingOccurrences(of: " ", with: "")])   // "RégiProjekt"
-    _ = try store.open(project, user: owner)
-    let sub = try WorksheetPath(["RégiProjekt", "Dokumentáció"])
-    _ = try store.open(sub, user: owner)
-    _ = try store.open(WorksheetPath(folder: ["RégiProjekt"], sheet: "Második", main: false), user: owner, createOnly: true)
-    var board = try store.load(project, user: owner)
-    board.nodes = [
-        Idea(id: "abs", text: "Abszolút", position: Point(x: 0, y: 0), link: NodeLink(kind: .sheet, target: "/RégiProjekt/Dokumentáció")),
-        Idea(id: "rel", text: "Relatív", position: Point(x: 0, y: 100), link: NodeLink(kind: .sheet, target: "Második")),
-    ]
-    _ = try store.update(project, worksheet: board, user: owner)
-    #expect(store.legacyNames() == ["RégiProjekt/", "RégiProjekt/Második", "RégiProjekt/RégiProjekt", "RégiProjekt/Dokumentáció/", "RégiProjekt/Dokumentáció/Dokumentáció"])
-
-    let changes = try store.migrateNamesToASCII()
-    #expect(changes.map(\.to) == ["RégiProjekt/dokumentacio", "RégiProjekt/masodik", "RégiProjekt/regiprojekt", "regiprojekt"]
-            || changes.contains { $0.to == "regiprojekt" })
-    #expect(store.legacyNames().isEmpty)
-    let files = FileManager.default
-    for path in ["regiprojekt/regiprojekt.thnode", "regiprojekt/masodik.thnode", "regiprojekt/dokumentacio/dokumentacio.thnode"] {
-        #expect(files.fileExists(atPath: root.appendingPathComponent(path).path), "\(path)")
-    }
-    // A régi név a megjelenített név; a lapok címe marad.
-    #expect(store.folderTitles(["regiprojekt", "dokumentacio"]) == ["RégiProjekt", "Dokumentáció"])
-    let migrated = try store.load(try store.sheetPath(["regiprojekt"]), user: owner)
-    #expect(migrated.title == "RégiProjekt")
-    // A doboz-linkek az új címre mutatnak (abszolút és relatív is).
-    #expect(migrated.nodes.first { $0.id == "abs" }?.link?.target == "/regiprojekt/dokumentacio")
-    #expect(migrated.nodes.first { $0.id == "rel" }?.link?.target == "masodik")
-    // Ismételhető: már nincs mit átnevezni.
-    #expect(try store.migrateNamesToASCII().isEmpty)
-    // A régi cím nem irányít át (a régi címfeloldások megszűntek: docs/url-plan.md); az új cím él.
-    try await withApp(configure: { app in configure(app, store: store) }) { app in
-        let browser = try app.testing()
-        let old = try await get(browser, "/R%C3%A9giProjekt/Dokument%C3%A1ci%C3%B3/")
-        #expect(old.status == .notFound)
-        let new = try await get(browser, "/regiprojekt/dokumentacio/?map")
-        #expect(new.status == .seeOther && new.headers.first(name: .location) == "/login?next=" + encodeQuery("/regiprojekt/dokumentacio/?map"))
-    }
-}
-
 /// Oldaltérkép 3. lépés: a fájlkezelés és a feltöltés az oldaltérkép fájában (a mappák fájljai a lapok után),
 /// szkript nélkül is (űrlapok, a szerver az oldaltérképre irányít vissza); a régi lapoldal a szerkesztőre irányít.
 @Test func sitemapManagesFolderFiles() async throws {

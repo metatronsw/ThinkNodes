@@ -764,6 +764,10 @@ private func fakePNG(_ width: Int, _ height: Int) -> Data {
     #expect(store.webScripts.status(of: root.appendingPathComponent("demo/plain.web"), path: "demo/plain.web").state == nil)
     #expect(store.webScripts.status(of: root.appendingPathComponent("demo/inline.web"), path: "demo/inline.web").state == .pending)
     #expect(try store.adminMessages().first { $0.kind == .webScripts }?.count == 2)
+    // Az admin oldal megnyitása után a jelvény (a néző adminnál) csak az azután érkezett kérelmeket számolja.
+    try store.markAdminSeen(admin.name, now: Date().addingTimeInterval(60))
+    #expect(try store.adminMessages(for: admin.name).first { $0.kind == .webScripts } == nil)
+    #expect(try store.adminMessages().first { $0.kind == .webScripts }?.count == 2)
 
     // A doboz mezője olvasáskor.
     board.nodes = [Idea(id: "app", text: "App", position: Point(x: 0, y: 0), link: NodeLink(kind: .web, target: "app.web")),

@@ -59,7 +59,7 @@
     {"page": "all", "name": "Vászon › Doboz › Szövegszerkesztő", "selector": ".inline-edit", "description": "Helyben szerkesztés a vásznon (dupla kattintás, bezárt panelnél)."},
     {"page": "editor", "name": "Vászon › Doboz › Átméretező fogó", "selector": ".node-handle", "description": "Alt lenyomásakor a sarkokon megjelenő négyzetek."},
     {"page": "editor", "name": "Vászon › Vonal › Végpont fogó", "selector": ".wire-handle", "description": "A vonal végpontja; .is-attached, ha dobozhoz kötött."},
-    {"page": "editor", "name": "Vászon › Csomópont fogó", "selector": ".junction-handle", "description": "A csomópont kattintható közepe."},
+    {"page": "editor", "name": "Vászon › Csomópont fogó", "selector": ".junction-hit", "description": "A csomópont fogható területe (a kijelölő karikája)."},
     {"page": "editor", "name": "Vászon › Kijelölés kerete", "selector": ".selection-glow", "description": "A kijelölt objektum körüli fénylő keret."},
     {"page": "editor", "name": "Vászon › Ejtési cél", "selector": ".drop-target", "description": "Konténer kiemelése, amikor objektumot húzol bele."},
     {"page": "editor", "name": "Vászon › Kijelölő téglalap", "selector": ".marquee", "description": "Alt+húzással rajzolt többes kijelölés."},

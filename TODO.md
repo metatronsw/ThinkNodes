@@ -3,6 +3,13 @@ Jelölés – minden tétel ezzel kezdődik:
 - AI által megoldható vagy ellenőrizhető
 * mindenképpen megbeszélendő (döntés, igény, terv)
 
+# Bevitel: tablet, ceruza, egér (2026-12-14)
+- Android tableten ceruzával a lézer és a filc rajzolása nem működik: egy pont után megszakad a rajz (a toll pointer-eseményeinek kezelése – `pointercancel`, `touch-action`, `pointerType: "pen"` – vizsgálandó).
+- macOS-en a Ctrl + bal egérgombbal nem lehet vonalat húzni (a Ctrl + kattintás a Macen jobb kattintásnak, helyi menünek számít; más módosító vagy a `contextmenu` kezelése kell).
+
+# Közös munka: kijelölés jelzése (2026-12-14)
+- Más felhasználó kijelölésének kerete pásztázáskor vagy egy másik doboz mozgatásakor eltörhet: csak a fele rajzolódik ki.
+
 # Módosításalapú szinkron (`server/docs/szinkron-modositasok-plan.md`, 2026-12-13)
 - Hiteles időmérés a rögzített készlettel (`Tests/Perf/sync-measure.mjs`, release build, előtte szólni); a forgalom fázisonként a `server/docs/szinkron-meresek-plan.md` naplóban van, az időadatok ott debug buildből valók.
 - A virtuális résztvevő (`virtual-client.mjs`) egy dobozt mozgat vagy gépel (`--type`): csoportos húzás (`grab`), átméretezés, törlés, új doboz, vonal és a lap mezői is kellenek a konvergencia-próbába és a mérésbe.
@@ -32,9 +39,10 @@ Jelölés – minden tétel ezzel kezdődik:
 
 # Rétegrend és vonalak (2026-12-12)
 * Konténer saját szövege: a konténer tartalmát összekötő vonal a konténer fölött (a tartalma alatt) fut, így a konténer saját szövegén (és a konténer fölötti nevén) átfuthat. Teljes megoldás a konténer szövegének külön, a vonalak fölötti rétege volna (több elem, minden konténeren) – kell-e?
-* A csomópontok (pötty és címke) a kijelölt vonal fölött maradnak (a pötty takarja a befutó vonal végét); a kijelölt vonal nem kerül föléjük. Így maradjon?
+* A csomópont (2026-12-14 óta a vonalai fölött, a dobozok alatt) kijelöléskor – ha a vonalai a felső rétegbe emelkednek – velük együtt fölülre kerül, a dobozok fölé is, hogy a vonal ne takarja ki. Így maradjon?
 * Csoportos (téglalapos, Shift) kijelölésnél a kijelölt vonalak nem kerülnek a felső rétegbe, csak az egyetlen kijelölt vonal (a kijelölt dobozok vonalai igen, legfeljebb 150). Kell-e?
 - Az állandó alsó mozgó vonalréteg (`tnPerf.movingLow`) ára pásztázáskor és üresjáratban nincs mérve (üres, rögzítő pontos réteg; Chrome-ban a húzás indulása vele 65 ms, nélküle 74 ms a `test/perf/doboz-1000`-en, tájékoztató futás). Hiteles mérés: `bench-test.mjs` (előtte szólni).
+* Horgonyos réteg (2026-12-14): a doboz belsejébe mutató vonal most minden nem Kiemelt doboz fölött fut, idegen dobozok fölött is. Ötlet: vonalanként vágóút (`clipPath`, evenodd: nagy téglalap mínusz a vonal befoglaló dobozába eső, nem bekötött dobozok – a végei dobozai és őseik kivételével), a jelölteket rácsindex adja (mint `structureOverlaps`); csak nyugalomban számolva (a vágóút változása újrarétegez, PERF.md 10.), húzás közben a mozgó réteg vágás nélkül. Olcsóbb, de csak részleges változat: a vonal a saját doboza után a sorrendben (a korábbi `within` szabály). Mérés: `chrome-dragdelay.mjs`.
 + Szemmel (Chrome és Safari): vonal a dobozok alatt, felirat más vonal fölött, kijelölt vonal és a kijelölt doboz vonalai legfelül (a Kiemelt doboz fölött is), húzás közben is, hullámos vonal felirata; konténerben futó vonal; .web doboz horgonyos vonala.
 
 # Teljesítmény

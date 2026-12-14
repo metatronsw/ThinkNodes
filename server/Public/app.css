@@ -70,7 +70,12 @@ h2 { letter-spacing: -.02em; }
 .account-identity p { margin: 2px 0 0; font-size: .9rem; }
 .account-big-avatar { width: 52px; height: 52px; flex: none; }
 .account-stats { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
-.account-stat { padding: 6px 12px; border: 1px solid var(--line); border-radius: 999px; font-size: .9rem; color: var(--muted); white-space: nowrap; }
+/* A számlálók gombok (POST /account/read: olvasottá teszi a csoportot); nullánál tiltottak. */
+.account-stats form { margin: 0; }
+.account-stat { padding: 6px 12px; border: 1px solid var(--line); border-radius: 999px; font: inherit; font-size: .9rem; color: var(--muted);
+  white-space: nowrap; background: transparent; cursor: pointer; }
+.account-stat:not(:disabled):hover { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 8%, transparent); }
+.account-stat:disabled { cursor: default; opacity: .7; }
 .account-stat strong { color: var(--ink); font-size: 1rem; }
 .account-stat.is-highlight { border-color: #d93025; color: #b3261e; }
 .account-stat.is-highlight strong { color: #d93025; }
@@ -78,16 +83,20 @@ h2 { letter-spacing: -.02em; }
 .account-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
 .account-action-avatar { width: 18px; height: 18px; flex: none; }
 .account-profile > :is(.account-notice, .error) { grid-column: 1 / -1; margin: 0; }
-/* A két beállítás felugró ablaka (szkripttel modális; szkript nélkül a `?panel=` címen nyitva). */
+/* A beállítások felugró ablakai: Profilom és Jelszó (szkripttel modális; szkript nélkül a `?tab=` címen nyitva). */
 .account-dialog { width: min(560px, calc(100vw - 32px)); padding: 20px 22px; color: var(--ink); }
 .account-dialog::backdrop { background: #18233580; }
 .account-dialog-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
 .account-dialog-head h2 { margin: 0; font-size: 1.2rem; }
 .account-dialog .account-notice, .account-dialog .error { margin: 0 0 10px; }
+/* Profilom: avatar és szín, megjeleníthető név, Google-fiók egy ablakban, alcímekkel elválasztva. */
+.account-dialog h3 { margin: 18px 0 8px; padding-top: 14px; border-top: 1px solid var(--line); font-size: 1rem; }
+.account-dialog .account-dialog-head + h3, .account-dialog .account-dialog-head + :is(.account-notice, .error) + h3 { margin-top: 0; padding-top: 0; border-top: 0; }
+.account-dialog { max-height: calc(100vh - 48px); overflow: auto; }
 .account-rule { border: 0; border-top: 2px solid var(--line); margin: 28px 0; }
 .account-project-group h2 { margin: 0 0 14px; }
 .account-project-group h2 small { font-size: .9rem; font-weight: 500; }
-.account-projects { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 20px; align-items: start; }
+.account-projects { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(340px, 100%), 1fr)); gap: 20px; align-items: start; }
 .account-project { display: grid; gap: 8px; min-width: 0; padding: 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--paper); }
 .account-project h4 { display: flex; align-items: center; gap: 6px; margin: 8px 0 0; font-size: .95rem; }
 .account-project h4 small { font-weight: 400; }
@@ -134,6 +143,8 @@ h2 { letter-spacing: -.02em; }
 .button.gesture-disabled:disabled { opacity: 1; }
 .button.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
 .button.primary:hover:not(:disabled) { background: var(--accent-ink); }
+/* Sötét módban a kiemelő szín világos: a felirat sötét (fehérrel 2:1 alatti volt a kontraszt). */
+:root[data-display="dark"]:not([data-terminal]) :is(.button.primary, .site-header .button.primary) { color: #10183a; }
 .button.soft, .button[aria-pressed="true"] { background: #e7ecff; color: var(--accent-ink); border-color: #bbc9f5; }
 .button.small { min-height: 34px; font-size: .85rem; }
 .button.danger { color: #9e2230; }
@@ -353,12 +364,8 @@ input[type="color"] { height: 37px; padding: 3px; cursor: pointer; }
    a 20 képpontos fogók a pár képpontos dobozokat eltakarták, a kattintás a vonalvéget fogta meg a doboz helyett. */
 .dom-canvas .wire-hit { stroke-width: min(calc(14px / var(--world-k, 1)), 28px); }
 .dom-canvas .wire-handle { stroke-width: min(calc(20px / var(--world-k, 1)), 40px); }
-/* A csomópont fogója bő (képernyőn ~16 képpont a kör körül), és a fölötte álló réteg miatt a vonalvég fogója és a vonal
-   találati sávja előtt kapja a kattintást. */
-.dom-canvas .junction-handle { stroke-width: calc(32px / var(--world-k, 1)); }
-/* Távoli nézetben (50% alatt) a csomópont pár képpontos: a fogója ott még nagyobb (képernyőn ~24 képpont a kör körül,
-   legfeljebb 600 egység), hogy a belé futó vonalak találati sávja előtt biztosan megfogható legyen. */
-.dom-canvas [data-far] .junction-handle { stroke-width: min(calc(48px / var(--world-k, 1)), 600px); }
+/* A csomópont fogható területe a kijelölő karikája (editor.js renderNode `.junction-hit`); a vonalvég fogója és a vonal
+   találati sávja előtti elsőbbségét és a távoli nézet nagyobb körét a vászon elfogó kezelője adja (junctionUnder). */
 /* 50% alatt (editor.js placeWorld: data-far a világon) a dobozhoz kötött vonalvég nem fogható meg, a kattintás a dobozé;
    a kijelölt vonal végei (editor.js HandleLayer: .selected-handles) és a szabad vonalvégek megfoghatók maradnak. */
 [data-far] [data-endpoint-handles] > .wire-handle.is-attached { pointer-events: none; }
@@ -382,7 +389,7 @@ input[type="color"] { height: 37px; padding: 3px; cursor: pointer; }
 .world-svg.wire-layer g.wire[data-still] * { animation: none !important; }
 /* A képernyőtől távoli dobozokat a szerkesztő kihagyja a rajzolásból (editor.js cullNodes: content-visibility: hidden a
    dobozon), hogy a festés és az újrarétegezés a látható környezettel legyen arányos, ne a lap méretével. */
-.editor-canvas :is(.node, .node-html, .wire-handle, .wire-label, .wire-hit, .wire-line, .junction-handle) { cursor: pointer; }
+.editor-canvas :is(.node, .node-html, .wire-handle, .wire-label, .wire-hit, .wire-line, .junction-hit) { cursor: pointer; }
 .sidebar-open { position: absolute; top: 8px; right: 12px; z-index: 5; box-shadow: 0 4px 14px #1c31531b; }
 .sidebar-open-canvas { right: auto; left: 12px; }
 .sidebar-open-canvas[aria-expanded="false"] svg { transform: rotate(180deg); }
@@ -527,10 +534,20 @@ input[type="color"] { height: 37px; padding: 3px; cursor: pointer; }
 .guide-link { display: flex; align-items: center; gap: 9px; padding: 14px 19px; font-weight: 650; }
 .guide-link:hover { background: #eaf0fa; }
 .admin-shell { max-width: 860px; }
+/* Hozzáférések: két blokk (megtekintés és belépés; AI-hozzáférés), széles panelen egymás mellett. */
+.access-grid { display: grid; gap: 18px 32px; container-type: inline-size; }
+.access-block { min-width: 0; }
+.access-block h3 { margin: 0 0 10px; font-size: 1rem; }
+.access-block > p { margin: 12px 0 0; }
+@media (min-width: 900px) { .access-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+/* A leíró bekezdések olvasható hosszúak maradnak a széles paneleken is. */
+.admin-panel :is(p, .access-block > p) { max-width: 78ch; }
 .admin-panel { padding: 20px; margin-bottom: 16px; }
 .admin-panel h2 { margin-bottom: 14px; }
 .admin-panel .stack > button { justify-self: start; }
 .admin-path { display: block; overflow-wrap: anywhere; }
+.admin-data-path { margin: 18px 0 0; font-size: .86rem; overflow-wrap: anywhere; }
+.admin-data-path .admin-path { display: inline; }
 /* AI-hozzáférés (MCP) oldal (Mcp.swift) és a másolható kódblokk (copy-block.js): keretes doboz, a fejlécében a blokk neve
    és jobbra a „Másolás” gomb, alatta a szöveg jól olvasható, tördelhető egyenközű betűvel. */
 .shell.mcp-page { width: min(760px, calc(100% - 40px)); }
@@ -556,14 +573,41 @@ input[type="color"] { height: 37px; padding: 3px; cursor: pointer; }
 .account-row > .request-fields { grid-column: 1 / -1; grid-template-columns: minmax(150px, 1.5fr) minmax(110px, 1fr) minmax(120px, 0.9fr) auto auto; }
 .rejected-request { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
 .deleted-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; justify-content: flex-end; }
+/* Admin · Projekt engedélyek: projektenként egy sor (név balra, gombok jobbra: raszterezés, várakozó .web oldalak
+   JavaScript-jóváhagyása). A jóváhagyásra váró projekt sora piros szélű. */
+.permission-settings { margin: 0 0 14px; }
+.permission-settings > summary { gap: .25em .5em; align-items: baseline; flex-wrap: wrap; max-width: 100%; white-space: normal; text-align: start; }
+.permission-settings > summary small { font-weight: 500; }
+.permission-settings[open] { padding-bottom: 6px; border-bottom: 1px solid var(--line); }
+.permission-list { border-top: 1px solid var(--line); }
+/* Projektenként egy sor: felül a név és a Raszterezés gomb, alatta a várakozó .web oldalak, oldalanként egy sorban
+   (az útvonal és a fájlok balra, a Jóváhagyás gomb jobbra; keskeny panelen a gomb az útvonal alá kerül). */
+.permission-row { padding: 10px 12px; border-bottom: 1px solid var(--line); border-left: 3px solid transparent; }
+.permission-row:nth-child(odd) { background: color-mix(in srgb, var(--ink) 4%, transparent); }
+.permission-row.is-waiting { border-left-color: #d93025; }
+.permission-head { display: flex; align-items: center; justify-content: space-between; gap: 8px 16px; flex-wrap: wrap; }
+.permission-head form { margin: 0; }
+.permission-name { flex: 1 1 14rem; min-width: 0; overflow-wrap: anywhere; }
+.permission-waiting { color: #b3261e; font-weight: 600; }
+:root[data-display="dark"] .permission-waiting { color: #ff8a80; }
+.permission-webs { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 6px; container-type: inline-size; }
+.permission-web { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 6px 14px; margin: 0;
+  padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--paper, transparent); }
+.permission-web-page { display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+.permission-web-files { font-size: .8rem; }
+@container (max-width: 30rem) {
+  .permission-web { grid-template-columns: minmax(0, 1fr); }
+  .permission-web > .button { justify-self: start; }
+}
+.permission-raster .button.is-on { border-color: #1f7a3d; color: #1f7a3d; }
+:root[data-display="dark"] .permission-raster .button.is-on { border-color: #7fd69b; color: #7fd69b; }
 .new-account { margin-top: 15px; }
 .new-account form { margin-top: 10px; }
 .new-account > summary { list-style: none; display: inline-flex; }
 .new-account > summary::-webkit-details-marker { display: none; }
 .new-account[open] > summary { background: color-mix(in srgb, var(--accent) 14%, transparent); }
-/* Beállítások oldal: széles képernyőn két sáv (a Teendők, a kérelmek és a névátállítás teljes szélességben); a
-   Törölt projektek és a Felhasználók egymás mellett. */
-/* Az egymás melletti panelek egyforma magasak (pl. Hozzáférés és Projektmappa). */
+/* Beállítások oldal (2026-12-14): egy oszlop, minden szakasz teljes szélességű; sorrend: Teendők, Rendszer, Felhasználók,
+   Hozzáférések, Hozzáférési kérelmek, Projekt engedélyek, Törölt projektek. A projektmappa elérési útja a lap alján. */
 .admin-columns { display: grid; gap: 16px; align-items: stretch; }
 .admin-columns > .admin-panel { margin-bottom: 0; min-width: 0; }
 .admin-panel h2 small { font-size: .9rem; font-weight: 500; }
@@ -574,25 +618,43 @@ input[type="color"] { height: 37px; padding: 3px; cursor: pointer; }
 .deleted-project .deleted-actions { flex: 0 1 auto; margin-left: auto; }
 .deleted-project .deleted-rename { width: 12rem; max-width: 100%; }
 .deleted-project > .error { flex: 1 0 100%; order: 3; margin: 0; }
-@media (min-width: 1280px) {
-  .shell.admin-shell { width: min(1480px, calc(100% - 40px)); max-width: none; }
-  .admin-columns { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .admin-columns > .admin-wide { grid-column: 1 / -1; }
+/* Keskeny ablakban a vezérlők a név alatt, balra igazítva; az új név mezője kitölti a sort. */
+@media (max-width: 600px) {
+  .deleted-project .deleted-actions { flex: 1 1 100%; margin-left: 0; justify-content: flex-start; }
+  .deleted-project .deleted-rename { flex: 1 1 100%; width: auto; }
 }
+@media (min-width: 1000px) {
+  .shell.admin-shell { width: min(1240px, calc(100% - 40px)); max-width: none; }
+}
+/* Fülek (admin-tabs.js): a fülsor a cím alatt; szkripttel csak a választott fül látszik, szkript nélkül mind (a fülsor
+   akkor ugrólink). Keskeny ablakban a fülek több sorba törnek. */
+.admin-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 18px; padding: 0 0 12px; border-bottom: 1px solid var(--line); }
+.admin-tab-link { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 6px 14px; border: 1px solid var(--line);
+  border-radius: 999px; color: var(--ink); font-weight: 600; font-size: .92rem; text-decoration: none; white-space: nowrap; }
+.admin-tab-link:hover { text-decoration: none; border-color: var(--accent); }
+.admin-tab-link small { font-weight: 500; color: var(--muted); }
+.admin-tab-link .admin-tab-waiting { color: #b3261e; font-weight: 700; }
+:root[data-display="dark"] .admin-tab-link .admin-tab-waiting { color: #ff8a80; }
+.admin-tab-link[aria-current="page"] { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); }
+.admin-tab-link[aria-current="page"] small { color: inherit; }
+.admin-tab { display: grid; gap: 16px; min-width: 0; }
+.admin-tab > .admin-panel { margin-bottom: 0; }
+.admin-tabbed .admin-tab:not(.is-active) { display: none; }
 /* Felhasználók: táblázatszerű lista – soronként egy felhasználó, az oszlopok (avatar, név, szerepkör, új jelszó,
    [Google-fiók], Mentés, Törlés) a fejléccel egy rácsban (subgrid). A mezők címkéje csak a felolvasónak szól, a látható
    címke az oszlopfejléc. A Törlés ikongomb a sor végén, a Mentéstől elkülönítve. Keskeny panelen (konténerlekérdezés) a
    sor kétszintes: felül a név a gombokkal, alatta a mezők; a fejléc ilyenkor eltűnik. */
 .admin-users { container-type: inline-size; }
-.user-table { display: grid; grid-template-columns: 34px minmax(6rem, 1fr) 9.5rem minmax(7rem, 1fr) auto auto; column-gap: 8px; }
-.user-table.with-google { grid-template-columns: 34px minmax(6rem, 1fr) 9.5rem minmax(7rem, 1fr) minmax(9rem, 1.3fr) auto auto; }
+.user-table { display: grid; grid-template-columns: 44px minmax(6rem, 1fr) 9.5rem minmax(7rem, 1fr) auto auto; column-gap: 8px; }
+.user-table.with-google { grid-template-columns: 44px minmax(6rem, 1fr) 9.5rem minmax(7rem, 1fr) minmax(9rem, 1.3fr) auto auto; }
 .user-head, .account-row.user-row { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; align-items: center; }
 .user-head { padding: 0 0 6px; border-bottom: 1px solid var(--line); color: var(--muted); font-size: .8rem; font-weight: 600; }
 .user-head > .user-name { grid-column: 2; }
 .account-row.user-row { gap: 6px 8px; padding: 6px 0; }
 .account-row.user-row > .user-fields { display: contents; }
-.user-row > .current-avatar { width: 34px; height: 34px; min-height: 34px; padding: 0; }
-.user-row > .current-avatar svg { width: 26px; height: 26px; }
+/* Az avatar ezen az oldalon nagyobb (ikon és Google-fotó egyformán 36 px; a fotó keret nélkül, Server.swift `framed: false`). */
+.user-row > .current-avatar { width: 44px; height: 44px; min-height: 44px; padding: 0; }
+.user-row > .current-avatar svg { width: 36px; height: 36px; }
 .user-row .user-name { min-width: 0; overflow-wrap: anywhere; font-weight: 600; }
 .user-row .user-name small { font-weight: 500; }
 .user-row :is(input, select) { min-height: 34px; padding: 5px 8px; font-size: .88rem; }
@@ -602,7 +664,7 @@ input[type="color"] { height: 37px; padding: 3px; cursor: pointer; }
 @container (max-width: 44rem) {
   .user-table, .user-table.with-google { display: block; }
   .user-head { display: none; }
-  .account-row.user-row { grid-template-columns: 34px minmax(0, 9.5rem) minmax(0, 1fr) minmax(0, 1fr) auto auto;
+  .account-row.user-row { grid-template-columns: 44px minmax(0, 9.5rem) minmax(0, 1fr) minmax(0, 1fr) auto auto;
     grid-template-areas: "avatar name name name save del" ". role pass pass pass pass"; }
   .with-google .account-row.user-row { grid-template-areas: "avatar name name name save del" ". role pass google google google"; }
   .user-row > .current-avatar { grid-area: avatar; }
@@ -1908,8 +1970,8 @@ svg text { text-rendering: geometricPrecision; }
 /* A kép rámutatáskor nem kap szűrőt: Safari a foreignObject-beli képet szűrővel nem rajzolta ki (eltűnt). */
 /* Csomópont: fénylő perem; rámutatáskor a fogója körül halvány udvar. */
 [data-effects="liquid"] .junction-surface { stroke: #fff; stroke-opacity: .75; stroke-width: 1.5px; }
-[data-effects="liquid"] .junction-handle { transition: fill .2s ease; }
-[data-effects="liquid"] .junction-handle:hover { fill: color-mix(in srgb, var(--fx-accent) 30%, transparent); }
+[data-effects="liquid"] .junction-hit { transition: fill .2s ease; }
+[data-effects="liquid"] .junction-hit:hover { fill: color-mix(in srgb, var(--fx-accent) 30%, transparent); }
 /* Vonal: rámutatáskor a találati sávja halványan felfénylik. */
 [data-effects="liquid"] .wire-hit { transition: stroke .2s ease; }
 [data-effects="liquid"] .wire:hover .wire-hit { stroke: color-mix(in srgb, var(--fx-accent) 24%, transparent); }
@@ -2714,18 +2776,20 @@ body:has(> .site-footer) > * { flex-shrink: 0; }
 .command-summary { color: #5d6b7e; font-size: .86em; white-space: normal; }
 .command-row[data-error] .command-summary { color: #b45309; }
 
-/* Admin: Jelenlévők (ki van most a szerveren, és hol). */
-.presence-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
-.presence-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; }
-.presence-row[data-away] .presence-person { opacity: .6; }
-.presence-person { display: inline-flex; align-items: center; gap: 6px; min-width: 12em; }
-.presence-person .track-avatar { align-self: center; }
+/* Admin Felhasználók: a jelenlét a sor alján, a név oszlopától a sor végéig (Server.swift adminPresence): jelen van-e,
+   és hol (projekt, oldaltérkép, Chat, lap), vagy mikor volt utoljára; a jelenlévőnél zöld jelzés. */
+.account-row.user-row > .user-presence { grid-column: 2 / -1; display: flex; flex-wrap: wrap; align-items: baseline;
+  gap: 2px 14px; margin-top: -2px; font-size: .84rem; }
+.user-presence .presence-state { font-weight: 600; color: var(--muted); }
+.user-presence[data-online] .presence-state { color: var(--ok, #2e8540); }
+.user-presence[data-online] .presence-state::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 6px;
+  border-radius: 50%; background: currentColor; vertical-align: 1px; }
+.user-presence[data-away] .presence-state { opacity: .7; }
 .presence-places { display: flex; flex-wrap: wrap; gap: 2px 14px; }
+.presence-login { font-size: .78rem; }
 .presence-guests { margin-top: 8px; }
 /* Szerveren rajzolt avatar Google-profilképpel (ThinkRender avatarMarkup: SVG-be ágyazott kép, a színnel keretezve). */
 .avatar-photo-svg image { image-rendering: auto; }
 .photo-choice { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-bottom: 10px; }
 .photo-choice .button[aria-pressed="true"] { outline: 2px solid var(--accent, currentColor); outline-offset: 1px; }
-/* Admin Felhasználók: utolsó belépés és bejelentkezett idő a név alatt. */
-.user-name .user-login { display: block; font-weight: 400; font-size: .78rem; margin-top: 2px; }
-.user-name .user-login[data-online] { color: var(--ok, #2e8540); }
+

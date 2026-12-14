@@ -283,7 +283,7 @@ nélkül) minden fájl és weboldal eleve megnyílik belépés nélkül: ezt a `
 - Alapból a szerkesztő készíti a felhasználó böngészőjében, amikor valaki először megnyitja a lapot. Addig a passzív
   doboz üres.
 - **Szerveres raszterezés** (fej nélküli Chrome): ha az Admin bekapcsolta, és a projektben engedélyezte (Admin →
-  Szerveres raszterezés), a képet a szerver készíti. Ilyenkor az oldal JavaScriptje a szerveren is fut, amíg a kép
+  Projekt engedélyek), a képet a szerver készíti. Ilyenkor az oldal JavaScriptje a szerveren is fut, amíg a kép
   készül.
 - Az AI a `read_web` `passive_picture` mezőjéből látja, melyik érvényes.
 - **`render_web`** (`path`, `box`): ahol a szerveres raszterezés a projektben engedélyezett, az AI azonnal elkészítteti a

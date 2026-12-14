@@ -25,6 +25,26 @@ private let picture = "https://lh3.googleusercontent.com/a/ACg8ocK-anna=s96-c"
     #expect(UserPhotos.address(name: "anna", stamp: nil) == nil)
 }
 
+/// 2026-12-14: a korábban (fotó nélkül) választott ikon nem akadály – a Google-fiókhoz kötött felhasználó magától a
+/// profilképét kapja; csak az marad ikonnal, aki a fotó helyett választott ikont (`photoOff`).
+@Test func earlierIconDoesNotBlockGooglePhoto() throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent("thinknodes-photo-icon-\(UUID().uuidString)")
+    let store = try WorksheetStore(root: root)
+    defer { try? FileManager.default.removeItem(at: root) }
+    try store.setUser(name: "admin", role: .admin, passwordHash: "unused")
+    try store.setUser(name: "bela", role: .editor, passwordHash: nil, google: "bela@example.com")
+    try store.assignAvatar(7, to: "bela")
+    let download = try #require(try store.recordGooglePicture(name: "bela", picture: picture))
+    #expect(download.reason == .automatic)
+    #expect(try store.storePhoto(jpeg, for: download))
+    #expect(try store.user(named: "bela")?.photo != nil)
+    // Jelszavas belépés (képcím nélkül, a tárolt címmel): friss fotónál nincs teendő.
+    #expect(try store.recordGooglePicture(name: "bela", picture: nil) == nil)
+    // A fotó helyett ikon: marad az ikon.
+    try store.assignAvatar(3, to: "bela")
+    #expect(try store.recordGooglePicture(name: "bela", picture: nil) == nil)
+}
+
 @Test func photoFollowsGoogleAndIconChoice() throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent("thinknodes-photo-\(UUID().uuidString)")
     let store = try WorksheetStore(root: root)
