@@ -1,5 +1,10 @@
 # Változások
 
+## 2026-12-14 – Simább kicsinyítés: részletességi szintek, animált vonalak saját rétegben
+
+- **Részletességi szintek:** kis nagyításon (36% alatt) a szöveg, a doboznév, a megjegyzés, a vonalfelirat, a fájlnév, az árnyék és a díszítés nem rajzolódik (18% alatt a nagy betűs szöveg sem); kicsinyítés közben Safariban már 60%-tól az egyszerűsített rajz fut, a teljes rajz nyugalomban jön vissza. A saját kijelölésű doboz mindig teljes. Képek nélküli lapon is simább a kicsinyítés.
+- **Animált vonalak Safariban:** a futó pötty és a mozgó szaggatás saját rétegben fut, a dobozok fölött – a lépései nem festik újra a lapot (1000 dobozos lapon a pásztázás akadása a negyedére esett). Csak ha a lapon az animált vonalak legfeljebb 10%-ot tesznek ki.
+
 ## 2026-12-14 – Képek méretszintekben, legkisebb nagyítás, zárolt konténer megszűnt
 
 - **A vászon képei méretszinteket kapnak**: a szerver minden képhez (JPEG, PNG, WebP, HEIC, TIFF, BMP) a háttérben kisebb változatokat készít (64 … 4096 képpont, alap JPEG, átlátszó képből PNG), és a szerkesztő a nagyítás szerint a legkisebb elégségeset kéri – Safari így kicsinyítéskor sokkal kevesebb képpontot bont ki. A legtávolabbi nézetben a kép helyén az átlagszíne látszik. Az eredeti fájl érintetlen (letöltés, vágólap, export). Új futásidejű eszköz: **libvips** (Fedora: `vips-tools`) – az `install.sh` telepíti, az `update.sh` pótolja; macOS-en nélküle a beépített `sips` dolgozik.

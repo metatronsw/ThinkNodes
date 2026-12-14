@@ -1,3 +1,5 @@
+- 2026-12-14 · Safari: az animált vonalrészek saját rétegben futnak (`tnPerf.animLayer`, legfeljebb 10% animált vonalnál), így a lépéseik nem festik újra a lapot – p1000-en a pásztázás akadása a negyedére esett.
+- 2026-12-14 · Részletességi szintek a szerkesztőben: kis nagyításon az olvashatatlan szöveg és a díszítés nem rajzolódik, kicsinyítés közben szigorúbb küszöbbel (`tnPerf.lod`).
 - 2026-12-14 · A vászon képei előre elkészített méretszinteket kapnak (64 … 4096, alap JPEG, a háttérben, libvips / sips), a szerkesztő a nagyítás szerint választ, a legtávolabbi nézetben az átlagszín látszik; a telepítőszkriptek a libvips-et is telepítik.
 - 2026-12-14 · A zárolt konténer („Tartalom rögzítése”, `locked`) megszűnt: a szerkesztőből, a szerveres rajzból, az MCP-ből és az átrendezőből kikerült; a régi lapok mezője betöltéskor elmarad.
 - 2026-12-14 · A legkisebb nagyítás a teljes nézet (minden objektum látszik) 90%-a lett (korábban annak negyede, legalább 25%).

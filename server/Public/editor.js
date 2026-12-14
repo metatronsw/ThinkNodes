@@ -134,6 +134,16 @@ const lowLayerAlways = (perfOptions.movingLow ?? "always") === "always";
 const raisedLayerAlways = (perfOptions.raisedLayer ?? "always") === "always";
 // Legfeljebb ennyi, kijelölt dobozhoz kötött vonal kerül a felső rétegbe (nagy csoportos kijelölésnél a többi a helyén marad).
 const raisedLimit = Number(perfOptions.raisedLimit ?? 150);
+// Az animált vonalrészek (futó pötty, mozgó szaggatás) külön, legfelső rétegben, saját kompozitorréteggel (editor.js
+// AnimatedWires, app.css `.wire-layer.animating`). Safariban egy animált vonal minden lépése a vonal teljes befoglaló
+// téglalapját festette újra a világ egyetlen rétegében – a benne álló összes dobozzal, szöveggel, vonallal, és a festő
+// minden lépésnél a lap minden dobozrétegét bejárta (p1000: 38 animált vonal, pásztázás közben is ~650–970 ms/s főszál,
+// PERF.md „Kicsinyítés … vonalanimáció”). A külön rétegben a lépés csak a pöttyöt / szaggatást festi. Következmény: az
+// animált rész a dobozok fölött fut. Ahol az animált vonalak a rajz nagy részét adják (test/perf/animalt-300: 175 animált
+// vonal, 100 animált doboz), ott a nagy, átlátszó réteg képkockánkénti festése többe kerül, mint amit megspórol – ezért
+// alapból ("auto", Safari) csak akkor él, ha az animált vonalak száma legfeljebb a dobozok és vonalak 10%-a.
+// Kapcsoló: tnPerf.animLayer (true / false / "auto"); Chrome-ban alapból ki. Döntés: 2026-12-14 (így marad alapnak).
+const animLayer = typeof perfOptions.animLayer === "boolean" || perfOptions.animLayer === "auto" ? perfOptions.animLayer : chromeEngine ? false : "auto";
 // A csoporton belüli vonalak a mozdulat alatt a helyükön maradnak, csak eltolást kapnak (syncUi `moving`); alapból Safariban.
 const interiorStill = !!perfOptions.lift && (typeof perfOptions.interiorStill === "boolean" ? perfOptions.interiorStill : !chromeEngine);
 function steadyTransform(element, value) {
@@ -4750,7 +4760,24 @@ createApp({
       } catch {}
       return carrierRule;
     }
-    function placeWorld(transform, commit = false) {
+    // Részletességi szintek (LOD, docs/kicsinyites-akadas-plan.md 1–2.): ahol a szöveg a képernyőn olvashatatlanul kicsi,
+    // ott nem rajzolódik (a doboz szövege, neve, megjegyzése, a vonalfelirat, a fájlnév, a tartalom nyugalmi képe), és a
+    // díszítés (árnyék, fény, udvar) is elmarad – a festés ára kis nagyításon főleg a szöveg (PERF.md 2026-12-14: szöveg
+    // nélkül a kicsinyítés első lépése 250 → 57 ms). 1. szint: a szokásos (24 alatti) betű; 2. szint: a nagy betű is.
+    // Nyugalomban (a nézet rögzítésekor) a küszöb 36% / 18% (14-es betű ~5 képpont); mozdulat közbeni újrarögzítéskor
+    // (Safari, kicsinyítés) szigorúbb, 60% / 30% – a kicsinyítés olcsó rajzzal fut, a teljes rajz csak nyugalomban jön
+    // vissza (a felhasználó ötlete). A jelző csak rögzítéskor vált. Kapcsoló: tnPerf.lod = false (ki).
+    const lodOff = perfOptions.lod === false;
+    function lodLevel(k, resting) {
+      const [first, second] = resting ? [.36, .18] : [.6, .3];
+      return lodOff ? 0 : k < second ? 2 : k < first ? 1 : 0;
+    }
+    function applyLod(worldBox, k, resting) {
+      const level = lodLevel(k, resting), value = level ? String(level) : null;
+      if (worldBox.getAttribute("data-lod") === value) return;
+      if (value) worldBox.setAttribute("data-lod", value); else worldBox.removeAttribute("data-lod");
+    }
+    function placeWorld(transform, commit = false, resting = commit) {
       const shift = shiftElement.value, worldBox = worldElement.value;
       if (!shift?.style || !worldBox?.style) return;
       const [centerX, centerY] = center(), key = centerX + "," + centerY;
@@ -4772,6 +4799,8 @@ createApp({
         // 50% alatt a dobozhoz kötött vonalvégek nem foghatók meg, a kattintás a dobozé (app.css `[data-far]`).
         worldBox.toggleAttribute?.("data-far", worldScale < 0.5);
       }
+      // A részletességi szint rögzítéskor: nyugalomban a végleges, mozdulat közben a szigorúbb küszöbbel.
+      if (commit) applyLod(worldBox, worldScale, resting);
       const scale = transform.k / worldScale;
       steadyTransform(shift, "matrix(" + scale + ",0,0," + scale + "," + transform.x + "," + transform.y + ")");
     }
@@ -4995,7 +5024,7 @@ createApp({
       mouse?.retrack();
       if (!layerElement()?.style) return;
       cancelIdleWork();
-      placeWorld(transform, worldScale != null && transform.k / worldScale < recommitRatio); cullNodes(transform, false, false);
+      placeWorld(transform, worldScale != null && transform.k / worldScale < recommitRatio, false); cullNodes(transform, false, false);
       // A rajzeszközök (filc) canvasa a vászon fölött van: a nézettel együtt újrarajzolódik (csak ha van mit).
       laser.invalidate();
       // A rács nem skálázódik a réteggel: a mintája közvetlenül az élő nézetet követi.
@@ -11725,7 +11754,9 @@ createApp({
       const labelFill = boxInk(node);
       const github = node.type === "box" && node.github && !!node.text?.trim();
       const labels = ui.texting && editsOnBox(node) ? (layered ? null : renderBoxEditor(node)) : github ? (layered ? null : renderGitHubLabel(node, drawn, labelFill)) : layout.lines.length ? h("text", {key: layout.lines.map(line => line.text).join("\n"),
-          class: layout.source ? "node-text md-source" : "node-text", "font-family": fontFamily(node.font), "pointer-events": "none",
+          // A nagy betűs szöveg (≥ 24) kis nagyításon tovább látszik (részletességi szintek, app.css `[data-lod]`).
+          class: (layout.source ? "node-text md-source" : "node-text") + ((node.fontSize ?? defaultFontSize) >= 24 ? " node-text-big" : ""),
+          "font-family": fontFamily(node.font), "pointer-events": "none",
           // A szavak közti több szóköz is látszik (wrapRuns megtartja; a sorok szélein nincs szóköz).
           "xml:space": "preserve"},
           layout.lines.map(line => h("tspan", {
@@ -12127,7 +12158,11 @@ createApp({
       // Kijelöléskor a vonal és a nyilak megőrzik az eredeti színüket.
       const color = paint.color;
       // A pötty a látható szár útján fut (a nyílhegyek tövétől); a csúcstól csúcsig tartó `d` S-vonalon más görbe.
-      const animation = still ? {} : animatedWire(edge, {...paint, color}, from, to, taper, stroke.d, taper ? center : stroke.d);
+      // Külön animációs rétegnél (animLayer) az alapréteg csak az álló vonalat rajzolja; a mozgó szaggatású szár itt rejtve
+      // van (a rétegben fut), a pötty csak ott van.
+      const layered = !still && !!edge.animated && part !== "label" && animLayerOn.value;
+      const animation = still || layered ? {} : animatedWire(edge, {...paint, color}, from, to, taper, stroke.d, taper ? center : stroke.d);
+      const shaftHidden = layered && !!paint.dash;
       const shaftColor = color;
       return h("g", {key: "edge/" + edge.id, class: "wire", "data-edge": edge.id, fill: "none", "stroke-linecap": "round",
         tabindex: 0, role: "button", "aria-label": edge.label || "Vonal", ...wireEvents(edge)}, [
@@ -12149,7 +12184,7 @@ createApp({
         // rajzolódik (BandLayer: minden doboz és vonal alatt, maszk és szűrő nélkül).
         h("g", {class: {"wire-own": local}}, [
           h("path", {...stroke, ...(gate ? {d: gate.line} : {}), ...(taper ? {fill: shaftColor} : {stroke: shaftColor}), "pointer-events": "visiblePainted", "clip-path": clipPath,
-            ...animation.shaft, class: ["wire-line", animation.shaft?.class]}),
+            ...animation.shaft, class: ["wire-line", animation.shaft?.class], visibility: shaftHidden ? "hidden" : undefined}),
           gate ? h("path", {class: "wire-gate", d: gate.arcs, fill: "none", stroke: shaftColor, "stroke-width": paint.width,
             "stroke-linecap": edge.appearance === "dotted" ? "round" : "butt", "pointer-events": "none", "clip-path": clipPath}) : null,
           // Pontozott vonal: az ív eleji pont (a végi a minta újrainduló első pöttye).
@@ -13297,6 +13332,41 @@ createApp({
         return worldSvg("wires/raised", "wire-layer raised", [layerPins(), ...raised.map(edge => h(EdgeView, {key: "edge/" + edge.id, edge}))], true);
       },
     };
+    // Az animált vonalrészek rétege (animLayer): a látható, nem mozgó animált vonalak pöttye / mozgó szaggatása, a világ
+    // tetején, saját kompozitorrétegben – a lépéseik csak ezt a réteget festik. A csoport `g.wire[data-edge]`, mint az
+    // alaprétegben: a pauseOffscreen (képernyőn kívül, kis nagyításon áll) és a stílusszabályok ugyanúgy érvényesek.
+    // A réteg él-e (animLayer: true, vagy "auto" és az animált vonalak a rajz legfeljebb 10%-a). Ritkán vált (vonal vagy doboz
+    // jön / megy); váltáskor az animált vonalak újrarajzolódnak.
+    const animLayerOn = computed(() => {
+      if (animLayer === false) return false;
+      let animated = 0;
+      for (const {edge} of shownEdges.value.values()) if (edge.animated) animated++;
+      if (!animated) return false;
+      return animLayer === true || animated * 10 <= shownEdges.value.size + orderedNodes.value.length;
+    });
+    const AnimatedWires = {
+      setup: () => () => {
+        tally("animatedWires");
+        if (!animLayerOn.value) return null;
+        const parts = [];
+        for (const {edge: original} of shownEdges.value.values()) {
+          if (!original.animated) continue;
+          const ui = edgeUiOf(original.id);
+          if (ui.moving) continue;
+          const {edge, geometry, drawing: {stroke, paint, taper, center, gate}} = wireParts(original, ui), {from, to} = geometry;
+          const animation = animatedWire(edge, {...paint, color: paint.color}, from, to, taper, stroke.d, taper ? center : stroke.d);
+          if (!animation.dot && !animation.shaft) continue;
+          const label = edge.label?.trim() ? wireLabelLayout(geometry, edge.label, paint, edge.labelInLine, edge.labelFlat) : null;
+          const clipPath = label?.clip ? "url(#editor-wire-gap-" + edge.id + ")" : undefined;
+          parts.push(h("g", {key: "anim/" + edge.id, class: "wire", "data-edge": edge.id, fill: "none", "stroke-linecap": "round", "pointer-events": "none"}, [
+            animation.shaft ? h("path", {...stroke, ...(gate ? {d: gate.line} : {}), ...(taper ? {fill: paint.color} : {stroke: paint.color}), "clip-path": clipPath,
+              ...animation.shaft, class: ["wire-line", animation.shaft.class]}) : null,
+            animation.dot ?? null,
+          ]));
+        }
+        return worldSvg("wires/animating", "wire-layer animating", [layerPins(), ...parts], true);
+      },
+    };
     // A vonal címkéjének mezője (editOverlay) HTML-elemként a világban, a címke helyén, minden réteg fölött. Az SVG-ben
     // (foreignObject nélkül) a böngésző nem rajzolta ki és nem fókuszálta: új vonal után a címke nem volt írható, a fókusz
     // a dobozon maradt, és a Ctrl+Z-t a gépelésvédő elnyelte – a vonal nem volt visszavonható (2026-12-07).
@@ -13357,6 +13427,7 @@ createApp({
         // A fogantyúk egy csoportban: a réteg SVG-je maga nem fog egeret (app.css .world-svg), a közvetlen csoportjai igen.
         children.push(worldSvg("handles", "handle-layer", [h("g", [h(HandleLayer, {key: "handles"})])], true));
         children.push(h(EdgeLabelEdit, {key: "edge-label-edit"}));
+        if (animLayer !== false) children.push(h(AnimatedWires, {key: "wires/animating"}));
         return withLiveFrames(children);
       },
     };

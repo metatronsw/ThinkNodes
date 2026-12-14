@@ -1,5 +1,9 @@
 # Kicsinyítés és a nagyítás utáni pásztázás akadása – okok és megoldási javaslatok (terv, 2026-12-14)
 
+**Állapot (2026-12-14):** az 1. és a 2. javaslat elkészült (`editor.js applyLod`, app.css `[data-lod]`, kapcsoló
+`tnPerf.lod`); mérés: PERF.md „Kicsinyítés: részletességi szintek és képszintek – 2026-12-14”. A p1000-en Safariban a
+vonalréteg a fő költség (lent, „Új eredmény”).
+
 A felhasználó jelzése (2026-12-14): a kicsinyítés (zoomOut) képek nélküli lapon is akadozik, és a nagyítás utáni első
 pásztázások is, pedig nincs kijelölés és animáció. A fő ok tehát nem a képekben van (a képek méretszintjei –
 `kepvaltozatok-plan.md` – csak a képes lapok részét javítják).
@@ -106,3 +110,25 @@ megszakad, ha mozdulat indul. Így nincs egy nagy, 100–250 ms-os képkocka, cs
 3. Mérés (`safari-human.py`, `chrome-human.mjs`); ha kis nagyításon nagy lapon (p1000) még mindig akad: **vászonrajzoló
    (4.)**, vagy ha minden nagyításon: **darabolt rögzítés (5.)**. Az áttekintő kép (3.) helyett a 4.-et javaslom (nincs
    elavulás).
+
+## Új eredmény a mérés után (2026-12-14)
+
+A p1000 lapon Safariban a pásztázás és a kicsinyítés főszálidejét szinte teljesen a vonalréteg adja (rejtve: 971 → 0 ms/s),
+de nem a vonalak egy-egy része és nem a találatvizsgálat.
+
+**Megoldva (2026-12-14):** az ok a vonalanimáció – minden lépése a vonal befoglaló téglalapját festette újra a teljes
+tartalommal. Az animált részek külön, legfelső rétegbe kerültek (`tnPerf.animLayer`, Safariban alapból „auto”: legfeljebb
+10% animált vonalnál); mérés: PERF.md „Safari: a vonalanimáció a teljes lapot festette”. Döntés (2026-12-14, felhasználó): így marad alapnak (Safari „auto”, Chrome ki). Az alábbi lépésekre egyelőre nincs
+szükség (a darabolás nem kell; a sample megvolt):
+
+1. `sample` a Safari tartalomfolyamatán pásztázás közben: mit csinál a festés a vonalrétegen.
+2. **A vonalréteg térbeli darabolása** (pl. 4096 egységes négyzetek, darabonként külön SVG): egy új csempe festésekor csak a
+   darab vonalait kell bejárni. Kockázat: a darabhatáron átnyúló vonalak (a vonal abba a darabba kerül, ahol a közepe van,
+   a darab rétege túlnyúlhat); Chrome-ban több réteg – a húzás indulását mérni kell (`chrome-dragdelay.mjs`).
+3. Kis nagyításon (LOD 2) egyszerűbb vonalrajz: egyenes szakaszok a görbék helyett, nyílhegy nélkül.
+
+**A dobozmozgatás és a 3–5. javaslat:** a 3. (áttekintő kép) és a 4. (vászonrajzoló) csak egy nagyítási küszöb alatt él,
+a szokásos nagyításon a húzást nem érinti; kis nagyításon viszont a húzáshoz vissza kell váltani a DOM-rajzra (egy
+újrafestés a lenyomáskor – késleltetné az indulást), vagy a vásznon kell megvalósítani a húzást. Az 5. (darabolt rétegek)
+minden nagyításon él: a húzott doboz rétegének keletkezése Chrome-ban a rétegek számával drágul (PERF.md: p1000 ~37 ms) –
+mérés nélkül nem vezethető be.

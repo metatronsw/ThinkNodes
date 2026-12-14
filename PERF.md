@@ -186,6 +186,8 @@ lenyomástól a következő kirajzolt képkockáig.
 | `lift` | `true` | A húzott dobozok (egy doboz, csoport, konténer a tartalmával) a saját elemükön kapnak eltolást, amelyet a grafikus kártya mozgat; a modellbe a mozdulat végén kerülnek. `false`: minden képkockán a modellben mozognak, és újrarajzolódnak. |
 | `liftLayer` | Chrome: `true`, más: `false` | A húzott elem saját rétegen mozog (`will-change`). Safariban a réteg keletkezése és megszűnése a teljes lapot újrafesti (PERF.md „Safari: a doboz elengedése”). |
 | `liftLimit` | `150` | Safari (a `liftLayer` megadása nélkül): a húzott elem akkor kap saját réteget, ha a nézetben legfeljebb ennyi doboz látszik (PERF.md „Safari: a húzott elem rétege a nézettől függ”). |
+| `lod` | `true` | Részletességi szintek (`data-lod` a világon): nyugalomban 36% alatt a szokásos, 18% alatt a nagy (≥ 24) betűs szöveg, a doboznév, megjegyzés, vonalfelirat, fájlnév, nyugalmi kép, árnyék, fény és udvar nem rajzolódik; mozdulat közbeni újrarögzítéskor (Safari) a küszöb 60% / 30%. A saját kijelölésű doboz mindig teljes. `false`: ki (PERF.md „Kicsinyítés … 2026-12-14”). |
+| `animLayer` | Safari: `"auto"`, Chrome: `false` | Az animált vonalrészek (futó pötty, mozgó szaggatás) külön, legfelső rétegben, saját kompozitorréteggel (`.wire-layer.animating`): egy animációs lépés csak ezt festi. `"auto"`: csak ha az animált vonalak száma legfeljebb a dobozok és vonalak 10%-a; `true`: mindig; `false`: ki. Következmény: az animált rész a dobozok fölött fut (PERF.md „… vonalanimáció – 2026-12-14”). |
 | `wireStill` | `0.15` | Ennél kisebb nagyításon (15%) a vonalak animációja áll (`data-still`): kicsiben nem látszik, de Safariban minden lépése a látható lapot festi újra (PERF.md „Táblázat margó nélkül, Safari minimális betűméret, álló vonalak”). |
 | `movingLayer` | Chrome: `"gesture"`, más: `"always"` | A mozgó vonalak rétege csak a mozdulat alatt létezik (`"gesture"`) vagy állandóan (`"always"`; Safariban a be- és kikerülése a teljes lapot újrafestette). |
 | `raisedLayer` | `"always"` | A felső vonalréteg (kijelölt vonal, kijelölt doboz vonalai) állandóan megvan (`"always"`), vagy csak kijelöléskor (`"selection"`). A kijelölt doboz vonalai húzás közben is itt maradnak, nem költöznek a mozgó rétegbe (Chrome, `test/perf/doboz-1000`: 67 ms, előtte 65 ms; tájékoztató). |
@@ -1562,3 +1564,77 @@ A húzás indulása a változás után (`chrome-dragdelay.mjs dark/dark`): 31 ms
 
 **Tanulság a méréshez:** az első kizárásos próbák (képek, rács, dobozok rejtése) érvénytelenek voltak, mert a beszúrt
 `<style>` elemet a CSP letiltotta (8. irányelv) – a kísérlet hatását mindig ellenőrizni kell (a szkript most kiírja).
+
+## Kicsinyítés: részletességi szintek és képszintek – 2026-12-14 (Safari 18 és Chrome, `safari-human.py` / `chrome-human.mjs`)
+
+Próbalapok: `test/kicsinyites/` – a Dark lap (101 doboz, 67 progresszív JPEG) és a `test/perf/doboz-1000` másolata alap-
+és LiquidGlass-témával. „Régi”: `{"lod":false,"displayImage":"full"}` (teljes méretű alap JPEG, LOD nélkül); „új”: az alap
+(LOD + méretszintek). 2 kör, mag 1, 2520 × 1380-as ablak; számok: leghosszabb képkocka ms / akadás/s (Safari: + főszál ms/s).
+
+| Lap, böngésző | Kicsinyítés | Kicsinyítés utáni pásztázás | Nyugalom |
+|---|---|---|---|
+| Dark alap, Safari | 110 / 352 → 85 / 184 | 25 / 9 → 23 / 9 | 131 / 63 → 120 / 61 |
+| Dark Liquid, Safari | 101 / 235 → 103 / 237 | 58 / 96 → 53 / 91 | 137 / 64 → 120 / 74 |
+| p1000 alap, Safari | 141 / 478 → 159 / 471 | 110 / 697 → 92 / 649 | 146 / 234 → 148 / 218 |
+| p1000 Liquid, Safari | 324 / 724 → 195 / 682 | 415 / 910 → 185 / 832 | 212 / 413 → 224 / 430 |
+| Dark alap, Chrome | 33 / 12 → 34 / 12 | 50 / 63 → 18 / 5 | 182 / 54 → 33 / 7 |
+| Dark Liquid, Chrome | 66 / 68 → 99 / 125 | 168 / 614 → 134 / 590 | 317 / 140 → 133 / 128 |
+| p1000 alap, Chrome | 67 / 39 → 68 / 39 | 50 / 151 → 50 / 54 | 50 / 19 → 51 / 15 |
+| p1000 Liquid, Chrome | 117 / 192 → 83 / 187 | 166 / 482 → 167 / 640 | 150 / 322 → 317 / 251 |
+
+Safariban a Dark lapon a kicsinyítés akadása feleződött, a pásztázás (`panSlow`) leghosszabb képkockája 165 → 73 ms; a
+LiquidGlass-lapokon a leghosszabb kockák csökkentek. Chrome-ban a Dark lap kicsinyítés utáni pásztázása és nyugalma
+lett sima. A **p1000 Safariban nem javult** – ott a vonalak a fő költség (lent). A húzás indulása (`chrome-dragdelay.mjs`):
+Dark 31 ms, p1000 62 ms (változatlan / jobb, mint a korábbi 104 ms).
+
+**Kizárásos mérés, p1000 alap, Safari** (1 kör, `TN_CSS`; főszál ms/s: lassú pásztázás 100%-on / kicsinyítés / utána
+pásztázás 30%-on):
+
+| Rejtve | panSlow | zoomOut | panAfter |
+|---|---:|---:|---:|
+| semmi | 656 | 768 | 971 |
+| rács | 634 | 799 | 989 |
+| dobozok HTML-része | 614 | 792 | 951 |
+| dobozok SVG-je | 35 | 365 | 794 |
+| **vonalréteg** (`.wire-layer`) | **0** | 621 | **0** |
+| sávréteg (`.band-layer`) | 626 | 791 | 989 |
+| csak a találati sáv / nyílhegyek / címkekivágás / szaggatás | 629–636 | 757–817 | 964–998 |
+| a vonalak találatvizsgálata (`pointer-events: none`) | 629 | 790 | 986 |
+
+A vonalréteg rejtése megszüntette a költséget, de nem egy része (találati sáv, nyíl, kivágás, szaggatás), és nem a
+találatvizsgálat – az ok a vonalanimáció (lent).
+
+## Safari: a vonalanimáció a teljes lapot festette – 2026-12-14 (p1000, `safari-human.py`, `sample`)
+
+**Ok.** A `sample` (a Safari tartalomfolyamata, 38 mp, p1000 bejárás közben): a főszál ~40%-a a világréteg csempéinek
+festése (`TileGrid` → `RenderLayerBacking::paintContents`), ennek fele SVG-rajz, másik fele a 2000+ dobozréteg (`RenderLayer`)
+bejárása csempénként (`collectFragments`, `parentClipRects`, `offsetFromAncestor`). További kizárások (főszál ms/s,
+`panSlow` / `utánaKicsi` / `panAfter` / `rest`):
+
+| Változat | panSlow | utánaKicsi | panAfter | rest |
+|---|---:|---:|---:|---:|
+| semmi | 656 | 982 | 971 | 426 |
+| vonalréteg `visibility: hidden` / tartalma nélkül (a mérete marad) | 0 | 108–110 | 81–82 | 121–123 |
+| kitakarás ki (`cull: false`) | 405 | 580 | 541 | 573 |
+| **vonalanimációk ki** (`animation: none`) | **0** | 184 | 65 | 135 |
+
+A 38 animált vonal (futó pötty) minden lépése a vonal teljes befoglaló téglalapját érvénytelenítette a világ egyetlen
+rétegében: a terület minden dobozát, szövegét, vonalát újra kellett festeni, és a festő ehhez a lap minden dobozrétegét
+bejárta. A mozdulat alatt az animációk állnak (`data-view-moving`), de a mozdulatok közti szünetekben és nyugalomban futnak.
+
+**Javítás** (`tnPerf.animLayer`): az animált vonalrészek külön, legfelső rétegben (`.wire-layer.animating`,
+`will-change: transform`), így egy lépés csak ezt a réteget festi; az alapréteg az álló vonalat rajzolja (mozgó szaggatásnál
+a szára ott rejtve). Ellenőrizve: p1000-en a 38 pötty, `animalt-300`-on a 8 szaggatás és 167 pötty a rétegben fut, az
+alaprétegben nincs animáció.
+
+| Lap (Safari, 2 kör) | panBack 50+ kocka | panAfter akadás/s | utánaKicsi főszál | rest akadás/s |
+|---|---:|---:|---:|---:|
+| p1000 alap: LOD → + animációs réteg | 144 → 7 | 649 → 162 | 967 → 288 | 218 → 106 |
+| p1000 Liquid: LOD → + animációs réteg | 234 → 51 | 832 → 437 | 1043 → 794 | 430 → 158 |
+| `test/perf/animalt-300` (175 animált vonal, 100 animált doboz): ki → be | 75 → 143 | 328 → 401 | 697 → 759 | 146 → 260 |
+
+Ahol az animált vonalak a rajz nagy részét adják, ott a nagy, átlátszó réteg képkockánkénti festése többe kerül, mint amit
+megspórol; ezért alapból (`"auto"`) a réteg csak akkor él, ha az animált vonalak legfeljebb a dobozok és vonalak 10%-át
+teszik ki (p1000: 38 / 2130 – él; `animalt-300`: nem; animált vonal nélkül nincs réteg). Chrome-ban a réteg rontott
+(p1000, `panBack` akadás/s 56 → 170, `rest` 15 → 70): ott ki. A húzás indulása Safariban (`safari-full-drag.py`, p1000
+teljes nézet): lenyomás → képkocka 27 ms (réteg nélkül 29), 60 fps.

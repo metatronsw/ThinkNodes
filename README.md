@@ -188,6 +188,11 @@ Safari a vászon képeit minden újrafestésnél (nagyítás, kicsinyítés) új
 - Kapcsoló a méréshez: `?tnPerf={"displayImage":false}` (eredeti), `"full"` (csak a teljes méretű alap JPEG), `"nocolor"` (átlagszín nélkül).
 - A közös könyvtár (`/common`) képeire nem vonatkozik.
 
+### Kis nagyítás: részletességi szintek, animált vonalak
+
+- **Részletességi szintek:** kis nagyításon az olvashatatlan részletek nem rajzolódnak – 36% alatt a szokásos (24-nél kisebb) betűs szöveg, a doboznév, a megjegyzés, a vonalfelirat, a fájlnév, a tartalom nyugalmi képe, az árnyék, a fény és az udvar; 18% alatt a nagy betűs szöveg is. Kicsinyítő mozdulat közben (Safari) a küszöb szigorúbb (60% / 30%), a teljes rajz nyugalomban jön vissza. A saját kijelölésű doboz mindig teljes. Kapcsoló: `?tnPerf={"lod":false}`.
+- **Animált vonalak (Safari):** a futó pötty és a mozgó szaggatás külön, legfelső rétegben fut, így a lépései nem festik újra a lapot; ezért a dobozok fölött látszik. Csak ha az animált vonalak a dobozok és vonalak legfeljebb 10%-át adják; Chrome-ban nincs. Kapcsoló: `?tnPerf={"animLayer":false}` (ki), `true` (mindig).
+
 ## Statikus prezentációk
 
 Másold a teljes prezentációt a projektbe egy `NAME.web` mappába. Az alapértelmezett belépő az `index.html`. A prezentáció saját CSS-, JavaScript-, kép-, font- és egyéb fájljai a mappában maradnak. A prezentáció címe a lemezen lévő útvonal (`NAME.web/`), így a `web` szó mappa- és lapnévként is szabadon használható.

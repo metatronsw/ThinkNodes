@@ -2773,3 +2773,16 @@ body:has(> .site-footer) > * { flex-shrink: 0; }
 .photo-choice { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-bottom: 10px; }
 .photo-choice .button[aria-pressed="true"] { outline: 2px solid var(--accent, currentColor); outline-offset: 1px; }
 
+
+/* Részletességi szintek (LOD; editor.js applyLod, docs/kicsinyites-akadas-plan.md): kis nagyításon az olvashatatlan szöveg és
+   a díszítés nem rajzolódik. A saját kijelölésű doboz mindig teljes. 1. szint: a szokásos betű; 2. szint: a nagy betű is. */
+.world[data-lod] [data-node]:not(.own-selected) :is(.node-text:not(.node-text-big), .node-name, .node-comment, .node-below, .node-label,
+  .node-file-name, .node-rest, .fx-sheen, .node-halo, .node-shadow, .fx-shadow),
+.world[data-lod] .node-html:not(.own-selected) :is(.node-comment, .node-below, .node-file-name, .node-rest),
+.world[data-lod] .wire-text { display: none; }
+.world[data-lod="2"] [data-node]:not(.own-selected) .node-text-big { display: none; }
+
+/* Az animált vonalrészek rétege (editor.js AnimatedWires, tnPerf.animLayer): a világ tetején, saját kompozitorrétegben – egy
+   animációs lépés csak ezt festi, nem a dobozokat és vonalakat alatta. A z-index a felső rétegek fölött, a fedőréteg alatt. */
+.world > .world-svg.wire-layer.animating { z-index: 2147483000; will-change: transform; pointer-events: none; }
+.world > .world-svg.wire-layer.animating > g { pointer-events: none; }
