@@ -1440,7 +1440,7 @@ private func sketchSurface(_ node: Idea, geometry: String, sketch: (fill: String
 /// Vászonszínű doboz textúrás vásznon: a vászon hátterének (`canvas-art`) másolata a doboz alakjára vágva, a doboz
 /// helyéhez igazítva (a doboz rajza a helyére tolt csoportban áll).
 private func canvasCopy(_ node: Idea, geometry: String) -> String {
-    guard node.surfaceBorder != nil else { return "" }
+    guard node.surfaceBorder != nil || node.coversBelow == true else { return "" }
     let id = "canvas-clip-" + escaped(node.id)
     return "<clipPath id=\"\(id)\"><\(geometry)/></clipPath><g class=\"canvas-copy\" clip-path=\"url(#\(id))\" pointer-events=\"none\" aria-hidden=\"true\"><use href=\"#canvas-art\" transform=\"translate(\(number(-node.position.x)) \(number(-node.position.y)))\"/></g>"
 }
@@ -2082,6 +2082,19 @@ package func renderWorksheetCanvas(_ board: Worksheet, siteHost: String?, assetB
             board.nodes[index].fill = board.backgroundColor
         }
     }
+    // Áttetsző felületű konténer (Liquid Glass üveg, vagy a téma kitöltése nem fedő: WhiteBoard): alá a vászon másolata
+    // kerül, így az alatta (a rétegsorrendben előtte) álló vonal nem látszik át rajta, mintha fölötte futna (editor.js
+    // wireHoles, 2026-12-14). Csak a konténer, mint a szerkesztőben.
+    if graphics?.effects == "liquid" || (graphics?.frame?.fillOpacity ?? 1) < 1 {
+        let hosts = Set(board.nodes.compactMap(\.parent))
+        for index in board.nodes.indices where hosts.contains(board.nodes[index].id) {
+            let node = board.nodes[index]
+            guard node.isBox, node.file == nil, node.surfaceBorder == nil, node.backgroundMode != .free,
+                  paperKind(node, graphics) == nil else { continue }
+            board.nodes[index].coversBelow = true
+            texturedSurfaces = true
+        }
+    }
     // Kiemelt szabadkézi doboz: az áttetsző tónus alá tábla színű alap kerül, hogy az árnyéka ne látsszon át.
     if graphics?.sketch != nil { for index in board.nodes.indices where board.nodes[index].elevated == true { board.nodes[index].sketchBase = board.backgroundColor } }
     // Vonalméret: a méret alapvastagsága a téma vonaltípusonkénti szorzójával (geometry.js edgePaint).
@@ -2517,9 +2530,9 @@ package func renderWorksheetCanvas(_ board: Worksheet, siteHost: String?, assetB
         // szövegét, nevét, megjegyzését), csak a végei dobozainak ősei (konténerei) fölött: a legmagasabb ilyen doboz után.
         // Ős nélkül a legalsó rétegben. A data-connection (táblázat ↔ grafikon adatvonal) és a szabad végű vonal (legalább
         // az egyik vége a vásznon áll) mindig a legalsó rétegben.
-        // Horgonyos réteg (2026-12-14): a doboz belsejébe, rögzített helyre mutató vonal (.web doboz eleme – `anchor` –,
-        // vagy a dobozon belüli szabad hely – `at` –, akkor is, ha a másik vége a vásznon áll) saját rétegben, minden nem
-        // Kiemelt doboz és a többi vonal fölött (anchoredWireLayer).
+        // A doboz belsejébe, rögzített helyre mutató vég (.web doboz eleme – `anchor` –, vagy a dobozon belüli szabad hely –
+        // `at` –, akkor is, ha a másik vége a vásznon áll): a vonal annak a doboznak a fölött is, közvetlenül utána (döntés
+        // 2026-12-14: „saját doboza után”; a külön horgonyos réteg, anchoredWireLayer, üres marad).
         // Kigörgetett horgony (a tárolt helye teljesen a dobozon kívül esik): a vonal a .web doboz mögé kerül, hogy ne
         // fusson át a weboldal képén (editor.js sunkEdges párja).
         let anchoredEnd = edge.sourceAnchor != nil || edge.target.anchor != nil
@@ -2530,8 +2543,13 @@ package func renderWorksheetCanvas(_ board: Worksheet, siteHost: String?, assetB
                   r[0] + r[2] <= 0 || r[0] >= 1 || r[1] + r[3] <= 0 || r[1] >= 1 else { return nil }
             return ordered.firstIndex { $0.node.id == node }
         }
-        let resting = anchoredEnd ? anchoredWireLayer
-            : 1 + max(edge.source.flatMap { ancestorReach[$0] } ?? -1, edge.target.node.flatMap { ancestorReach[$0] } ?? -1)
+        // A belsejébe mutató vég doboza fölött is (döntés 2026-12-14: „saját doboza után”, editor.js wireLayers `inner`).
+        func inner(_ node: String?, _ anchor: String?, _ at: [Double]?) -> Int {
+            guard let node, anchor != nil || at != nil else { return -1 }
+            return orderIndex[node] ?? -1
+        }
+        let resting = 1 + max(edge.source.flatMap { ancestorReach[$0] } ?? -1, edge.target.node.flatMap { ancestorReach[$0] } ?? -1,
+                              inner(edge.source, edge.sourceAnchor, edge.sourceAt), inner(edge.target.node, edge.target.anchor, edge.target.at))
         let sunk = [sunkLayer(edge.source, edge.sourceAnchor), sunkLayer(edge.target.node, edge.target.anchor)].compactMap { $0 }.min()
         let wireLayer = dataLinks.contains(edge.id) || freeEnded ? 0 : min(resting, sunk ?? resting)
         // A vonal útja mintavételezve (a felirat helyéhez, és az ellenőrzésnek: DrawnGeometry).

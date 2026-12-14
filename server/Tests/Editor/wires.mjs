@@ -223,11 +223,17 @@ if (process.argv.includes("--write")) {
   const stored = JSON.parse(readFileSync(bundleFixture, "utf8"));
   assert.deepStrictEqual(bundlesOf(stored), stored.bundles, "a kötegek eltérnek a tárolttól (--write)");
   const own = new Set(stored.edges.filter(edge => edge.bundle === true).map(edge => edge.id));
-  assert.ok(stored.edges.filter(edge => edge.type === "circuit").length >= autoBundleFrom
-    && stored.bundles.some(item => item.hub !== "n7" && !item.tail && !own.has(item.id)), "van automatikus köteg");
+  // Automatikus köteg (döntés 2026-12-14): csak a dobozon, amelyből 10-nél több vonal indul (a lap méretétől függetlenül).
+  const leavingOf = edges => edges.reduce((map, edge) => edge.type === "circuit" && edge.route !== "manual" && edge.bundle === undefined
+    && edge.source !== edge.target?.node ? map.set(edge.source, (map.get(edge.source) ?? 0) + 1) : map, new Map());
+  const automatic = (list, edges) => list.filter(item => item.hub !== "n7" && !item.tail && !own.has(item.id))
+    .every(item => (leavingOf(edges).get(item.hub) ?? 0) >= autoBundleFrom);
+  assert.ok(autoBundleFrom === 11 && automatic(stored.bundles, stored.edges)
+    && stored.bundles.some(item => item.hub !== "n7" && !item.tail && !own.has(item.id)), "van automatikus köteg, csak 10-nél több vonalnál");
   // A Circuit vonal rövid törzse (`tail`) nem automatikus köteg: a küszöb alatt is megvan.
-  const few = bundlesOf({nodes: stored.nodes, edges: stored.edges.slice(0, 150)});
-  assert.ok(few.length > 0 && few.every(item => item.hub === "n7" || own.has(item.id) || item.tail), "kis lapon csak az összefogott doboz és a saját törzsű vonal kötegel");
+  const fewEdges = stored.edges.filter(edge => (leavingOf(stored.edges).get(edge.source) ?? 0) < autoBundleFrom);
+  const few = bundlesOf({nodes: stored.nodes, edges: fewEdges});
+  assert.ok(few.length > 0 && few.every(item => item.hub === "n7" || own.has(item.id) || item.tail), "10 vagy kevesebb kimenő vonalnál csak az összefogott doboz és a saját törzsű vonal kötegel");
   assert.ok(few.some(item => item.tail), "kis lapon is van rövid törzs");
   assert.ok(few.some(item => own.has(item.id)), "a vonal saját törzse kis lapon is kötegel");
   // Kettévágás (csomópont beszúrása): a két fél az eddigi úton, a hidak a saját felükön.

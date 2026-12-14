@@ -382,35 +382,52 @@ import VaporTesting
                                    edges: [Connection(id: "w", source: "a", target: ConnectionTarget(node: "b"))]))
     let wire = try #require(plain.range(of: "class=\"wire\"")).lowerBound
     #expect(try #require(plain.range(of: ">Egyik")).lowerBound > wire && (try #require(plain.range(of: ">Másik")).lowerBound) > wire)
-    // A horgonyos vonal (a doboz eleméhez kötött) változatlanul minden nem kiemelt doboz fölött fut.
+    // A horgonyos vonal (a doboz eleméhez kötött) a horgony doboza fölött fut (döntés 2026-12-14: „saját doboza után”).
     var anchored = Connection(id: "h", source: "a", target: ConnectionTarget(node: "b"))
     anchored.target.anchor = "#gomb"
     let hooked = boardSVG(Worksheet(title: "Rétegek", nodes: [Idea(id: "a", text: "Egyik", position: Point(x: 0, y: 0)),
                                                                Idea(id: "b", text: "Másik", position: Point(x: 400, y: 0))],
                                     edges: [anchored]))
     let hook = try #require(hooked.range(of: "class=\"wire\"")).lowerBound
-    #expect(try #require(hooked.range(of: ">Egyik")).lowerBound < hook && (try #require(hooked.range(of: ">Másik")).lowerBound) < hook)
-    // Horgonyos réteg (2026-12-14): a dobozon belüli szabad helyre mutató vonal is minden nem Kiemelt doboz és a többi vonal
-    // fölött – a vászonról induló nyíl is (korábban szabad végűként a dobozok alá került).
+    #expect(try #require(hooked.range(of: ">Másik")).lowerBound < hook)
+    // A dobozon belüli szabad helyre mutató vonal (a vászonról induló nyíl is) a saját doboza fölött, de a sorrendben
+    // később következő doboz (itt egy másik konténer) alatt – nem kerül minden doboz fölé (2026-12-14, a konténerek fölé
+    // került sima vonal hibája). A sima vonal (nincs belső vége) a dobozok alatt marad.
     let big = Idea(id: "big", text: "Nagy", position: Point(x: 0, y: 0), width: 400, height: 300)
     let small = Idea(id: "small", text: "Kicsi", position: Point(x: 300, y: 0))
+    let cover = Idea(id: "cover", text: "Takaró", position: Point(x: 0, y: 0), width: 200, height: 120, container: true)
     var pointer = Connection(id: "p", sourcePoint: Point(x: -400, y: -300), target: ConnectionTarget(node: big.id))
     pointer.target.at = [0.25, 0.25]
     var inner = Connection(id: "i", source: small.id, target: ConnectionTarget(node: big.id))
     inner.target.at = [0.75, 0.5]
     let plainWire = Connection(id: "s", source: small.id, target: ConnectionTarget(node: big.id))
     let raisedBox = Idea(id: "kiemelt", text: "Kiemelt", position: Point(x: 0, y: 400), elevated: true)
-    let pointed = boardSVG(Worksheet(title: "Rétegek", nodes: [big, small, raisedBox], edges: [pointer, inner, plainWire]))
+    let pointed = boardSVG(Worksheet(title: "Rétegek", nodes: [big, cover, small, raisedBox], edges: [pointer, inner, plainWire]))
     let wires = pointed.components(separatedBy: "class=\"wire\"").count - 1
     #expect(wires == 3)
-    let smallBox = try #require(pointed.range(of: ">Kicsi")).upperBound
-    let bigBox = try #require(pointed.range(of: ">Nagy")).lowerBound
-    let raisedText = try #require(pointed.range(of: ">Kiemelt")).lowerBound
-    let firstAnchored = try #require(pointed.range(of: "class=\"wire\"", range: smallBox..<pointed.endIndex)).lowerBound
-    #expect(bigBox < firstAnchored && firstAnchored < raisedText)
-    // A sima vonal (nincs belső vége) a dobozok alatt marad, a két horgonyos utána, a dobozok fölött.
-    let afterBoxes = pointed[firstAnchored...].components(separatedBy: "class=\"wire\"").count - 1
-    #expect(afterBoxes == 2)
+    let bigBox = try #require(pointed.range(of: ">Nagy")).upperBound
+    let coverBox = try #require(pointed.range(of: ">Takaró")).lowerBound
+    let firstWire = try #require(pointed.range(of: "class=\"wire\"")).lowerBound
+    let afterBig = pointed[bigBox...].components(separatedBy: "class=\"wire\"").count - 1
+    // A sima vonal a Nagy előtt (alatta), a két belső végű utána, és mind a Takaró konténer előtt (alatta).
+    #expect(firstWire < bigBox && afterBig == 2)
+    #expect(bigBox < coverBox && pointed[coverBox...].components(separatedBy: "class=\"wire\"").count - 1 == 0)
+}
+
+/// Áttetsző felületű konténer (Liquid Glass, WhiteBoard): alá a vászon másolata kerül, így a konténer alatt futó vonal nem
+/// látszik át rajta (2026-12-14; editor.js wireHoles). Sima doboz és más téma: nincs másolat.
+@Test func translucentContainersHideWiresBelow() throws {
+    for (theme, expected) in [(4, true), (6, true), (1, false)] {
+        let host = Idea(id: "k", text: "Konténer", position: Point(x: 0, y: 0), width: 520, height: 340, container: true)
+        let child = Idea(id: "b", text: "Belső", position: Point(x: 0, y: 40), parent: host.id)
+        let left = Idea(id: "a", text: "Bal", position: Point(x: -520, y: 0)), right = Idea(id: "c", text: "Jobb", position: Point(x: 520, y: 0))
+        var sheet = Worksheet(title: "Rétegek", nodes: [host, child, left, right],
+                              edges: [Connection(id: "w", source: "a", target: ConnectionTarget(node: "c"))])
+        sheet.appearance = Appearance(theme: theme, palette: 1)
+        let svg = boardSVG(sheet)
+        #expect(svg.contains("canvas-clip-k") == expected, "téma \(theme)")
+        #expect(!svg.contains("canvas-clip-a"), "téma \(theme)")
+    }
 }
 
 /// Egy vonalrétegben a feliratok a vonalak után állnak: más vonal nem takarja ki őket (editor.js WireLayer).

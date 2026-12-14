@@ -392,6 +392,9 @@ package struct Idea: Codable, Equatable, Sendable {
     /// Vászonszínű felület textúrás vásznon: a keret színe a vászonszínből (a kitöltés ilyenkor mintára mutat);
     /// nem tárolt mező, a renderWorksheetCanvas tölti ki.
     package var surfaceBorder: String? = nil
+    /// Áttetsző felületű konténer (Liquid Glass, WhiteBoard): alá a vászon másolata kerül, hogy az alatta futó vonal ne
+    /// látsszon át rajta (editor.js wireHoles); nem tárolt mező, a renderWorksheetCanvas tölti ki.
+    package var coversBelow: Bool? = nil
     /// Görgethető tartalom (szövegfájl, CSV, táblázat) mentett görgetési helyzete képpontban: minden résztvevő és a
     /// megtekintő is ezt látja. Az állítja, aki a dobozt kijelölve görget.
     package var scroll: Point?

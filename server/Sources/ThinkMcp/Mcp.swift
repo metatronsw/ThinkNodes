@@ -204,7 +204,7 @@ struct McpServer: @unchecked Sendable {
                 "id": ["type": "string", "description": "Your own short id for this box, unique within the call (e.g. \"a\", \"n1\"); used by parent, inside and links."],
                 "text": ["type": "string", "description": "Box text in Markdown; the usual conventions apply (# heading, **bold**, *italic*, `code`, lists, [link](url), blank line = new paragraph). Keep it short. With `preview: true` it is a plain comment under the box (max 2 lines, 200 characters)."],
                 "parent": ["type": "string", "description": "Id of the parent box in the hierarchy: draws an arrow parent → this box and places this box below (or right of) it."],
-                "inside": ["type": "string", "description": "Id of a container box: this box is drawn inside it. Either a box from the same call, or (add_to_sheet) the real id of a plain box already on the sheet: the new box goes below what is in it and the container grows. A container's own text is its heading."],
+                "inside": ["type": "string", "description": "Id of a container box: this box is drawn inside it. Either a box from the same call, or (add_to_sheet) the real id of a plain box already on the sheet: the new box goes below what is in it and the container grows. A container's own text is its heading. A box that ends up more than half on a larger box (e.g. after moving it with x/y) becomes that box's content anyway, as in the editor (see `contained` in the result)."],
                 "name": ["type": "string", "description": "Optional small caption above the box."],
                 "instance_of": ["type": "string", "description": "add_to_sheet only: the real id of an existing plain box; this new box becomes an instance of it (shares its text, name, size and look; `text` here is ignored)."],
                 "color": ["type": "string", "enum": Outline.colors.keys.sorted(), "description": "Optional fill colour."],
@@ -939,6 +939,9 @@ struct McpServer: @unchecked Sendable {
                 var result = try work(&sheet)
                 // Példány közös mezőjének módosítása a csoport többi tagjára is átkerül (a próba is ezt mutatja).
                 try sheet.syncInstances(from: current)
+                // Egymásra tett dobozok: a kisebb a nagyobb tartalma lesz (mint a szerkesztőben a ráhúzásnál).
+                let contained = McpContain.adopt(&sheet, before: current)
+                if !contained.isEmpty { result["contained"] = Self.containedReport(contained) }
                 try Self.checkElements(sheet, before: before)
                 try Self.checkLocks(sheet, before: current)
                 let touched = try unseenChanges(seenKey(path), from: current, to: sheet)
@@ -1172,12 +1175,14 @@ struct McpServer: @unchecked Sendable {
             try Self.checkElements(sheet, before: [])
             var nothing = sheet
             nothing.nodes = []
+            let contained = McpContain.adopt(&sheet, before: nothing)
             try Self.checkLocks(sheet, before: nothing)
             sheet.appearance = appearance
             let filename = title.replacingOccurrences(of: "/", with: "-").replacingOccurrences(of: ".", with: "-") + ".thnode"
             let path = try store.uploadSheet(try JSONEncoder().encode(sheet), named: filename, in: folder, user: user, unlocks: [])
             live.pages.publish(.structure, at: path)
             var created: [String: Any] = ["path": Self.relative(path), "url": origin + path.address, "boxes": drawing.nodes.count, "lines": drawing.edges.count, "ids": drawing.ids]
+            if !contained.isEmpty { created["contained"] = Self.containedReport(contained) }
             if !skipped.isEmpty { created["mermaid_skipped"] = skipped; created["note"] = "Styling lines of the Mermaid text were ignored (the theme gives the look)." }
             let report = SheetCheck.run(sheet, limit: 20)
             if !report.issues.isEmpty {
@@ -2631,6 +2636,14 @@ struct McpServer: @unchecked Sendable {
                 || abs((after.position.y - hostNow.position.y) - (before.position.y - host.position.y)) >= 0.5
             if moved { throw refuse(before.id, host.id, "moving it") }
         }
+    }
+
+    /// A befoglalt dobozok jelentése (McpContain): legfeljebb 20 tétel, utána a többi száma.
+    static func containedReport(_ moves: [McpContain.Move]) -> [String: Any] {
+        var report: [String: Any] = ["boxes": moves.prefix(20).map { ["box": $0.box, "container": $0.container] },
+                                     "note": "These boxes were placed on a larger box, so they became its content (they move with it). To keep a box outside, place it so that less than half of it lies on the other box."]
+        if moves.count > 20 { report["more"] = moves.count - 20 }
+        return report
     }
 
     /// Weboldal-elemre kötött vonalvég csak weboldal-dobozon lehet: az AI új vagy átírt vonalait ellenőrzi (a régieket nem).

@@ -617,15 +617,15 @@ export function orthoTrunks(paths) {
 
 // A köteg megjelenés-kulcsa: csak az egyforma megjelenésű vonalak futnak közös törzsön (LineBundles.swift bundleLook).
 export const bundleLook = edge => [edge.color ?? "", lineSize(edge), edge.appearance ?? "plain", edge.startArrow ? "s" : "", edge.endArrow ?? true ? "e" : ""].join("/");
-// Ennyi Circuit vonaltól kötegel a lap magától, és ennyi egyforma vonal kell hozzá egy dobozon.
-export const autoBundleFrom = 200, autoBundleSize = 3;
+// Automatikus közös törzs (döntés 2026-12-14): a doboz, amelyből legalább ennyi (10-nél több) vonal indul, úgy kötegel,
+// mintha a kapcsolója be volna kapcsolva; a lap méretétől független (korábban 200 Circuit vonaltól, dobozonként 3).
+export const autoBundleFrom = 11;
 // A lap kötegei (a szerver párja: LineBundles.swift lineBundles; egyezniük kell: Tests/Fixtures/bundles.json).
 // Eredmény: vonal → {key, hub, atSource}; a nem kötegelt vonal kimarad. `nodes`: Map (azonosító → doboz).
 // - Kézi: az összefogott doboz (`bundle`) minden egyforma megjelenésű vonala (a forrás doboza az első).
-// - Automatikus, nagy lapon (legalább `autoBundleFrom` Circuit vonal): ha egy dobozból legalább `autoBundleSize`
-//   egyforma megjelenésű vonal indul, vagy ennyi érkezik oda, azok egy köteg. Közös vég nélkül nincs összevonás (nem
-//   látszana, melyik vonal hová megy), a kimenők és a bejövők külön kötegek, a kézi töréspontú vonal és a csomópont
-//   kimarad; ha a vonal mindkét végén volna köteg, a nagyobbé lesz.
+// - Automatikus: ha egy dobozból legalább `autoBundleFrom` (10-nél több) vonal indul, a doboz egyforma megjelenésű
+//   kimenő vonalai egy-egy köteg, mint a bekapcsolt dobozé. A kézi töréspontú vonal, a hurok és a csomópont kimarad
+//   (és nem is számít bele).
 // - Circuit vonal (docs/oldal-kozep-torzs-plan.md): a becsatlakozó végen nincs (hosszú) köteg; helyette a doboz minden
 //   egyforma megjelenésű, oda befutó vonala egy rövid közös törzs csoportja (`tail: true`, jel: „doboz|kinézet|tail”).
 //   A törzset csak a rajzolók fogják össze (bundleShape); az útkereső nem köteg, hanem `tail` jelként kapja.
@@ -639,7 +639,7 @@ export function lineBundles(edges, nodes) {
     else if (s?.bundle) result.set(edge.id, {key: s.id + "|" + bundleLook(edge), hub: s.id, atSource: true});
     else free.push(edge);
   }
-  if (result.size + free.length >= autoBundleFrom) autoBundles(free, nodes, result);
+  autoBundles(free, nodes, result);
   for (const edge of free) {
     if (result.has(edge.id) || edge.route === "manual" || edge.source === edge.target?.node) continue;
     if (edge.target?.anchor || edge.target?.at) continue;
@@ -649,17 +649,16 @@ export function lineBundles(edges, nodes) {
   return result;
 }
 function autoBundles(free, nodes, result) {
-  const ends = edge => {
-    if (edge.route === "manual" || edge.source === edge.target?.node) return [null, null];
-    const hub = id => { const node = id ? nodes.get(id) : null; return node && node.type !== "junction" ? node.id : null; };
-    const look = bundleLook(edge), out = hub(edge.source), into = hub(edge.target?.node);
-    return [out && out + "|" + look + "|out", into && into + "|" + look + "|in"];
+  const hub = edge => {
+    if (edge.route === "manual" || edge.source === edge.target?.node) return null;
+    const node = edge.source ? nodes.get(edge.source) : null;
+    return node && node.type !== "junction" ? node.id : null;
   };
-  const sizes = new Map();
-  for (const edge of free) for (const key of ends(edge)) if (key) sizes.set(key, (sizes.get(key) ?? 0) + 1);
+  const leaving = new Map();
+  for (const edge of free) { const id = hub(edge); if (id) leaving.set(id, (leaving.get(id) ?? 0) + 1); }
   for (const edge of free) {
-    const [out, into] = ends(edge), leaving = out ? sizes.get(out) : 0, arriving = into ? sizes.get(into) : 0;
-    if (out && leaving >= autoBundleSize && leaving >= arriving) result.set(edge.id, {key: out, hub: edge.source, atSource: true});
+    const id = hub(edge);
+    if (id && leaving.get(id) >= autoBundleFrom) result.set(edge.id, {key: id + "|" + bundleLook(edge) + "|out", hub: id, atSource: true});
   }
 }
 // Egy köteg alakja (`members`: [{edge, atSource}], a lap sorrendjében): tagonként az elágazási pontok (`forks`: ahol a

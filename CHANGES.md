@@ -1,5 +1,13 @@
 # Változások
 
+## 2026-12-14 – Vonalak rétegrendje, konténer-befogás, automatikus közös törzs
+
+- **WhiteBoard és Liquid Glass témában a konténer alatt futó vonal nem látszik át a konténeren** (eddig úgy tűnt, mintha a konténer fölött futna); a lap képe is így készül.
+- **A doboz belsejébe (horgonyra vagy szabad helyre) kötött vonal a saját doboza fölött fut**, de a később következő dobozok, konténerek alatt – nem kerül minden doboz fölé.
+- **A dobozokra húzott nagyobb doboz befogja őket**: akkor is a tartalma lesznek, ha a konténert húzzuk a dobozra (nem csak a kis dobozt a nagyra), és a nagyobb dobozban még nincs semmi.
+- **MCP: az AI által egymásra tett dobozok egymásba kerülnek** – a nagyobb dobozra tett kisebb doboz annak tartalma lesz, és a meglévő dobozok fölé tett nagyobb doboz is befogja őket (a válasz `contained` mezője jelzi).
+- **A közös törzs magától bekapcsol, ha egy dobozból 10-nél több vonal indul**, a lap méretétől függetlenül (eddig csak 200 vonalnál nagyobb lapon).
+
 ## 2026-12-14 – Circuit vonal szűk résben hurok nélkül
 
 - **Egymással szemben álló dobozok szűk résében a Circuit vonal nem vet hurkot** és nem kerül a doboz mellett: egyenes, vagy ha a két doboz közepe kissé eltér, egy kis Z-ugrással megy át. A már tárolt hurkos vonal a doboz megmozdításakor vagy a `/újravezetés` paranccsal javul.

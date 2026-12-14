@@ -68,7 +68,14 @@ import Testing
     // rövid törzse, `tail`); a kikapcsolt sosem.
     let own = Set(item.edges.filter { $0.bundle == true }.map(\.id)), off = Set(item.edges.filter { $0.bundle == false }.map(\.id))
     #expect(found.contains { $0.hub != "n7" && $0.tail == nil && !own.contains($0.id) })
-    let few = bundles(Array(item.edges.prefix(150)))
+    // Automatikus köteg csak a dobozon, amelyből 10-nél több vonal indul (döntés 2026-12-14).
+    var leaving: [String: Int] = [:]
+    for edge in item.edges where edge.type == .circuit && !edge.isManualRoute && edge.bundle == nil && edge.source != edge.target.node {
+        if let source = edge.source { leaving[source, default: 0] += 1 }
+    }
+    #expect(Worksheet.autoBundleFrom == 11)
+    #expect(found.filter { $0.hub != "n7" && $0.tail == nil && !own.contains($0.id) }.allSatisfy { leaving[$0.hub, default: 0] >= Worksheet.autoBundleFrom })
+    let few = bundles(item.edges.filter { leaving[$0.source ?? "", default: 0] < Worksheet.autoBundleFrom })
     #expect(!few.isEmpty && few.allSatisfy { $0.hub == "n7" || own.contains($0.id) || $0.tail == true } && few.contains { own.contains($0.id) })
     #expect(few.contains { $0.tail == true })
     #expect(!off.isEmpty && !found.contains { off.contains($0.id) })

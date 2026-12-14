@@ -25,11 +25,11 @@ import {justifyRows, justifyShifts} from "./justify.js?v=7";
 import {forfeitNodes, liveConnection, rebaseEntity, rebaseWorksheet, scopedChange} from "./collaboration.js?v=21";
 import {worksheetLink, linkIcons, openExternalLink} from "./links.js";
 import {indentLines} from "./text-indent.js?v=1";
-import {centeringShift, commandGhost, commandRows as listCommandRows, completeCommand, duplicateGroups, isolatedBoxes, linesOf, objectKinds, objectsOfKind, parseCommand, shiftSheet, shortestPaths} from "./commands.js?v=8";
+import {centeringShift, commandGhost, commandRows as listCommandRows, completeCommand, duplicateGroups, isolatedBoxes, linesOf, objectKinds, objectsOfKind, parseCommand, shiftSheet, shortestPaths} from "./commands.js?v=9";
 import {youtubeCommand, youtubeEmbedURL, youtubeID, youtubeListen, youtubeOrigin, youtubeThumbURL} from "./youtube.js?v=4";
-import {isRoutedType, orthoRoute, orthoBox, circuitRoute, splitOrthoPath, lineBundles as bundlesOf, bundleShape, displayShape, useWorksheetGeometry, visibleComment, outsideTextBoxes, commentText, automaticBorder, automaticGridColor, defaultGridSpacing, anchorBox, anchoredBox, placedBox, edgeEndpoint, edgeGeometry, wireHeads, reverseWidth, wireRoutes, edgeInRectangle, edgePaint, labelLayout, editLabelLayout, sourceLabelLayout, limit, linkCaption, nameLayout, nameStyle, previewNameLift, fitCaption, textWidth, isMonospaceFont, lineAppearances, lineTypes, maximumLineWidth, isDataLink, isGridType, isStructureFileNode, plugPath, plugTransform, polygonVertices, selectionOutline, shapeDistance, shapeGeometry, shapeLabelRatios, labelArea, capsuleVertices, junctionLabelPlacement, freeLabelPadding, shapes, taperedArc, lineSize, wireLabelLayout, wireLabelExtent, bundleLook, arrowLength} from "./geometry.js?v=71";
+import {isRoutedType, orthoRoute, orthoBox, circuitRoute, splitOrthoPath, lineBundles as bundlesOf, bundleShape, displayShape, useWorksheetGeometry, visibleComment, outsideTextBoxes, commentText, automaticBorder, automaticGridColor, defaultGridSpacing, anchorBox, anchoredBox, placedBox, edgeEndpoint, edgeGeometry, wireHeads, reverseWidth, wireRoutes, edgeInRectangle, edgePaint, labelLayout, editLabelLayout, sourceLabelLayout, limit, linkCaption, nameLayout, nameStyle, previewNameLift, fitCaption, textWidth, isMonospaceFont, lineAppearances, lineTypes, maximumLineWidth, isDataLink, isGridType, isStructureFileNode, plugPath, plugTransform, polygonVertices, selectionOutline, shapeDistance, shapeGeometry, shapeLabelRatios, labelArea, capsuleVertices, junctionLabelPlacement, freeLabelPadding, shapes, taperedArc, lineSize, wireLabelLayout, wireLabelExtent, bundleLook, arrowLength} from "./geometry.js?v=72";
 
-import {ancestors, layerOrder, overlapFraction} from "./containers.js?v=28";
+import {ancestors, layerOrder, overlapFraction} from "./containers.js?v=29";
 import {glowFilter, glowId, glowMargin, glowReach, glowVNode} from "./glow.js?v=2";
 import {boxLimits, fitBoxSize, frameAttributes, liveFrames, liveSlots, pageCost, validAct, validSelector} from "./web-live.js?v=3";
 import {captureFrame, forgetStoredPreviews, rasterize, selfContained} from "./web-snapshot.js?v=2";
@@ -611,6 +611,10 @@ function canvasSurface(node) {
 }
 const texturedCanvas = () => graphics.value.effects === "liquid" || !!graphics.value.sketch;
 const seeThrough = node => !isJunction(node) && canvasSurface(node) && texturedCanvas() && !paperKind(node);
+// Áttetsző felületű doboz (a téma szerint): Liquid Glass üveg, vagy a téma kitöltése nem fedő (graphics.frame.fillOpacity,
+// pl. WhiteBoard: 0,12). Ami alatta fut, átlátszana rajta, mintha fölötte lenne (wireHoles).
+const translucentSurface = node => isBox(node) && node.type !== "preview" && !node.file && !paperKind(node)
+  && backgroundMode(node) === "solid" && (liquid() || (graphics.value.frame?.fillOpacity ?? 1) < 1);
 // A doboz felületének színe: vászonszínű felületnél a munkalap háttere, egyébként a doboz saját színe.
 function surfaceColor(node) {
   return canvasSurface(node) ? paint(currentBoard.value?.background, 0) : paint(node.fill, 2);
@@ -1253,10 +1257,10 @@ createApp({
     // vonal a legalsó rétegben. Kivételek: a data-connection (táblázatot és grafikont összekötő adatvonal) és a szabad végű
     // vonal (legalább az egyik vége a vásznon áll, nem dobozon) mindig a legalsó rétegben; a kigörgetett horgonyú vonal
     // (sunkEdges) a .web doboza alatt.
-    // Horgonyos réteg (2026-12-14): a vonal, amelynek legalább egyik vége a doboz belsejébe, rögzített helyre mutat (a .web
-    // doboz eleme – `anchor` –, vagy a dobozon belüli szabad hely – `at` –, akkor is, ha a másik vége a vásznon áll), saját
-    // rétegben fut: minden nem Kiemelt doboz és a többi vonal fölött, a Kiemelt dobozok alatt. A tömbben az utolsó
-    // (dobozok száma + 1) helyen áll, a rajzban a Kiemeltek előtti réteg után (anchoredSlot, layerPosition).
+    // A doboz belsejébe, rögzített helyre mutató vég (a .web doboz eleme – `anchor` –, vagy a dobozon belüli szabad hely –
+    // `at` –, akkor is, ha a másik vége a vásznon áll): a vonal annak a doboznak a fölött is fut, közvetlenül utána a
+    // sorrendben (döntés 2026-12-14: „saját doboza után”; a sorrendben későbbi dobozok, pl. más konténerek, eltakarhatják).
+    // A külön horgonyos réteg (a tömb utolsó, dobozok száma + 1 helye: anchoredSlot, layerPosition) üres marad.
     // Húzás közben a mozgó vonal a mozgó rétegbe kerül (a legalsó rétegbeli a dobozok alá, a többi fölé: DomScene), a kijelölt vonal a kijelöltek rétegébe (minden doboz és vonal fölé); elengedés, illetve
     // a kijelölés vége után áll vissza a helyére. Rendering.swift a párja.
     // A rejtett dobozhoz kötött vonal rajzolt változata: a végpontja a látható ősé (az objektum ugyanaz marad, amíg a
@@ -1328,14 +1332,18 @@ createApp({
         reach.set(id, best);
         return best;
       };
-      const anchored = nodes.length + 1;
+      // A doboz belsejébe mutató vég (`anchor` / `at`): a vonal annak a doboznak a fölött is (2026-12-14, döntés: „saját
+      // doboza után” – a sorrendben későbbi dobozok, pl. más konténerek, eltakarhatják; minden doboz fölé nem kerül).
+      const inner = (id, anchor, at) => id && (anchor || at) ? order.get(id) ?? -1 : -1;
       for (const original of sceneEdges.value) {
         const edge = displayEdge(original);
         if (!edge) continue;
         if (dataLink(edge) || freeEnded(edge)) { layers[0].push(edge); continue; }
         const source = edge.source, target = edge.target?.node;
-        // Doboz belsejébe mutató vonal: a horgonyos rétegben; a kigörgetett horgonyú a .web doboza alatt (sunkEdges).
-        let layer = anchoredEnd(edge) ? anchored : 1 + Math.max(above(source), above(target));
+        // A végei dobozainak ősei, és a belsejébe mutató vég doboza fölött; a kigörgetett horgonyú a .web doboza alatt (sunkEdges).
+        // (Rejtett doboznál a vég a látható ősé: annak a belsejére nem mutat.)
+        let layer = 1 + Math.max(above(source), above(target), source === original.source ? inner(source, edge.sourceAnchor, edge.sourceAt) : -1,
+          target === original.target?.node ? inner(target, edge.target?.anchor, edge.target?.at) : -1);
         const under = sunk.size && sunk.has(original.id) ? order.get(sunk.get(original.id)) ?? -1 : -1;
         if (under >= 0) layer = Math.min(layer, under);
         layers[layer].push(edge);
@@ -2378,10 +2386,10 @@ createApp({
     }
     function layoutJob(kind, request, onProgress, text = JSON.stringify(request)) {
       if (typeof Worker === "undefined") {
-        return {cancel() {}, promise: import("./layout-task.js?v=9").then(module => module.layoutTask(kind, JSON.parse(text), {progress: onProgress}))};
+        return {cancel() {}, promise: import("./layout-task.js?v=10").then(module => module.layoutTask(kind, JSON.parse(text), {progress: onProgress}))};
       }
       if (!layoutWorker) {
-        layoutWorker = new Worker(new URL("./layout-worker.js?v=9", import.meta.url), {type: "module"});
+        layoutWorker = new Worker(new URL("./layout-worker.js?v=10", import.meta.url), {type: "module"});
         layoutWorker.onmessage = ({data}) => {
           const job = layoutJobs.get(data.id);
           if (!job) return;
@@ -4891,8 +4899,7 @@ createApp({
     // Átlátszó vászonszínű dobozok (seeThrough) alatt a rács ki van vágva: a doboz alakja (vászonegységben, a doboz
     // közepéhez képest) SVG-útvonalként; a húzott csoport a húzás eltolásával.
     const noHoles = [];
-    const gridHoles = computed(() => {
-      const nodes = board.value && texturedCanvas() ? orderedNodes.value.map((node, index) => [node, index]).filter(([node]) => seeThrough(node)) : [];
+    const holesOf = nodes => {
       if (!nodes.length) return noHoles;
       const drag = gesture.value, delta = drag?.type === "batch" && drag.delta ? drag.delta : null;
       return nodes.map(([node, index]) => {
@@ -4904,6 +4911,18 @@ createApp({
           : liftShift.members?.has(node.id) && liftTick.value >= 0 ? {x: liftShift.dx, y: liftShift.dy} : {x: 0, y: 0};
         return {id: node.id, index, x: node.position.x + shift.x, y: node.position.y + shift.y, width: node.width, height: node.height, d};
       });
+    };
+    const gridHoles = computed(() => holesOf(board.value && texturedCanvas()
+      ? orderedNodes.value.map((node, index) => [node, index]).filter(([node]) => seeThrough(node)) : []));
+    // A vonalakat takaró alakok: az átlátszó vászonszínű dobozok, és az áttetsző felületű konténerek (2026-12-14: WhiteBoard,
+    // Liquid Glass – a konténer alatt futó vonal átlátszott rajta, mintha fölötte futna). Csak a konténerek: a sima doboz
+    // a vonalai végpontja, és a vonal–doboz vizsgálat húzás közben képkockánként fut.
+    const wireHoles = computed(() => {
+      if (!board.value) return noHoles;
+      const containers = containerIDs.value, textured = texturedCanvas();
+      const nodes = orderedNodes.value.map((node, index) => [node, index])
+        .filter(([node]) => (textured && seeThrough(node)) || (containers.has(node.id) && translucentSurface(node)));
+      return holesOf(nodes);
     });
     // Ami egy átlátszó vászonszínű doboz alatt van (a rajzolási sorrendben előtte), és átfedi, az a doboz alakjában ki
     // van takarva (maszk): a dobozon át a vászon valódi (mozgó) textúrája látszik, az alatta álló doboz, vonal, árnyék
@@ -4912,8 +4931,8 @@ createApp({
     const noMasks = new Map();
     let lastMasks = noMasks, lastMaskKey = "";
     const underMasks = computed(() => {
-      const holes = gridHoles.value;
-      if (!holes.length) { lastMasks = noMasks; lastMaskKey = ""; return noMasks; }
+      const holes = gridHoles.value, covers = wireHoles.value;
+      if (!holes.length && !covers.length) { lastMasks = noMasks; lastMaskKey = ""; return noMasks; }
       const result = new Map(), drag = gesture.value, delta = drag?.type === "batch" && drag.delta ? drag.delta : null;
       const area = (hole, pad) => ({x: hole.x - hole.width / 2 - pad, y: hole.y - hole.height / 2 - pad, width: hole.width + 2 * pad, height: hole.height + 2 * pad});
       const overlaps = (a, b) => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
@@ -4928,7 +4947,7 @@ createApp({
         if (ids.length) result.set(node.id, ids);
       });
       wireLayers.value.forEach((edges, layer) => {
-        const position = layerPosition(layer), above = holes.filter(hole => hole.index >= position);
+        const position = layerPosition(layer), above = covers.filter(hole => hole.index >= position);
         if (above.length) for (const edge of edges) {
           const geometry = wireGeometry(edge);
           const ids = above.filter(hole => edgeInRectangle(geometry, area(hole, 8), true)).map(hole => hole.id);
@@ -4946,7 +4965,7 @@ createApp({
       setup: () => () => {
         const masks = underMasks.value;
         if (!masks.size) return null;
-        const holes = new Map(gridHoles.value.map(hole => [hole.id, hole])), reach = 200000;
+        const holes = new Map([...gridHoles.value, ...wireHoles.value].map(hole => [hole.id, hole])), reach = 200000;
         // "dom" rajzoló: a maszk területe a rétegek doboza (a ±200 000 egység ott óriási kompozitor-réteget adna).
         const [left, top, width, height] = layerBox.value.split(" ").map(Number);
         const region = {x: left, y: top, width, height};
@@ -5715,16 +5734,28 @@ createApp({
       if (node.parent !== target?.id) node.parent = target?.id;
     }
 
+    // A húzott doboz befogja a belé eső kisebb dobozokat (2026-12-14: nem csak a már tartalommal bíró konténer – a ráhúzott
+    // nagyobb doboz is, mint fordítva, amikor a kis dobozt húzzuk a nagyra; így az MCP-vel egymásra tett, de egymásba nem
+    // tartozó dobozok egy húzással rendbe tehetők). Befogó csak az lehet, ami befogadó is (containerReceivers).
     function capturableChildren(container, excluded) {
-      if (!containerIDs.value.has(container.id)) return [];
+      if (!isBox(container) || container.instance || isJunction(container)) return [];
       const drawn = drawnNode(container.id);
       const parents = new Set(ancestors(container, nodeMap.value).map(parent => parent.id));
       const candidates = new Map();
       // A csomópontot is befogja (döntés: 2026-12-06), mint a dobozt: utána a konténerrel együtt mozog.
       // Előbb az olcsó vizsgálatok (a konténer saját tartalma kiesik), csak utána az átfedés sokszögekkel: a 150 dobozos
       // konténer húzásakor képkockánként minden gyerekére lefutott, hogy aztán kiessen (2026-12-07).
-      for (const child of board.value.nodes) {
-        if (child.id === container.id || child.elevated === true || excluded?.has(child.id) || parents.has(child.id)) continue;
+      // Nyers adatokon előszűrés (méret, durva hely): sima doboz húzásakor is képkockánként fut, a lap minden dobozára.
+      const nodes = toRaw(board.value.nodes), skip = excluded && toRaw(excluded);
+      const cx = drawn.position.x, cy = drawn.position.y, halfW = drawn.width / 2, halfH = drawn.height / 2;
+      for (let i = 0; i < nodes.length; i++) {
+        const raw = nodes[i];
+        if (raw.width > drawn.width || raw.height > drawn.height || (raw.width === drawn.width && raw.height === drawn.height)) continue;
+        // A belefoglaláshoz (több mint fele átfed) a közepe a konténeren belül kell legyen.
+        if (Math.abs(raw.position.x - cx) > halfW || Math.abs(raw.position.y - cy) > halfH) continue;
+        if (raw.id === container.id || raw.elevated === true || skip?.has(raw.id) || parents.has(raw.id)) continue;
+        const child = nodeMap.value.get(raw.id);
+        if (!child) continue;
         const lineage = ancestors(child, nodeMap.value);
         if (lineage.some(parent => parent.id === container.id || parent.locked)) continue;
         if (!occupied(child.id) && fitsInside(drawnNode(child.id), drawn)) candidates.set(child.id, {child, lineage});
@@ -9772,7 +9803,7 @@ createApp({
     let structureTypeColors = null;
     function loadStructureModule() {
       structureLoading ??= Promise.all([
-        import("./structure-boxes.js?v=21"),
+        import("./structure-boxes.js?v=22"),
         fetch("/structure-types.json", {cache: "no-cache"}).then(response => response.json()).catch(() => ({})),
       ]).then(([module, types]) => {
         structureTypeColors = {...module.defaultTypeColors, ...(types?.types ?? {})};

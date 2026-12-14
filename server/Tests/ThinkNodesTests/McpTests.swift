@@ -1977,3 +1977,54 @@ private struct McpShop {
     #expect((outline["text"] as? String)?.contains("Doboz c") == true)
     #expect(SheetInspection.answer(sheet, kind: "other") == nil)
 }
+
+/// Egymásra tett dobozok (2026-12-14): az MCP-vel nagyobb dobozra tett kisebb doboz a nagyobb tartalma lesz, és a meglévő
+/// dobozok fölé tett nagyobb doboz is befogja őket – mint a szerkesztőben a ráhúzás (McpContain).
+@Test func mcpOverlappingBoxesBecomeContainerContent() throws {
+    let big = Idea(id: "big", text: "Nagy", position: Point(x: 0, y: 0), width: 600, height: 400)
+    let small = Idea(id: "small", text: "Kicsi", position: Point(x: 900, y: 0))
+    let before = Worksheet(title: "Befoglalás", nodes: [big, small])
+    // A kis dobozt a nagyra teszi.
+    var sheet = before
+    sheet.nodes[1].position = Point(x: 100, y: 50)
+    let moves = McpContain.adopt(&sheet, before: before)
+    #expect(moves == [McpContain.Move(box: "small", container: "big")])
+    #expect(sheet.nodes[1].parent == "big" && sheet.nodes[0].container == true)
+    // A nagy dobozt teszi a kicsire (a kicsi nem mozdul): azt is befogja.
+    var covered = Worksheet(title: "Befoglalás", nodes: [Idea(id: "big", text: "Nagy", position: Point(x: 2000, y: 0), width: 600, height: 400), small])
+    let start = covered
+    covered.nodes[0].position = Point(x: 900, y: 0)
+    #expect(McpContain.adopt(&covered, before: start) == [McpContain.Move(box: "small", container: "big")])
+    // Változatlan lap: nincs teendő; csak félig sem átfedő doboz kívül marad.
+    var same = before
+    #expect(McpContain.adopt(&same, before: before).isEmpty)
+    var edge = before
+    edge.nodes[1].position = Point(x: 350, y: 0)
+    #expect(McpContain.adopt(&edge, before: before).isEmpty && edge.nodes[1].parent == nil)
+    // Konténeren belül a kisebb testvérdobozra tett doboz abba kerül; a saját konténerében maradó nem mozdul.
+    var inner = Idea(id: "inner", text: "Belső", position: Point(x: -150, y: 0), width: 260, height: 200)
+    inner.parent = "big"
+    var item = Idea(id: "item", text: "Elem", position: Point(x: 150, y: 0), width: 120, height: 60)
+    item.parent = "big"
+    var holder = big
+    holder.container = true
+    let nested = Worksheet(title: "Befoglalás", nodes: [holder, inner, item])
+    var moved = nested
+    moved.nodes[2].position = Point(x: -150, y: 20)
+    #expect(McpContain.adopt(&moved, before: nested) == [McpContain.Move(box: "item", container: "inner")])
+    var shifted = nested
+    shifted.nodes[2].position = Point(x: 160, y: 30)
+    #expect(McpContain.adopt(&shifted, before: nested).isEmpty)
+    // Zárolt konténer, példány nem befogadó; Kiemelt doboz nem kerül át.
+    var lockedBig = holder
+    lockedBig.locked = true
+    var lockedSheet = Worksheet(title: "Befoglalás", nodes: [lockedBig, inner, small])
+    let lockedStart = lockedSheet
+    lockedSheet.nodes[2].position = Point(x: 200, y: 100)
+    #expect(McpContain.adopt(&lockedSheet, before: lockedStart).isEmpty)
+    var raised = before
+    raised.nodes[1].elevated = true
+    let raisedStart = raised
+    raised.nodes[1].position = Point(x: 100, y: 50)
+    #expect(McpContain.adopt(&raised, before: raisedStart).isEmpty)
+}
