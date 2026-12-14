@@ -72,7 +72,6 @@ struct BoxStyle: Equatable {
     var animation: BoxAnimation?
     /// Kiemelés (árnyékkal a vászon fölé emelve); konténerben lévő dobozon nincs.
     var highlight: Bool?
-    var locked: Bool?
     var tags: [String]?
     /// Link egy lapra a projekten belül (`mappa/lap`); üres szöveg: a link törlése.
     var sheet: String?
@@ -105,7 +104,6 @@ struct BoxStyle: Equatable {
         background = try choice(item, "background", Self.backgrounds, at: place)
         animation = try choice(item, "animation", Self.animations, at: place).flatMap(BoxAnimation.init(rawValue:))
         highlight = try flag(item, "highlight", at: place)
-        locked = try flag(item, "locked", at: place)
         if let raw = item["tags"], !(raw is NSNull) {
             guard let list = raw as? [String], list.count <= 32 else { throw OutlineError("\(place).tags must be an array of at most 32 words.") }
             tags = list
@@ -148,7 +146,6 @@ struct BoxStyle: Equatable {
             guard !highlight || (node.parent == nil && !node.isJunction) else { throw OutlineError("\(place): `highlight` is not available for boxes inside a container.") }
             node.elevated = highlight ? true : nil
         }
-        if let locked { node.locked = locked ? true : nil }
         if let tags {
             let clean = Idea.normalizedTags(tags)
             let wanted = Set(tags.map { $0.trimmingCharacters(in: .whitespaces).lowercased() }.map { $0.hasPrefix("#") ? String($0.dropFirst()) : $0 })
@@ -227,7 +224,6 @@ struct BoxStyle: Equatable {
             if let animation = node.animation, animation != BoxAnimation.none { item["animation"] = animation.rawValue }
         }
         if node.elevated == true { item["highlight"] = true }
-        if node.locked == true { item["locked"] = true }
         if let tags = node.tags { item["tags"] = tags }
         if let link = node.link, link.kind == .sheet {
             item["sheet"] = WorksheetLink.resolve(link.target, from: [project]).joined(separator: "/")
@@ -883,17 +879,15 @@ struct SheetEdit: Equatable {
             }
             guard update.label == nil, update.labelAngle == nil, update.size == nil, update.labelAuto == nil else { throw OutlineError("\(place): `label`, `label_angle`, `label_auto` and `size` belong to line junctions; this is a box (use `text`, `width`, `height`).") }
             let container = sheet.nodes.contains { $0.parent == node.id }
-            // Zárolt konténer tartalma nem méreteződik magától (a levágott szöveget az `issues` jelzi).
-            let fixed = sheet.insideLockedContainer(node)
             if let size = update.style.fontSize, node.isBox { node.fontSize = size }
             if let text = update.text {
                 node.text = text
                 // Sima doboz a hosszabb szöveghez nő (a közepe marad); konténer és fájldoboz mérete nem változik.
-                if node.type == "box", !container, !fixed {
+                if node.type == "box", !container {
                     let needed = Outline.textSize(text, shape: node.shape.rawValue, font: node.fontSize)
                     node.width = max(node.width, needed.w); node.height = max(node.height, needed.h)
                 }
-            } else if update.style.fontSize != nil, node.type == "box", !container, !fixed {
+            } else if update.style.fontSize != nil, node.type == "box", !container {
                 // Nagyobb betűnél a doboz a szövegéhez nő.
                 let needed = Outline.textSize(node.text, shape: node.shape.rawValue, font: node.fontSize)
                 node.width = max(node.width, needed.w); node.height = max(node.height, needed.h)
@@ -947,7 +941,7 @@ struct SheetEdit: Equatable {
             if update.text != nil, Outline.isCaption(node), !node.text.isEmpty { try Outline.checkCaption(node.text, at: place) }
             // Sima doboz a szövegéhez nő, ha a rajzoló levágná (szöveg, betűméret, nagybetű, alakzat, betűtípus); megadott
             // méretnél nem.
-            if node != sheet.nodes[index], node.type == "box", !container, !fixed, update.style.width == nil, update.style.height == nil {
+            if node != sheet.nodes[index], node.type == "box", !container, update.style.width == nil, update.style.height == nil {
                 Outline.grow(&node, theme: sheet.appearance?.theme)
             }
             if node != sheet.nodes[index] { sheet.nodes[index] = node; updated += 1 }
@@ -1133,16 +1127,14 @@ extension Worksheet {
     /// A lap dobozainak újrarendezése (`arrange_sheet`): a méretek maradnak (a konténer a tartalmához igazodik), a fát a
     /// vonalak adják (egy doboz szülője az első rá mutató vonal forrása, ha ugyanabban a konténerben van). A rajz közepe
     /// a helyén marad. Visszaadja az elmozdított dobozok számát.
-    mutating func arrange(_ layout: OutlineLayout) throws -> Int { try arrange(layout, kept: nil) }
+    mutating func arrange(_ layout: OutlineLayout) throws -> Int { try arrange(layout, only: nil) }
 
-    /// `kept`: ide kerül a helyükön hagyott (zárolt) dobozok száma. A zárolt doboz nem mozdul: vele marad minden, ami
-    /// benne van, és minden konténer, amelyben áll (különben kiesne belőle); a többi doboz rendeződik. A vonal szabad
-    /// (dobozhoz nem kötött) vége a másik végén lévő dobozzal együtt mozdul.
+    /// A vonal szabad (dobozhoz nem kötött) vége a másik végén lévő dobozzal együtt mozdul.
     ///
     /// `only`: csak ezek a dobozok (és ami bennük van) rendeződnek, a többi a helyén marad és nem számít akadálynak; a
     /// rendezett csoport befoglaló téglalapjának bal felső sarka a helyén marad. `inside`: egy konténer tartalma
     /// rendeződik; a konténer bal felső sarka marad, a mérete a tartalmához igazodik.
-    mutating func arrange(_ layout: OutlineLayout, kept: UnsafeMutablePointer<Int>?, only: Set<String>? = nil, inside: String? = nil) throws -> Int {
+    mutating func arrange(_ layout: OutlineLayout, only: Set<String>? = nil, inside: String? = nil) throws -> Int {
         guard !nodes.isEmpty else { return 0 }
         let all = Dictionary(nodes.enumerated().map { ($1.id, $0) }, uniquingKeysWith: { first, _ in first })
         // A rendezés köre: a megnevezett dobozok a tartalmukkal, illetve a konténer tartalma (a konténer maga nem).
@@ -1159,12 +1151,9 @@ extension Worksheet {
             scope = chosen
         }
         let host = inside.flatMap { all[$0] }
-        if let host, nodes[host].structure != nil || nodes[host].locked == true { return 0 }
+        if let host, nodes[host].structure != nil { return 0 }
+        // Helyben maradó dobozok (a megszűnt zárolt konténer öröksége, 2026-12-14): jelenleg nincs ilyen, a halmaz üres.
         var pinned = Set<Int>()
-        for i in nodes.indices where nodes[i].locked == true {
-            var current: Int? = i, depth = 0
-            while let step = current, depth < 64 { pinned.insert(step); current = nodes[step].parent.flatMap { all[$0] }; depth += 1 }
-        }
         // Struktúra-konténer (fájlból generált dobozok): a belsejét a szerkesztő rendezi; a konténer egy darabként
         // mozog, a tartalma vele együtt.
         var rigid: [Int: Int] = [:]
@@ -1181,7 +1170,6 @@ extension Worksheet {
             for i in nodes.indices where !pinned.contains(i) { if let parent = nodes[i].parent.flatMap({ all[$0] }), pinned.contains(parent) { pinned.insert(i); grew = true } }
         }
         // A struktúra-konténer közvetlen rendezésekor (kör: a tartalma) a konténer maga nincs a körben: nem mozdul.
-        kept?.pointee = scope.map { pinned.intersection($0).count } ?? pinned.count
         let free = nodes.indices.filter { !pinned.contains($0) && rigid[$0] == nil && scope?.contains($0) != false }
         guard !free.isEmpty else { return 0 }
         // A szabad dobozok sorszáma a rendezendő vázlatban.
@@ -1331,19 +1319,9 @@ extension Worksheet {
     package static let arrangeLayouts = OutlineLayout.allCases.map(\.rawValue)
     package mutating func arrangeBoxes(layout: String, only: Set<String>? = nil, inside: String? = nil) -> Int? {
         guard let layout = OutlineLayout(rawValue: layout) else { return nil }
-        return try? arrange(layout, kept: nil, only: only, inside: inside)
+        return try? arrange(layout, only: only, inside: inside)
     }
 }
 
 extension Worksheet {
-    /// A doboz zárolt („Tartalom rögzítése”) konténerben áll-e (bármely szinten).
-    func insideLockedContainer(_ node: Idea) -> Bool {
-        let byID = Dictionary(nodes.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        var current = node, depth = 0
-        while depth < 64, let parent = current.parent, let host = byID[parent] {
-            if host.locked == true { return true }
-            current = host; depth += 1
-        }
-        return false
-    }
 }

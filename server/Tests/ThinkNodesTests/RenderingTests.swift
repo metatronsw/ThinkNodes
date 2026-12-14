@@ -135,7 +135,7 @@ import VaporTesting
 
 @Test func containerStylesAndJunctionsSurviveRoundTrip() throws {
     let origin = Point(x: 0, y: 0)
-    var container = Idea(id: "group", text: "Konténer", position: origin, link: NodeLink(kind: .sheet, target: "aloldal"), container: true, locked: true)
+    var container = Idea(id: "group", text: "Konténer", position: origin, link: NodeLink(kind: .sheet, target: "aloldal"), container: true)
     let child = Idea(id: "child", text: "Ötlet\n\n**törzs** *kiemelés*", position: origin, width: 300, height: 120, textColor: "#663300",
                      fontSize: 17, italic: true, underline: true, alignment: .left, parent: "group")
     let junction = Idea(id: "joint", type: "junction", text: "Kapocs", position: Point(x: 200, y: 80), width: 34, height: 34,
@@ -158,7 +158,6 @@ import VaporTesting
     #expect(saved.nodes.first?.parent == container.id)
     #expect(saved.nodes.first?.fontSize == 17)
     #expect(saved.nodes[1].angle == 30)
-    #expect(saved.nodes.last?.locked == true)
     #expect(saved.nodes.last?.link == NodeLink(kind: .sheet, target: "aloldal"))
     let svg = boardSVG(saved)
     #expect(!svg.contains("worksheet-grid"))
@@ -168,7 +167,7 @@ import VaporTesting
     #expect(!svg.contains("font-style=\"normal\""), "a Dőlt gomb nem írja felül a markdown dőlt szöveget")
     #expect(svg.contains("r=\"17.000\" fill=\"#dce9ff\""))
     #expect(svg.contains("rotate(30.000)") && svg.contains(">Kapocs</text>"))
-    #expect(svg.contains("stroke-width=\"1.6\" data-locked-outline=\"\""), "a zárolt konténer kerete a sima dobozéval egyezik")
+    #expect(!svg.contains("data-locked-outline"), "a zárolt konténer megszűnt (2026-12-14)")
     #expect(svg.contains("font-size=\"13\" fill=\"#182335\">aloldal</text>"))
     #expect(svg.contains("has-children") && svg.contains("node is-junction"))
     board.nodes[1].text = ""

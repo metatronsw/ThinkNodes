@@ -226,7 +226,6 @@ struct McpServer: @unchecked Sendable {
             "background": ["type": "string", "enum": BoxStyle.backgrounds, "description": "none: no fill and no border, only the text on the canvas (titles, notes)."],
             "animation": ["type": "string", "enum": BoxStyle.animations, "description": "pulse: focus; blink: warning; rock: uncertain; hop: next action. Use rarely."],
             "highlight": ["type": "boolean", "description": "Lifts the box with a shadow (not inside containers)."],
-            "locked": ["type": "boolean", "description": "Containers only (a box with boxes inside): fixes the content, so the boxes inside cannot be moved, resized, taken out or deleted and no box can be added, by people or by you; the container itself stays editable and moves with its content. Lock or unlock only when the user asks."],
             "tags": ["type": "array", "items": ["type": "string"], "description": "One-word tags (not drawn); log entries can refer to them as #tag."] as [String: Any],
             "sheet": ["type": "string", "description": "Path of another sheet of the same project, starting with the project (\"project/folder/sheet\"): the box opens it (\"\" removes the link). A box with a link (sheet or url) is always a plain rectangle without animation."],
             "preview": ["type": "boolean", "description": "On a box with a link: true shows a live preview of the linked sheet or page instead of the box text (default false)."],
@@ -439,7 +438,7 @@ struct McpServer: @unchecked Sendable {
                 ] as [String: Any]] as [String: Any]
             ])),
         ("arrange_sheet", true, pathTool("arrange_sheet", "Rearrange the boxes of a sheet",
-            "Lays out all boxes of a sheet again in the chosen style; sizes stay, the lines give the hierarchy, and each box's name (above it) and comment (below it) get room too. Locked boxes do not move (nor what is inside them, nor the containers around them); a line end that is not attached to a box moves with the box at the other end. Use it when the user asks to tidy up, or wants a tree, a strict grid, or a playful / artistic arrangement.",
+            "Lays out all boxes of a sheet again in the chosen style; sizes stay, the lines give the hierarchy, and each box's name (above it) and comment (below it) get room too. A line end that is not attached to a box moves with the box at the other end. Use it when the user asks to tidy up, or wants a tree, a strict grid, or a playful / artistic arrangement.",
             note: sheetNote, destructive: false,
             extra: ["layout": ["type": "string", "enum": OutlineLayout.allCases.map(\.rawValue), "description": layoutNote],
                     "boxes": ["type": "array", "items": ["type": "string"], "description": "Arrange only these boxes (with what is inside them); the rest of the sheet stays, and the top left corner of the group keeps its place. Omitted: the whole sheet."] as [String: Any],
@@ -943,7 +942,6 @@ struct McpServer: @unchecked Sendable {
                 let contained = McpContain.adopt(&sheet, before: current)
                 if !contained.isEmpty { result["contained"] = Self.containedReport(contained) }
                 try Self.checkElements(sheet, before: before)
-                try Self.checkLocks(sheet, before: current)
                 let touched = try unseenChanges(seenKey(path), from: current, to: sheet)
                 // Példánycsoport, amelynek több tagja változott (a közös mező módosítása a többi másolatra is átkerült).
                 let was = Dictionary(current.nodes.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
@@ -1176,7 +1174,6 @@ struct McpServer: @unchecked Sendable {
             var nothing = sheet
             nothing.nodes = []
             let contained = McpContain.adopt(&sheet, before: nothing)
-            try Self.checkLocks(sheet, before: nothing)
             sheet.appearance = appearance
             let filename = title.replacingOccurrences(of: "/", with: "-").replacingOccurrences(of: ".", with: "-") + ".thnode"
             let path = try store.uploadSheet(try JSONEncoder().encode(sheet), named: filename, in: folder, user: user, unlocks: [])
@@ -1273,9 +1270,7 @@ struct McpServer: @unchecked Sendable {
                 let known = Set(sheet.nodes.map(\.id))
                 for id in (only ?? []).union(inside.map { [$0] } ?? []) where !known.contains(id) { throw OutlineError("There is no box \"\(id)\" on this sheet (read_sheet lists the ids).") }
                 if let inside, sheet.nodes.first(where: { $0.id == inside })?.container != true { throw OutlineError("\"\(inside)\" is not a container.") }
-                var kept = 0
-                var result: [String: Any] = ["moved": try sheet.arrange(layout, kept: &kept, only: only, inside: inside), "layout": layout.rawValue]
-                if kept > 0 { result["kept_locked"] = kept; result["note"] = "Locked boxes (with what is inside them and the containers around them) stayed in place; the arranged boxes were put beside them." }
+                var result: [String: Any] = ["moved": try sheet.arrange(layout, only: only, inside: inside), "layout": layout.rawValue]
                 return result
             }
 
@@ -1703,7 +1698,7 @@ struct McpServer: @unchecked Sendable {
                 var box = template
                 box.id = Outline.randomID()
                 box.file?.source = from
-                box.parent = nil; box.locked = nil; box.tags = nil
+                box.parent = nil; box.tags = nil
                 box.text = comment ?? ""
                 let bottom = sheet.nodes.map { $0.position.y + $0.height / 2 }.max() ?? -140
                 let left = sheet.nodes.map { $0.position.x - $0.width / 2 }.min() ?? -160
@@ -2596,47 +2591,6 @@ struct McpServer: @unchecked Sendable {
         return result
     }
 
-    /// Zárolt konténer („Tartalom rögzítése”, döntés 2026-12-10): a tartalma nem mozdulhat el a konténerhez képest, nem
-    /// méreteződhet, nem kerülhet ki belőle, nem törölhető, és új doboz sem kerülhet bele; maga a konténer szerkeszthető
-    /// (mozgatásakor a tartalma vele megy). A zárolás csak dobozt tartalmazó dobozra tehető (a szerkesztőben is csak ott van).
-    /// Ha ugyanaz a hívás oldja fel a zárolást, a tartalom módosítható.
-    static func checkLocks(_ sheet: Worksheet, before current: Worksheet) throws {
-        let old = Dictionary(current.nodes.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        let now = Dictionary(sheet.nodes.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        let parents = Set(sheet.nodes.compactMap(\.parent))
-        for node in sheet.nodes where node.locked == true && old[node.id]?.locked != true && !parents.contains(node.id) {
-            throw OutlineError("`locked` fixes the content of a container (the boxes inside it); box \"\(node.id)\" has no boxes inside. Put boxes into it with `inside` first.")
-        }
-        func lockedHost(_ node: Idea, in map: [String: Idea]) -> Idea? {
-            var current = node, depth = 0
-            while depth < 64, let parent = current.parent, let host = map[parent] {
-                if host.locked == true { return host }
-                current = host; depth += 1
-            }
-            return nil
-        }
-        func refuse(_ id: String, _ host: String, _ what: String) -> OutlineError {
-            OutlineError("Box \"\(id)\" is inside locked container \"\(host)\": its content is fixed, \(what) is not allowed. Unlock the container first (edit_sheet update [{\"id\": \"\(host)\", \"locked\": false}]), but only if the user asks for it.")
-        }
-        // Előbb a hozzáadás (az új doboz a konténer többi dobozát is eltolhatja, de az ok a hozzáadás); az új doboz azonosítóját
-        // a szerver adja, ezért a hiba a konténert nevezi meg.
-        for node in sheet.nodes where old[node.id] == nil || old[node.id]?.parent != node.parent {
-            guard let host = lockedHost(node, in: now), old[host.id]?.locked == true else { continue }
-            if old[node.id] == nil {
-                throw OutlineError("Container \"\(host.id)\" is locked: its content is fixed, so no new box can be put into it. Unlock it first (edit_sheet update [{\"id\": \"\(host.id)\", \"locked\": false}]), but only if the user asks for it.")
-            }
-            throw refuse(node.id, host.id, "putting it into the container")
-        }
-        for before in current.nodes {
-            guard let host = lockedHost(before, in: old), let hostNow = now[host.id], hostNow.locked == true else { continue }
-            guard let after = now[before.id] else { throw refuse(before.id, host.id, "deleting it") }
-            guard after.parent == before.parent else { throw refuse(before.id, host.id, "taking it out") }
-            guard abs(after.width - before.width) < 0.5, abs(after.height - before.height) < 0.5 else { throw refuse(before.id, host.id, "resizing it") }
-            let moved = abs((after.position.x - hostNow.position.x) - (before.position.x - host.position.x)) >= 0.5
-                || abs((after.position.y - hostNow.position.y) - (before.position.y - host.position.y)) >= 0.5
-            if moved { throw refuse(before.id, host.id, "moving it") }
-        }
-    }
 
     /// A befoglalt dobozok jelentése (McpContain): legfeljebb 20 tétel, utána a többi száma.
     static func containedReport(_ moves: [McpContain.Move]) -> [String: Any] {

@@ -643,7 +643,7 @@ private struct McpWorld {
         "layout": "playful",
         "nodes": [["id": "a", "text": "Cím", "font_size": 32, "bold": true, "background": "none", "width": 400],
                   ["id": "b", "text": "Figyelem", "parent": "a", "animation": "blink", "highlight": true, "text_color": "red", "tags": ["Fontos", "#fontos"]],
-                  ["id": "c", "text": "Háromszög", "parent": "a", "shape": "triangle", "valign": "bottom", "locked": true]],
+                  ["id": "c", "text": "Háromszög", "parent": "a", "shape": "triangle", "valign": "bottom"]],
         "links": [["from": "b", "to": "c", "style": "dotted", "thickness": 3, "line": "arc", "color": "#336699", "arrow": "start", "animated": true]]
     ])
     let drawing = try outline.drawing(project: "proba")
@@ -1281,7 +1281,7 @@ private struct McpShop {
     func node(_ sheet: Worksheet, _ id: String) -> Idea { sheet.nodes.first { $0.id == id }! }
     // Kijelölés: csak a három doboz mozdul, a csoport bal felső sarka a helyén marad.
     var selected = before
-    #expect(try selected.arrange(.down, kept: nil, only: ["a", "b", "c"]) > 0)
+    #expect(try selected.arrange(.down, only: ["a", "b", "c"]) > 0)
     for id in ["kivul", "kont", "k1", "k2", "k3"] { #expect(node(selected, id) == node(before, id)) }
     let rowB: Double = node(selected, "b").position.y, rowC: Double = node(selected, "c").position.y, rowA: Double = node(selected, "a").position.y
     #expect(rowB == rowC)
@@ -1292,7 +1292,7 @@ private struct McpShop {
     #expect(tops.min() == -30)
     // Konténer tartalma: kívül semmi nem mozdul, a konténer bal felső sarka marad, és a tartalma belefér.
     var inner = before
-    #expect(try inner.arrange(.down, kept: nil, inside: "kont") > 0)
+    #expect(try inner.arrange(.down, inside: "kont") > 0)
     for id in ["a", "b", "c", "kivul"] { #expect(node(inner, id) == node(before, id)) }
     let box = node(inner, "kont")
     let cornerX: Double = box.position.x - box.width / 2, cornerY: Double = box.position.y - box.height / 2
@@ -1334,7 +1334,7 @@ private struct McpShop {
         box("szomszed", 1000, 200)],
         edges: [Connection(id: "e1", source: "k1", target: ConnectionTarget(node: "k2")), Connection(id: "e2", source: "k1", target: ConnectionTarget(node: "k3"))])
     let before = sheet
-    #expect(try sheet.arrange(.down, kept: nil, inside: "belso") > 0)
+    #expect(try sheet.arrange(.down, inside: "belso") > 0)
     func node(_ id: String) -> Idea { sheet.nodes.first { $0.id == id }! }
     func rect(_ id: String) -> (x0: Double, y0: Double, x1: Double, y1: Double) {
         let n = node(id); return (n.position.x - n.width / 2, n.position.y - n.height / 2, n.position.x + n.width / 2, n.position.y + n.height / 2)
@@ -1354,40 +1354,21 @@ private struct McpShop {
     try sheet.validate()
 }
 
-@Test func mcpArrangeKeepsLockedBoxesAndMovesFreeLineEnds() throws {
-    var locked = Idea(id: "zar", text: "Zárolt", position: Point(x: 900, y: 700), width: 120, height: 60)
-    locked.locked = true
-    let host = Idea(id: "kont", text: "Konténer", position: Point(x: 880, y: 680), width: 400, height: 300, container: true)
-    var inside = locked; inside.parent = "kont"
+@Test func mcpArrangeMovesFreeLineEnds() throws {
     let a = Idea(id: "a", text: "A", position: Point(x: 0, y: 0), width: 120, height: 60)
     let b = Idea(id: "b", text: "B", position: Point(x: 37, y: 411), width: 120, height: 60)
     let c = Idea(id: "c", text: "C", position: Point(x: 518, y: 93), width: 120, height: 60)
     var loose = Connection(id: "szabad", source: "b", target: ConnectionTarget(point: Point(x: 137, y: 511)))
     loose.endArrow = true
-    var sheet = Worksheet(appearance: Appearance(), title: "Lap", nodes: [host, inside, a, b, c],
+    var sheet = Worksheet(appearance: Appearance(), title: "Lap", nodes: [a, b, c],
                           edges: [Connection(id: "ab", source: "a", target: ConnectionTarget(node: "b")), Connection(id: "ac", source: "a", target: ConnectionTarget(node: "c")), loose])
-    var kept = 0
-    let moved = try sheet.arrange(.down, kept: &kept)
+    let moved = try sheet.arrange(.down)
     func node(_ id: String) -> Idea { sheet.nodes.first { $0.id == id }! }
-    #expect(kept == 2 && moved > 0 && node("zar") == inside && node("kont") == host)
+    #expect(moved > 0)
     #expect(node("b").position.y > node("a").position.y && node("c").position.y == node("b").position.y)
     // A szabad vég ugyanannyival mozdult, mint a „B” doboz.
     let end = try #require(sheet.edges.first { $0.id == "szabad" }?.target.point)
     #expect(end.x - 137 == node("b").position.x - 37 && end.y - 511 == node("b").position.y - 411)
-    // A rendezett dobozok nem esnek a helyben maradt dobozokra.
-    for free in ["a", "b", "c"] { for fixed in ["kont"] {
-        let one = node(free), other = node(fixed)
-        #expect(abs(one.position.x - other.position.x) >= (one.width + other.width) / 2 || abs(one.position.y - other.position.y) >= (one.height + other.height) / 2)
-    } }
-    var crowded = Worksheet(appearance: Appearance(), title: "Lap", nodes: [locked, Idea(id: "p", text: "P", position: Point(x: 900, y: 700), width: 120, height: 60),
-                                                                           Idea(id: "q", text: "Q", position: Point(x: 910, y: 710), width: 120, height: 60)], edges: [])
-    _ = try crowded.arrange(.grid)
-    for moved in crowded.nodes.dropFirst() {
-        #expect(abs(moved.position.x - 900) >= 120 || abs(moved.position.y - 700) >= 60)
-    }
-    // Ha minden doboz zárolt, semmi nem mozdul.
-    var fixed = Worksheet(appearance: Appearance(), title: "Lap", nodes: [locked], edges: [])
-    #expect(try fixed.arrange(.grid) == 0 && fixed.nodes[0] == locked)
 }
 
 // Tömör fa: a keskeny részfa a szomszédja mellé csúszik (a régi elrendezésnél a teljes részfa-szélesség foglalt helyet),
@@ -1714,28 +1695,6 @@ private struct McpShop {
         }
         try await warnings()
 
-        func lockedContainer() async throws {
-            // Zárolt konténer: a tartalma rögzített (mozgatás, méretezés, törlés, új doboz: hiba); a zárolás csak konténerre tehető.
-            let fixed = try await call("create_sheet", ["folder": from, "title": "Rögzített", "nodes": [["id": "g", "text": "Csoport", "locked": true],
-                ["id": "d", "text": "Benne", "inside": "g"], ["id": "e", "text": "Kint"]]])
-            let fixedPath = try #require(fixed["path"] as? String)
-            let ids = try #require(fixed["ids"] as? [String: String])
-            let (group, inner, outer) = (ids["g"]!, ids["d"]!, ids["e"]!)
-            func refused(_ arguments: [String: Any]) async throws -> Bool {
-                ((try await call("edit_sheet", ["path": fixedPath].merging(arguments) { $1 }))["error"] as? String)?.contains("locked container") == true
-            }
-            verify(try await refused(["update": [["id": inner, "x": 900]]]))
-            verify(try await refused(["update": [["id": inner, "width": 400]]]))
-            verify(try await refused(["delete_boxes": [inner]]))
-            let added = ((try await call("add_to_sheet", ["path": fixedPath, "nodes": [["id": "u", "text": "Új", "inside": group]]]))["error"] as? String) ?? ""
-            verify(added.contains("Container \"\(group)\" is locked") && !added.contains(inner), "\(added)")
-            // Szövegcsere (hosszabb is): a doboz nem nő meg magától, így nem „átméretezés”.
-            verify((try await call("edit_sheet", ["path": fixedPath, "update": [["id": inner, "text": "Átírva, jóval hosszabb szöveggel, több sorban", "color": "red"]]]))["error"] == nil)
-            verify(((try await call("edit_sheet", ["path": fixedPath, "update": [["id": outer, "locked": true]]]))["error"] as? String)?.contains("no boxes inside") == true)
-            verify((try await call("edit_sheet", ["path": fixedPath, "update": [["id": group, "locked": false], ["id": inner, "width": 400]]]))["error"] == nil)
-        }
-        try await lockedContainer()
-
         func outlineRoundTrip() async throws {
             // Vázlat: create_sheet-be visszaadható; a fájl- és weboldal-doboz kimarad.
             let outline = try await call("export_sheet", ["path": sheet])
@@ -2015,13 +1974,7 @@ private struct McpShop {
     var shifted = nested
     shifted.nodes[2].position = Point(x: 160, y: 30)
     #expect(McpContain.adopt(&shifted, before: nested).isEmpty)
-    // Zárolt konténer, példány nem befogadó; Kiemelt doboz nem kerül át.
-    var lockedBig = holder
-    lockedBig.locked = true
-    var lockedSheet = Worksheet(title: "Befoglalás", nodes: [lockedBig, inner, small])
-    let lockedStart = lockedSheet
-    lockedSheet.nodes[2].position = Point(x: 200, y: 100)
-    #expect(McpContain.adopt(&lockedSheet, before: lockedStart).isEmpty)
+    // Kiemelt doboz nem kerül át.
     var raised = before
     raised.nodes[1].elevated = true
     let raisedStart = raised

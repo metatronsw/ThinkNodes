@@ -2770,7 +2770,13 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
         guard let name = req.query[String.self, at: "name"] else { throw Abort(.badRequest) }
         let bytes = req.body.data.map { Data($0.readableBytesView) } ?? Data()
         let asset = try await req.application.threadPool.runIfActive {
-            try store.storeAttachment(bytes, named: name, at: path, user: user, unlocks: identity.unlocks)
+            let asset = try store.storeAttachment(bytes, named: name, at: path, user: user, unlocks: identity.unlocks)
+            // Kép: a vászon méretszintjei a háttérben készülnek el (DisplayImage.swift), a szerkesztő első kérése már azokat kapja.
+            if DisplayImage.sourceTypes.contains((asset as NSString).pathExtension.lowercased()),
+               let stored = try? store.contents(path, user: user, unlocks: identity.unlocks, named: asset).first {
+                store.prepareDisplayImages(for: stored)
+            }
+            return asset
         }
         live.pages.publish(.attachments, at: path)
         return Response(status: .created, headers: ["X-ThinkNodes-Asset": asset])
@@ -3132,19 +3138,34 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
             result.headers.replaceOrAdd(name: .cacheControl, value: "no-store")
             return result
         }
-        // `display=1` (a szerkesztő vászna kéri a képdobozokhoz): progresszív JPEG helyett a veszteségmentesen alap JPEG-re
-        // alakított, tárolt változat megy (DisplayImage.swift – Safari a progresszív képet minden újrafestésnél lassan
-        // bontja ki). Minden más fájlnál, vagy ha a változat nem készíthető el, az eredeti; a fejlécek azonosak.
-        var served = file
-        if req.query[String.self, at: "display"] == "1" {
+        // `display=<képpont>` (a szerkesztő vászna kéri a képdobozokhoz, a doboz képernyőn látható mérete szerint): a kép
+        // előre elkészített, kisebb méretszintje (64 … 4096, a legkisebb, amely legalább ekkora); `display=1`: a teljes
+        // méret (progresszív JPEG helyett a veszteségmentes alap JPEG). DisplayImage.swift, docs/kepvaltozatok-plan.md – Safari
+        // a vászon képeit minden újrafestésnél újra kibontja, a teljes felbontásban. Ha a kép még nincs előkészítve, az
+        // eredeti megy (a kérés nem vár), az előkészítés háttérsorba áll.
+        // `display=size`: az eredeti kép képpontmérete (a szerkesztő „Eredeti méret / arány” gombjához – a vásznon a kisebb
+        // szint látszik, annak mérete nem az eredetié).
+        if req.query[String.self, at: "display"] == "size" {
             let source = file
-            if let variant = try await req.application.threadPool.runIfActive({ store.displayImage(for: source) }) { served = variant }
+            guard let size = try await req.application.threadPool.runIfActive({ DisplayImage.header(source) }) else { throw Abort(.unsupportedMediaType) }
+            let result = response("{\"width\":\(size.width),\"height\":\(size.height)}", type: "application/json")
+            result.headers.replaceOrAdd(name: .cacheControl, value: "no-store")
+            return result
+        }
+        var served = file
+        if let display = req.query[String.self, at: "display"], !display.isEmpty {
+            let wanted = display == "1" ? nil : Int(display).map { min(max($0, 1), 100_000) }
+            let source = file
+            if display == "1" || wanted != nil,
+               let variant = try await req.application.threadPool.runIfActive({ store.displayImage(for: source, wanted: wanted) }) { served = variant }
         }
         let result = try await req.fileio.asyncStreamFile(at: served.path)
         result.headers.replaceOrAdd(name: .contentDisposition, value: "attachment; filename*=UTF-8''" + encodeQuery(file.lastPathComponent))
         result.headers.replaceOrAdd(name: .contentType, value: "application/octet-stream")
         if req.query[String.self, at: "inline"] == "1", let mime = canvasAssetType(name) {
-            result.headers.replaceOrAdd(name: .contentType, value: mime)
+            // A változat típusa a ténylegesen küldött fájlé (PNG-ből JPEG-szint is lehet).
+            let sent = served == file ? mime : served.pathExtension == "png" ? "image/png" : "image/jpeg"
+            result.headers.replaceOrAdd(name: .contentType, value: sent)
             result.headers.replaceOrAdd(name: .contentDisposition, value: "inline")
             let policy = "sandbox; default-src 'none'"
             let svgSources = "; style-src 'unsafe-inline'; img-src data:; font-src data:"

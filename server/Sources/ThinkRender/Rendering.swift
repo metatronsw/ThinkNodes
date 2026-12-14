@@ -1423,11 +1423,11 @@ private func paperSurface(_ node: Idea, kind: String, graphics: VisualTheme.Grap
 
 /// Szabadkézi doboz (editor.js sketchSurface): a szabályos alak a kattintható felület (láthatatlan), fölötte a rajz.
 private func sketchSurface(_ node: Idea, geometry: String, sketch: (fill: String, strokes: [String]), graphics: VisualTheme.Graphics?,
-                           stroke: String, locked: Bool) -> String {
+                           stroke: String) -> String {
     let quiet = " pointer-events=\"none\" aria-hidden=\"true\""
     let width = graphics?.frame?.width ?? 1.6, tint = graphics?.frame?.fillOpacity ?? 0.18
     let opacity = node.resolvedBackgroundMode == .canvas ? 1 : tint
-    let hit = "<\(geometry) class=\"node-surface\" fill=\"\(escaped(node.fill))\" fill-opacity=\"0\" stroke=\"none\"\(locked ? " data-locked-outline=\"\"" : "")/>"
+    let hit = "<\(geometry) class=\"node-surface\" fill=\"\(escaped(node.fill))\" fill-opacity=\"0\" stroke=\"none\"/>"
     let base = node.sketchBase.map { "<path class=\"sketch-base\" d=\"\(sketch.fill)\" fill=\"\(escaped($0))\"\(quiet)/>" } ?? ""
     let fill = base + "<path class=\"sketch-fill\" d=\"\(sketch.fill)\" fill=\"\(escaped(node.fill))\" fill-opacity=\"\(number(opacity))\"\(quiet)/>"
     guard stroke != "none" else { return hit + fill }
@@ -1497,7 +1497,6 @@ private func boxSurface(_ node: Idea, geometry: String, graphics: VisualTheme.Gr
     // Vászonszín módban (canvas) a kép alatt a munkalap háttérszíne áll (a szín a `fill`-ben érkezik, lásd renderWorksheetCanvas).
     if node.isImage { return (mode == .canvas ? "<\(geometry) class=\"node-surface\" fill=\"\(escaped(node.fill))\" stroke=\"none\"/>" : "") }
     let image = node.isImage
-    let locked = node.isBox && node.locked == true
     // Látványcsomag (liquid): áttetsző felület, fénylő perem és csillogás (editor.js shape).
     let liquid = graphics?.effects == "liquid" && mode == .solid
     let glass = !liquid && graphics?.glass == true && mode == .solid && !image
@@ -1507,28 +1506,27 @@ private func boxSurface(_ node: Idea, geometry: String, graphics: VisualTheme.Gr
     let themed = frame?.color == "fill"
     let frameWidth = frame?.width ?? 1.6
     // Szövegfájl- és táblázatdoboz kerete kikapcsolható (frame: false).
-    // A téma kerete is elhagyható (graphics.frame.kind "none"): ilyenkor csak a zárolt konténer kap körvonalat.
-    let frameless = node.type == "preview" || (frame?.hidden == true && !locked)
+    // A téma kerete is elhagyható (graphics.frame.kind "none").
+    let frameless = node.type == "preview" || frame?.hidden == true
     let stroke = frameless ? "none" : image ? "none" : themed ? escaped(node.fill) : glass ? "url(#glass-rim)" : liquid ? "url(#fx-rim)" : escaped(node.border)
-    // Minden doboz kerete sima és egyforma vastag – a zárolt konténeré is (döntés 2026-12-14; korábban legalább 6,4).
+    // Minden doboz kerete sima és egyforma vastag.
     let width = frame?.width.map(number) ?? "1.6"
     // Számított érték (Swift-forrás, `computed`): szaggatott keret (editor.js boxShape).
     let dash = node.computed == true ? " stroke-dasharray=\"7 5\"" : ""
-    let closed = locked ? " data-locked-outline=\"\"" : ""
     let opacity = frame?.fillOpacity.flatMap { mode == .solid ? $0 : nil }
     let effect = opacity.map { " fill-opacity=\"\(number($0))\"" } ?? (glass ? " fill-opacity=\".66\"" : liquid ? " fill-opacity=\".64\"" : "")
     let halo = (frame?.halo).flatMap { $0 > 0 && stroke != "none" ? "<\(geometry) class=\"node-halo\" fill=\"none\" stroke=\"\(stroke)\" stroke-width=\"\(number(frameWidth * 3))\" stroke-opacity=\"\(number($0))\" stroke-linejoin=\"round\" pointer-events=\"none\" aria-hidden=\"true\"/>" : nil } ?? ""
     if sketchedBox(node, graphics), let sketch = boxSketch(node, graphics) {
-        return sketchSurface(node, geometry: geometry, sketch: sketch, graphics: graphics, stroke: stroke, locked: locked)
+        return sketchSurface(node, geometry: geometry, sketch: sketch, graphics: graphics, stroke: stroke)
     }
     // Szöveges képernyő (terminal): a sima doboz kerete dupla vonal a szöveg színében, a
-    // felületnek nincs körvonala, csak a zárolt konténernek (editor.js shape, terminalFrame).
+    // felületnek nincs körvonala (editor.js shape, terminalFrame).
     if graphics?.effects == "terminal", node.type == "box", node.file == nil, stroke != "none" {
         let color = escaped(node.labelInk ?? node.textColor)
-        return "<\(geometry) class=\"node-surface\" fill=\"\(escaped(fill))\" stroke=\"\(locked ? color : "none")\" stroke-width=\"\(width)\"\(closed)\(effect)/>"
+        return "<\(geometry) class=\"node-surface\" fill=\"\(escaped(fill))\" stroke=\"none\" stroke-width=\"\(width)\"\(effect)/>"
             + "<path class=\"tui-frame\" d=\"\(terminalFrame(node, graphics))\" fill=\"none\" stroke=\"\(color)\" stroke-width=\"\(number(frameWidth))\"\(dash) pointer-events=\"none\" aria-hidden=\"true\"/>"
     }
-    let surface = halo + "<\(geometry) class=\"node-surface\" fill=\"\(escaped(fill))\" stroke=\"\(stroke)\" stroke-width=\"\(width)\"\(closed)\(dash)\(effect)/>"
+    let surface = halo + "<\(geometry) class=\"node-surface\" fill=\"\(escaped(fill))\" stroke=\"\(stroke)\" stroke-width=\"\(width)\"\(dash)\(effect)/>"
     if liquid { return surface + "<\(geometry) class=\"fx-sheen\" fill=\"url(#fx-sheen)\" pointer-events=\"none\" aria-hidden=\"true\"/>" }
     return surface + (glass ? "<\(geometry) fill=\"url(#glass-sheen)\" pointer-events=\"none\" aria-hidden=\"true\"/>" : "")
 }

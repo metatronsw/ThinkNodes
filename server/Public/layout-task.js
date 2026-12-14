@@ -2,7 +2,7 @@
 // közvetlenül): `route`: a vonalak vezetése (route-core.js), majd a Circuit vonalak ferdítése és a kapuk (circuit-core.js);
 // `arrange`: a dobozok rendezése (arrange-core.js).
 import {routeLinesRequest} from "./route-core.js?v=10";
-import {arrangeRequest} from "./arrange-core.js?v=10";
+import {arrangeRequest} from "./arrange-core.js?v=11";
 import {finishCircuit} from "./circuit-core.js?v=14";
 
 export function layoutTask(kind, request, hooks = {}) {

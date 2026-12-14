@@ -4,7 +4,7 @@
 // Sources/ThinkRender/WorksheetPatch.swift; a közös esetek: Tests/Fixtures/sheet-patch.json.
 // A függvények a szerkesztő alakján dolgoznak (teljes mezőnevek, minden példány teljes doboz: decodeWorksheet után);
 // a vezetéken a rövid mezőnevek mennek (encodePatch / decodePatch).
-import {decodeKeys, encodeKeys} from "./worksheet-json.js?v=4";
+import {decodeKeys, encodeKeys} from "./worksheet-json.js?v=5";
 
 // Amit a módosítás nem visz: a dobozok és vonalak (külön mennek), és amit a szerver kezel.
 const reserved = new Set(["nodes", "edges", "revision", "resetRevision", "schemaVersion", "creator", "instances"]);

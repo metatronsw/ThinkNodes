@@ -33,9 +33,9 @@ Jelölés – minden tétel ezzel kezdődik:
 ### Minimalist téma megszűnt, konténer kerete (2026-12-14)
 - Az alaptémába átvett öt paletta (Kő, Fjord, Pasztell, Föld, Grafit) színsorszámai a 4.-től más szerepűek, mint a többi palettán (döntés 2026-12-14: így marad); az MCP színnevei (`blue`, `green`, `yellow`…) ezeken a palettákon ezért nem a nevüknek megfelelő színt adják – az MCP-leírásban jelezni kell, vagy palettánként külön névtábla kell.
 * A téma keret nélküli dobozrajza (`graphics.frame.kind: "none"`, editor.js `themeFrameless`, Swift `frame.hidden`) a Minimalist megszűnésével egy témában sincs használatban – maradjon lehetőségként, vagy törlendő?
-* A zárolt konténert a vastag keret helyett már semmi sem különbözteti meg a sima konténertől (csak a tulajdonságpanel kapcsolója) – kell-e más jelzés?
 - A ThinkDemo `themes/minimalist` bemutatólapja megnyitáskor az alaptémára vált (Kő paletta): a lap címe és szövege még a megszűnt témáról szól.
 - A Swift-tesztek (módosítva: `RenderingTests`, `ThemeTests`, `McpTests`) és a `gestures.mjs` a változások után nem futottak (kérésre elhalasztva, további átírások jönnek).
+- A zárolt konténer megszűnése (2026-12-14) után a `Tests/Editor/gestures.mjs` 1296. sor körüli része („Tartalom rögzítése” gomb, `data-locked-outline`) biztosan hibás – a tesztek javításakor ki kell venni; a Swift-tesztekből a zárolt részek kikerültek (a célzott tesztek lefutottak).
 
 ### Saját kijelölés egységes kerete (2026-12-14)
 + Az új kijelölőkeret (2× vastag, 4–16, a vászontól elütő szín) Chrome-ban hat témán, képen, fájlon és .web dobozon képernyőképpel ellenőrizve – Safariban szemmel megnézendő (világos módban is).

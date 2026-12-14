@@ -1,5 +1,13 @@
 # Változások
 
+## 2026-12-14 – Képek méretszintekben, legkisebb nagyítás, zárolt konténer megszűnt
+
+- **A vászon képei méretszinteket kapnak**: a szerver minden képhez (JPEG, PNG, WebP, HEIC, TIFF, BMP) a háttérben kisebb változatokat készít (64 … 4096 képpont, alap JPEG, átlátszó képből PNG), és a szerkesztő a nagyítás szerint a legkisebb elégségeset kéri – Safari így kicsinyítéskor sokkal kevesebb képpontot bont ki. A legtávolabbi nézetben a kép helyén az átlagszíne látszik. Az eredeti fájl érintetlen (letöltés, vágólap, export). Új futásidejű eszköz: **libvips** (Fedora: `vips-tools`) – az `install.sh` telepíti, az `update.sh` pótolja; macOS-en nélküle a beépített `sips` dolgozik.
+- **A legkisebb nagyítás** a teljes nézet (minden objektum látszik) 90%-a; korábban annak negyede, de legalább 25%.
+- **Nagyítás után a bal gombos mozdulat (kijelölés, dobozhúzás) sem akad meg**: a lenyomás nem festi újra azonnal a vásznat, az újrafestés a mozdulat végét kivárja.
+- **A zárolt konténer („Tartalom rögzítése”) megszűnt**: a gomb, a tiltások és az MCP `locked` mezője kikerült; a régi lapok gond nélkül megnyílnak.
+- A szerveren rajzolt lapok JPEG képei is a gyorsabban rajzolható, alap JPEG változatot kapják.
+
 ## 2026-12-14 – Simább pásztázás és nagyítás képes lapon (Safari)
 
 - **Nagyítás után azonnal lehet pásztázni**: a jobb gomb lenyomása már nem festi újra azonnal a vásznat az új nagyításon (ez akasztotta meg a pásztázás indulását), az újrafestés a mozdulat utáni szünetre marad.

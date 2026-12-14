@@ -1055,8 +1055,11 @@ package func staticFileBox(_ node: Idea, file: CanvasFile, url: String, download
     let clipID = "file-clip-" + id
     switch node.root {
     case "image":
+        // JPEG a vásznon: a megjelenítési változat (`display=1`, a szerver alap JPEG-je; editor.js displayURL, PERF.md 2026-12-14).
+        let picture = !file.isCommon && url.hasPrefix("/api/attachment") && [".jpg", ".jpeg"].contains(where: file.asset.lowercased().hasSuffix)
+            ? url + "&display=1" : url
         output += "<clipPath id=\"\(clipID)\"><rect x=\"\(n(left))\" y=\"\(n(top))\" width=\"\(n(width))\" height=\"\(n(height))\" rx=\"5\"/></clipPath>"
-            + "<image href=\"\(escaped(url))\" x=\"\(n(left))\" y=\"\(n(top))\" width=\"\(n(max(1, width)))\" height=\"\(n(max(1, height)))\" preserveAspectRatio=\"xMidYMid slice\" clip-path=\"url(#\(clipID))\"/>"
+            + "<image href=\"\(escaped(picture))\" x=\"\(n(left))\" y=\"\(n(top))\" width=\"\(n(max(1, width)))\" height=\"\(n(max(1, height)))\" preserveAspectRatio=\"xMidYMid slice\" clip-path=\"url(#\(clipID))\"/>"
     case "audio":
         // Lejátszó (app.css .node-audio): gomb, csúszka, alatta az idő; a sor középre zárva, legfeljebb 246 px széles.
         let style = controlStyle(dark: darkPage)

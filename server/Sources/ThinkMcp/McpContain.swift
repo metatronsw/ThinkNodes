@@ -46,9 +46,8 @@ enum McpContain {
             }
             return result
         }
-        func locked(_ id: String) -> Bool { node(id)?.locked == true || lineage(id).contains { node($0)?.locked == true } }
         func receives(_ host: Idea) -> Bool {
-            (host.isBox || host.type == "preview") && host.instance == nil && !locked(host.id)
+            (host.isBox || host.type == "preview") && host.instance == nil
         }
         // Az érintett dobozok, és ami beléjük esik (a ráhelyezett nagyobb doboz befogja őket).
         var affected = Set(touched.map(\.id))
@@ -61,7 +60,7 @@ enum McpContain {
         // Nagyobbtól a kisebb felé: a konténer előbb kerül a helyére, mint a tartalma.
         func area(_ id: String) -> Double { node(id).map { $0.width * $0.height } ?? 0 }
         for id in affected.sorted(by: { area($0) != area($1) ? area($0) > area($1) : $0 < $1 }) {
-            guard let child = node(id), child.elevated != true, !lineage(id).contains(where: { node($0)?.locked == true }) else { continue }
+            guard let child = node(id), child.elevated != true else { continue }
             guard let host = hosts.first(where: { host in
                 host.id != id && (!child.isJunction || parents.contains(host.id)) && fits(child, inside: host)
                     && !lineage(host.id).contains(id)

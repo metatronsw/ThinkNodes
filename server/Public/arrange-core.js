@@ -163,7 +163,7 @@ function decodeNode(raw) {
   // A csomópont az egyetlen típus, amelynek a gyökere `junction` (node-types.json).
   const junction = raw.type === "junction", width = number(raw.w) ?? (junction ? 12 : 176);
   const node = {id: String(raw.id), type: String(raw.type), text: text(raw.text) ?? "", position: point(raw.pos) ?? {x: 0, y: 0},
-    width, height: number(raw.h) ?? (junction ? width : 80), parent: text(raw.parent), locked: flag(raw.locked),
+    width, height: number(raw.h) ?? (junction ? width : 80), parent: text(raw.parent),
     file: raw.file && typeof raw.file === "object" ? raw.file : null, link: raw.link && typeof raw.link === "object" ? raw.link : null,
     structure: raw.structure && typeof raw.structure === "object" ? raw.structure : null,
     name: filled(raw.name), nameNote: filled(raw.nameNote), list: flag(raw.list), comment: filled(raw.comment),
@@ -183,7 +183,7 @@ function decodeEdge(raw, index) {
   return edge;
 }
 // A példány saját mezői maradnak, minden más a csoport közös részéből jön (Idea.adopting).
-const adopting = (node, shared) => ({...shared, id: node.id, position: node.position, parent: node.parent, locked: node.locked,
+const adopting = (node, shared) => ({...shared, id: node.id, position: node.position, parent: node.parent,
   comment: node.comment, instance: node.instance, no: node.no});
 function decodeSheet(sheet) {
   let nodes = (sheet.nodes ?? []).map(decodeNode);
@@ -662,12 +662,9 @@ function arrangeSheet(nodes, edges, layout, only, inside, hooks, labels = null) 
   }
   const inScope = i => !scope || scope.has(i);
   const host = inside == null ? undefined : all.get(inside);
-  if (host !== undefined && (nodes[host].structure || nodes[host].locked === true)) return 0;
+  if (host !== undefined && nodes[host].structure) return 0;
+  // Helyben maradó dobozok (a megszűnt zárolt konténer öröksége, 2026-12-14): jelenleg nincs ilyen, a halmaz üres.
   const pinned = new Set();
-  for (const i of indices) {
-    if (nodes[i].locked !== true) continue;
-    for (let current = i, depth = 0; current !== undefined && depth < 64; current = parentOf(current), depth++) pinned.add(current);
-  }
   // Struktúra-konténer: a konténer egy darabként mozog, a tartalma vele együtt (a legkülső számít).
   const rigid = new Map();
   for (const i of indices) {

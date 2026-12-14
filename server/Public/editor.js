@@ -1,14 +1,14 @@
 import {approveWebScripts, openPresentation, setWebPublic, webPresentationURL} from "./web-presentations.js";
 import {fetchPage, onNewBuild, updateSection, watchPageUpdates} from "./page-updates.js";
 import {bindAudioPlayers} from "./audio-player.js";
-import {assetURL, attachmentURL, checkText, displayURL, fileSheet, fileURL, isCommonFile, sharedFileBox, fileName, fileNameParts, importFile, nodeName, objectURL, plainFirstLine, pngForClipboard, validImageStem, writeText} from "./canvas-files.js";
+import {assetURL, attachmentURL, checkText, displayLevels, displayURL, fileSheet, fileURL, isCommonFile, sharedFileBox, fileName, fileNameParts, importFile, nodeName, objectURL, plainFirstLine, scalesImage, pngForClipboard, validImageStem, writeText} from "./canvas-files.js";
 import {hasTrait, rootType, traits, typeLabel} from "./node-types.js";
 import {chooseRemoval, openFileBrowser} from "./file-browser.js";
 import {askName} from "./name-dialog.js";
 import {askTags} from "./tag-dialog.js";
 import {chooseZip, exportPackage, importPackage, isPackageZip} from "./package.js";
-import {decodeWorksheet, encodeWorksheet, sharedPart, instanceOwnKeys} from "./worksheet-json.js?v=4";
-import {applyPatch, carryPrints, decodePatch, diffSheet, emptyPatch, encodePatch, forgetPrint, printDifference, printHash, sameContent, sheetPrint, touchedEdges as patchEdges, touchedNodes as patchNodes, warmPrints} from "./sheet-patch.js?v=2";
+import {decodeWorksheet, encodeWorksheet, sharedPart, instanceOwnKeys} from "./worksheet-json.js?v=5";
+import {applyPatch, carryPrints, decodePatch, diffSheet, emptyPatch, encodePatch, forgetPrint, printDifference, printHash, sameContent, sheetPrint, touchedEdges as patchEdges, touchedNodes as patchNodes, warmPrints} from "./sheet-patch.js?v=3";
 import {sharedMouse} from "./mouse.js?v=15";
 import {avatarIcon, cursorSharing, guestName, photoAddress, useAccountCursorSharing, usePhotos} from "./presence.js?v=3";
 import {sharedLaser} from "./laser.js?v=6";
@@ -953,7 +953,7 @@ function paperSurface(node, kind, picked = null) {
 }
 
 // `border`: a téma kerete ("none": nincs); `picked`: a kijelölés színe (saját vagy más felhasználóé; a szabadkézi keret ezt kapja, kétszer vastagabban).
-function sketchSurface(node, tag, geometry, {fill, border, picked, locked, frameWidth, canvas, clear}) {
+function sketchSurface(node, tag, geometry, {fill, border, picked, frameWidth, canvas, clear}) {
   const paths = boxSketch(node), quiet = {"pointer-events": "none", "aria-hidden": "true"};
   const drawn = border === "none" ? 0 : frameWidth, tint = graphics.value.frame?.fillOpacity ?? .18;
   const frame = picked ?? border, width = picked ? selectWidth(drawn) : drawn;
@@ -961,7 +961,7 @@ function sketchSurface(node, tag, geometry, {fill, border, picked, locked, frame
     "stroke-width": pass ? width * .8 : width, "stroke-opacity": pass ? .72 : 1, "stroke-linecap": "round", "stroke-linejoin": "round", ...quiet}));
   return [
     // A kattintható felület a szabályos alak (láthatatlan); a rajz fölötte, egéresemények nélkül.
-    h(tag, {...geometry, class: "node-surface", fill, "fill-opacity": 0, stroke: "none", "data-locked-outline": locked ? "" : undefined}),
+    h(tag, {...geometry, class: "node-surface", fill, "fill-opacity": 0, stroke: "none"}),
     // Kiemelt doboz: tábla színű alap a tónus alatt, hogy az árnyéka ne látsszon át.
     node.elevated && !clear ? h("path", {class: "sketch-base", d: paths.fill, fill: paint(currentBoard.value?.background, 0), ...quiet}) : null,
     clear ? null : h("path", {class: "sketch-fill", d: paths.fill, fill, "fill-opacity": canvas ? 1 : tint, ...quiet}),
@@ -1048,7 +1048,7 @@ function selectionStrokes(node) {
   const paperType = paperKind(node);
   if (paperType) { const [sheet, edge] = paperSheet(node, paperType); return [{tag: sheet, attrs: edge, width: selectWidth(1)}]; }
   const frameWidth = graphics.value.frame?.width ?? boxFrameWidth;
-  const bare = themeFrameless() && !(isBox(node) && node.locked);
+  const bare = themeFrameless();
   if (sketchedBox(node)) {
     const width = selectWidth(bare ? 0 : frameWidth);
     return boxSketch(node).strokes.map((d, pass) => ({tag: "path", attrs: {d}, width: pass ? width * .8 : width, opacity: pass ? .72 : 1, round: true}));
@@ -1084,14 +1084,13 @@ function shape(node, linked, dropTarget = false, selected = false) {
     "pointer-events": "fill"});
   if (canvasTint && image) return clear ? h(tag, {...geometry, "data-editor-only": "", fill: "none", stroke: "none", "pointer-events": "fill"})
     : h(tag, {...geometry, class: "node-surface", fill: surfaceColor(node), stroke: "none"});
-  const locked = isBox(node) && node.locked;
   const glazed = liquid() && !canvasTint;
   const glass = !glazed && graphics.value.glass && !image && !canvasTint;
   const fill = surfaceColor(node);
   // A téma kerete (graphics.frame; Rendering.swift boxSurface): vastagság, a doboz saját színe, felület-átlátszatlanság, fényudvar.
   const themed = graphics.value.frame ?? {};
-  // A téma kerete elhagyható (graphics.frame.kind "none"; Rendering.swift boxSurface): a zárolt konténer kerete marad.
-  const border = node.type === "preview" || (themeFrameless() && !locked) ? "none" : image ? "none" : themed.color === "fill" ? fill : glass ? "url(#glass-rim)" : glazed ? "url(#fx-rim)" : automaticBorder(fill);
+  // A téma kerete elhagyható (graphics.frame.kind "none"; Rendering.swift boxSurface).
+  const border = node.type === "preview" || themeFrameless() ? "none" : image ? "none" : themed.color === "fill" ? fill : glass ? "url(#glass-rim)" : glazed ? "url(#fx-rim)" : automaticBorder(fill);
   const frameWidth = themed.width ?? boxFrameWidth;
   const opacity = themed.fillOpacity == null || canvasTint ? undefined : themed.fillOpacity;
   // Fényudvar: a keret alatt háromszoros vastagságú, áttetsző körvonal (szűrő nélkül); kijelöléskor nem változik.
@@ -1099,23 +1098,21 @@ function shape(node, linked, dropTarget = false, selected = false) {
     "stroke-width": frameWidth * 3, "stroke-opacity": themed.halo, "stroke-linejoin": "round", "pointer-events": "none", "aria-hidden": "true"}) : null;
   const paperType = paperKind(node);
   if (paperType) return paperSurface(node, paperType, picked);
-  if (sketchedBox(node)) return sketchSurface(node, tag, geometry, {fill, border, picked, locked, frameWidth, canvas: canvasTint, clear});
-  // A zárolt konténer kerete ugyanolyan vastag, mint a többi dobozé (döntés 2026-12-14; korábban legalább 6,4) –
-  // kijelölve is. A látható keret vastagsága (keret nélkül 0): kijelölve a kétszerese (selectWidth).
+  if (sketchedBox(node)) return sketchSurface(node, tag, geometry, {fill, border, picked, frameWidth, canvas: canvasTint, clear});
+  // A látható keret vastagsága (keret nélkül 0): kijelölve a kétszerese (selectWidth).
   const lineWidth = frameWidth;
   const frame = picked ?? border;
   const style = {fill: clear ? "none" : fill, stroke: frame, "fill-opacity": opacity,
     "pointer-events": clear ? "fill" : undefined, class: "node-surface",
     // Számított érték (Swift-forrás, `computed`): szaggatott keret (Rendering.swift boxSurface).
     "stroke-dasharray": node.computed ? "7 5" : undefined,
-    "stroke-width": picked ? selectWidth(border === "none" ? 0 : lineWidth) : lineWidth,
-    "data-locked-outline": locked ? "" : undefined};
+    "stroke-width": picked ? selectWidth(border === "none" ? 0 : lineWidth) : lineWidth};
   // Szöveges képernyő: a sima doboz belső kerete (terminalFrame) a szöveg színében, a
-  // felületnek nincs körvonala (a zárolt konténer jelzése marad). Kijelöléskor a belső keret vastagszik és színeződik.
+  // felületnek nincs körvonala. Kijelöléskor a belső keret vastagszik és színeződik.
   if (terminal() && node.type === "box" && !node.file && border !== "none") {
     const color = boxInk(node);
     return [
-      h(tag, {...style, ...geometry, stroke: locked ? color : "none", "stroke-width": lineWidth}),
+      h(tag, {...style, ...geometry, stroke: "none", "stroke-width": lineWidth}),
       h("path", {class: "tui-frame", d: terminalFrame(node), fill: "none", stroke: picked ?? color, "stroke-width": picked ? selectWidth(frameWidth) : frameWidth,
         "stroke-dasharray": style["stroke-dasharray"], "pointer-events": "none", "aria-hidden": "true"}),
     ];
@@ -2463,10 +2460,10 @@ createApp({
     }
     function layoutJob(kind, request, onProgress, text = JSON.stringify(request)) {
       if (typeof Worker === "undefined") {
-        return {cancel() {}, promise: import("./layout-task.js?v=14").then(module => module.layoutTask(kind, JSON.parse(text), {progress: onProgress}))};
+        return {cancel() {}, promise: import("./layout-task.js?v=15").then(module => module.layoutTask(kind, JSON.parse(text), {progress: onProgress}))};
       }
       if (!layoutWorker) {
-        layoutWorker = new Worker(new URL("./layout-worker.js?v=14", import.meta.url), {type: "module"});
+        layoutWorker = new Worker(new URL("./layout-worker.js?v=15", import.meta.url), {type: "module"});
         layoutWorker.onmessage = ({data}) => {
           const job = layoutJobs.get(data.id);
           if (!job) return;
@@ -4516,15 +4513,21 @@ createApp({
       if (area) size.value = {width: area.clientWidth, height: area.clientHeight};
     }
 
-    // Nézetkorlátok. Legnagyobb nagyítás 800%. A legkisebb nagyításnál a teljes kompozíció oldalanként a képernyő
-    // negyedét tölti ki; a 25% mindig elérhető (kis lapon is). Pásztázni bármelyik irányba addig lehet, amíg a legszélső
-    // objektum éppen eltűnik a képernyő szélén.
-    const maxScale = 8;
-    function minScale() {
+    // Nézetkorlátok. Legnagyobb nagyítás 800%. A legkisebb nagyítás a teljes nézet (fit: minden objektum látszik, 40
+    // képpont szegéllyel, legfeljebb 100%) 90%-a – onnan még 10%-kal lehet távolodni, tovább nem (döntés 2026-12-14;
+    // korábban a teljes nézet negyede, de legalább 25%). Pásztázni bármelyik irányba addig lehet, amíg a legszélső objektum
+    // éppen eltűnik a képernyő szélén.
+    const maxScale = 8, fitPadding = 40, fitReach = .9;
+    function fitScale() {
       const box = contentBox.value, {width, height} = size.value;
+      // Üres lap: nincs kiterjedés, a teljes nézet 100%.
+      if (!width || !height || !(box.maxX > box.minX) || !(box.maxY > box.minY)) return 1;
+      return limit(Math.min(width / (box.maxX - box.minX + 2 * fitPadding), height / (box.maxY - box.minY + 2 * fitPadding), 1), 0.0005, 1);
+    }
+    function minScale() {
+      const {width, height} = size.value;
       if (!width || !height) return 0.0005;
-      const fitScale = Math.min(width / Math.max(1, box.maxX - box.minX), height / Math.max(1, box.maxY - box.minY));
-      return limit(fitScale / 4, 0.0005, 0.25);
+      return limit(fitScale() * fitReach, 0.0005, 1);
     }
     function constrainView(transform) {
       const box = contentBox.value, {width, height} = size.value;
@@ -4709,10 +4712,10 @@ createApp({
           // folyamatos mozdulattá olvadnak össze, nem akad meg minden kattanás után.
           // Egérrel pásztázásnál ugyanígy (perfOptions.panCommit, alapból 400 ms): a felengedés pillanatában nincs teljes
           // újrarajzolás (Safariban 55–70 ms-os képkocka volt minden pásztázás végén), az egymás utáni húzások között pedig
-          // egyáltalán nincs. Kattintás előtt a flushView azonnal rögzít; a pontkoordináták (world) közben is helyesek.
+          // egyáltalán nincs. A pontkoordináták (world) közben is helyesek; egérrel lenyomva a rögzítés halasztódik (deferView).
           const source = event?.sourceEvent?.type;
-          if (source === "wheel" && pendingView) commitTimer = setTimeout(() => commitView(pendingView), wheelCommitDelay);
-          else if (pendingView && (source === "mouseup" || source === "pointerup")) commitTimer = setTimeout(() => commitView(pendingView), panCommitDelay);
+          if (source === "wheel" && pendingView) commitTimer = setTimeout(settleView, wheelCommitDelay);
+          else if (pendingView && (source === "mouseup" || source === "pointerup")) commitTimer = setTimeout(settleView, panCommitDelay);
           else commitView(event?.transform ?? pendingView);
           markMoving("zoom", false);
         });
@@ -4972,7 +4975,14 @@ createApp({
     function flushView() { if (commitTimer != null && pendingView) commitView(pendingView); }
     // A függő rögzítés halasztása (jobb gomb lenyomása): az időzítő újraindul, hogy a lenyomás és az első mozdulat közé
     // se essen; ha a húzás elindul, a previewView törli, ha nem (helyi menü), a szokott nyugalom után rögzít.
-    function deferView() { if (commitTimer != null && pendingView) { clearTimeout(commitTimer); commitTimer = setTimeout(() => commitView(pendingView), panCommitDelay); } }
+    function deferView() { if (commitTimer != null && pendingView) { clearTimeout(commitTimer); commitTimer = setTimeout(settleView, panCommitDelay); } }
+    // A halasztott rögzítés: mozdulat (dobozhúzás, méretezés, kijelölő téglalap, vonalhúzás) közben nem fut le – a teljes
+    // újrafestés a húzás közepén akadás volna –, hanem a mozdulat vége után (rövid ismétléssel várja ki).
+    function settleView() {
+      if (!pendingView) { commitTimer = null; return; }
+      if (gesture.value) { commitTimer = setTimeout(settleView, 120); return; }
+      commitView(pendingView);
+    }
     // Safari: ha a mozdulat a rögzített lépték felénél kisebbre kicsinyít, a világréteget a mozdulat közben is új léptékre rögzíti.
     // Különben a réteg (a régi léptékkel raszterezve) minden további kicsinyítési lépésnél 110–250 ms-os képkockát adott
     // (p1000 teljes nézet: lassú 37 → 53, gyors 38 → 60 fps, 2026-12-08); a rögzítés egyetlen újrafestés. Chrome-ban nem kell
@@ -5248,8 +5258,7 @@ createApp({
       // A kompozíció (az összes objektum határoló doboza) közepe kerül a képernyő közepére, mint a megtekintőben.
       const box = contentBox.value;
       const [x, y] = center();
-      const padding = 40;
-      const scale = limit(Math.min(x * 2 / (box.maxX - box.minX + 2 * padding), y * 2 / (box.maxY - box.minY + 2 * padding), 1), 0.0005, 1);
+      const scale = fitScale();
       const middleX = (box.minX + box.maxX) / 2, middleY = (box.minY + box.maxY) / 2;
       d3.select(zoomHost()).call(zoom.transform, d3.zoomIdentity.translate(x - scale * (middleX + x), y - scale * (middleY + y)).scale(scale));
     }
@@ -5475,12 +5484,6 @@ createApp({
     }
 
     const editingText = target => target?.isContentEditable || target?.closest?.("input, textarea, select");
-    // Rögzített tartalmú konténer (Tartalom rögzítése) dobozát próbálja mozgatni vagy méretezni: üzenet 8 mp-ig.
-    function lockedNotice() {
-      const message = "A konténer tartalma rögzített: a benne lévő doboz nem mozgatható és nem méretezhető. A konténer Tartalom rögzítése gombjával oldható fel.";
-      problem.value = message;
-      setTimeout(() => { if (problem.value === message) problem.value = ""; }, 8000);
-    }
     // Jogosulatlan feltöltés (csak olvasható szerkesztő): az üzenetsávban az ok, 8 mp-ig (ha közben más üzenet nem jött).
     function refuseUpload() {
       const message = "Nem tölthetsz fel fájlt erre a lapra. " + readOnlyReason;
@@ -5903,7 +5906,7 @@ createApp({
         const child = nodeMap.value.get(raw.id);
         if (!child) continue;
         const lineage = ancestors(child, nodeMap.value);
-        if (lineage.some(parent => parent.id === container.id || parent.locked)) continue;
+        if (lineage.some(parent => parent.id === container.id)) continue;
         if (!occupied(child.id) && fitsInside(drawnNode(child.id), drawn)) candidates.set(child.id, {child, lineage});
       }
       // A captured container brings its descendants with it.
@@ -5934,8 +5937,7 @@ createApp({
       } else if (drag.type === "batch" && batch.value &&
           [...drag.members].every(id => {
             const node = nodeMap.value.get(id);
-            return node && !occupied(id) && !ancestors(node, nodeMap.value)
-              .some(parent => parent.locked && !drag.members.has(parent.id));
+            return node && !occupied(id);
           })) {
         for (const id of batch.value.nodes) {
           const node = nodeMap.value.get(id);
@@ -6199,8 +6201,7 @@ createApp({
       focusNode(event, node);
       const initial = world(event);
       const cabling = controlClick;
-      const locked = ancestors(node, nodeMap.value).some(parent => parent.locked);
-      gesture.value = {group: cabling || locked ? [] : moveGroup(node), locked, fixed: locked && !cabling, type: cabling ? "cable" : "move", pointer: event.pointerId, nodeID: node.id,
+      gesture.value = {group: cabling ? [] : moveGroup(node), locked: false, type: cabling ? "cable" : "move", pointer: event.pointerId, nodeID: node.id,
         position: {...node.position}, initial, screen: [event.clientX, event.clientY], moved: false};
       if (cabling) {
         gesture.value.source = {node: node.id};
@@ -6465,7 +6466,6 @@ createApp({
       if (readOnly) return;
       finishField();
       if ((!direct && !event.altKey) || event.button !== 0 || occupied(node.id)) return;
-      if (ancestors(node, nodeMap.value).some(n => n.locked)) { lockedNotice(); return; }
       event.preventDefault();
       event.stopPropagation();
       lastClick = null;
@@ -6482,11 +6482,62 @@ createApp({
     const naturalSizes = new Map();
     // Képbetöltés-számláló: a tulajdonságpanel „Eredeti arány/méret” gombjai a betöltés után frissülnek.
     const imageLoads = ref(0);
+    // Képek méretszintje (docs/kepvaltozatok-plan.md): a nézet rögzített nagyítása × eszköz-képpontarány, kettő hatványára
+    // felfelé kerekítve. Mozdulat közben a rögzített nézet nem változik, így a képek csak nyugalomban, és csak
+    // szinthatár átlépésekor kapnak új címet.
+    const imageGrain = computed(() => Math.pow(2, Math.ceil(Math.log2(Math.max(1e-4, view.value.k * (window.devicePixelRatio || 1))))));
+    // Doboz → az utoljára kért szint (null: teljes méret). Ingadozásgátló: élesebb kép azonnal; kisebb szintre csak akkor
+    // lép vissza, ha legalább két szinttel kisebb is elég (a határon ingadozó nagyítás ne cserélgesse a képeket).
+    const imageLevels = new Map();
+    function imageLevel(node) {
+      const needed = Math.max(node.width, node.height) * imageGrain.value;
+      const level = displayLevels.find(value => value >= needed) ?? null;
+      const previous = imageLevels.get(node.id);
+      const size = value => value ?? 8192;
+      const chosen = previous === undefined || size(level) >= size(previous) || size(level) * 4 <= size(previous) ? level : previous;
+      imageLevels.set(node.id, chosen);
+      return chosen;
+    }
+    // A legtávolabbi nézet: ahol a kép a képernyőn ~24 CSS-képpontnál kisebb, a helyén a kép átlagszíne (nincs kibontás).
+    // A színt a kis szint (≤ 128) betöltésekor számolja ki (8 × 8-as vászonra kicsinyítve); átlátszó képnél nincs színfolt.
+    const imageColors = new Map(), imageColorsVersion = ref(0);
+    let colorCanvas = null, colorTimer = null;
+    function learnImageColor(key, image) {
+      if (imageColors.has(key) || !image?.naturalWidth) return;
+      let color = null;
+      try {
+        colorCanvas ??= document.createElement("canvas");
+        colorCanvas.width = colorCanvas.height = 8;
+        const context = colorCanvas.getContext("2d", {willReadFrequently: true});
+        context.clearRect(0, 0, 8, 8);
+        context.imageSmoothingQuality = "high";
+        context.drawImage(image, 0, 0, 8, 8);
+        const data = context.getImageData(0, 0, 8, 8).data, sum = [0, 0, 0, 0], count = data.length / 4;
+        for (let i = 0; i < data.length; i += 4) for (let c = 0; c < 4; c++) sum[c] += data[i + c];
+        if (sum[3] / count >= 250) color = "rgb(" + sum.slice(0, 3).map(value => Math.round(value / count)).join(",") + ")";
+      } catch { color = null; }
+      imageColors.set(key, color);
+      // Sok kép betöltésekor egyetlen újrarajzolás.
+      if (color && colorTimer == null) colorTimer = setTimeout(() => { colorTimer = null; imageColorsVersion.value++; }, 250);
+    }
+    // Az eredeti kép képpontmérete (a vásznon a kisebb szint látszik): a szervertől, egyszer kérve.
+    const originalSizes = new Map();
     function naturalSize(node) {
       // Táblázat és CSV (döntés: 2026-12-08): a doboz legfeljebb a táblázat mérete; kisebbre véve levág és görgethető.
       // „Tartalom a dobozhoz” illesztésnél a doboz mérete a nagyítást adja, ott nincs korlát.
       if (isGrid(node)) return fittedTable(node) ? null : gridContentSize(node);
       if (isImage(node)) {
+        if (imageLevels.get(node.id) != null && scalesImage(node.file)) {
+          const key = fileURL(path, node.file), known = originalSizes.get(key);
+          if (known) return {width: Math.max(64, known.width), height: Math.max(40, known.height)};
+          if (known === undefined) {
+            originalSizes.set(key, null);
+            fetch(key + "&display=size").then(reply => reply.ok ? reply.json() : null)
+              .then(size => { if (size?.width > 0 && size?.height > 0) { originalSizes.set(key, size); imageLoads.value++; } else originalSizes.delete(key); })
+              .catch(() => originalSizes.delete(key));
+          }
+          return null;
+        }
         const image = nodePart(node.id, "img");
         return image?.naturalWidth ? {width: Math.max(64, image.naturalWidth), height: Math.max(40, image.naturalHeight)} : null;
       }
@@ -6554,8 +6605,6 @@ createApp({
       const point = world(event);
       if (operation) {
         operation.moved ||= Math.hypot(event.clientX - operation.screen[0], event.clientY - operation.screen[1]) > 3;
-        // Rögzített tartalmú konténer doboza: húzásonként egyszer üzenet (a doboz nem mozdul).
-        if (operation.fixed && operation.moved && !operation.told) { operation.told = true; lockedNotice(); }
         if (operation.type === "clone" || operation.type === "split") {
           if (operation.moved) {
             if (!insertion.value) stageInsertion(cloneBox(nodeMap.value.get(operation.nodeID)));
@@ -7130,8 +7179,7 @@ createApp({
     });
 
     function batchBlocked(ids) {
-      const blocked = !online.value || [...ids].some(id => occupied(id) || !nodeMap.value.has(id) ||
-        ancestors(nodeMap.value.get(id), nodeMap.value).some(n => n.locked && !ids.has(n.id)));
+      const blocked = !online.value || [...ids].some(id => occupied(id) || !nodeMap.value.has(id));
       if (blocked) problem.value = "A kijelölés módosításához aktív kapcsolat és szabadon szerkeszthető objektumok szükségesek.";
       return blocked;
     }
@@ -7461,13 +7509,16 @@ createApp({
         holdTouch(event);
         return;
       }
-      // Jobb gomb (pásztázás, helyi menü): a függőben lévő nézet NEM rögzül a lenyomáskor (2026-12-14). A rögzítés a teljes
-      // látható vászon újrafestése az új léptéken – Safariban, 5K-s kijelzőn, képes lapon 90–260 ms (a képeket a böngésző
-      // minden újrafestésnél újra kibontja, PERF.md) –, és épp a nagyítás utáni első pásztázás indulását akasztotta meg
-      // (safari-human.py: 154 → 21 ms). A pásztázás a mozdulat közbeni nézetből folytatódik (a pontkoordináták abból
-      // számolnak, `world`), a rögzítés a mozdulat utáni nyugalomra marad. A bal gomb (kijelölés, dobozhúzás) előtt
-      // továbbra is rögzít. Kapcsoló: tnPerf.pressFlush = true (régi viselkedés).
-      if (event.button === 2 && !event.ctrlKey && perfOptions.pressFlush !== true) deferView(); else flushView();
+      // Egérrel (bal és jobb gomb: kijelölés, dobozhúzás, pásztázás, helyi menü) a függőben lévő nézet NEM rögzül a
+      // lenyomáskor (2026-12-14). A rögzítés a teljes látható vászon újrafestése az új léptéken – Safariban, 5K-s
+      // kijelzőn, képes lapon 90–260 ms (a képeket a böngésző minden újrafestésnél újra kibontja, PERF.md) –, és épp a
+      // nagyítás utáni első pásztázás, illetve dobozhúzás indulását akasztotta meg (safari-human.py: 154 → 21 ms). A
+      // mozdulat a mozdulat közbeni nézetből számol (`world`), a rögzítés a mozdulat utáni nyugalomra marad (settleView).
+      // Érintésnél és Ctrl + jobb gombnál marad az azonnali rögzítés. Kapcsoló: tnPerf.pressFlush = true (régi viselkedés),
+      // "left" (csak a bal gombnál a régi).
+      const deferred = event.pointerType !== "touch" && !event.ctrlKey && perfOptions.pressFlush !== true
+        && (event.button === 2 || (event.button === 0 && perfOptions.pressFlush !== "left"));
+      if (deferred) deferView(); else flushView();
       rightPress = null;
       // Szerkesztett táblázaton belül a táblázat kezeli a kattintást (cellakijelölés, Shift+kattintás tartomány).
       if (event.target?.closest?.("[data-table-editor]")) return;
@@ -7642,7 +7693,7 @@ createApp({
     }
 
     function elevationButton(node, inMenu = false) {
-      const blocked = item => !online.value || occupied(item.id) || ancestors(item, nodeMap.value).some(parent => parent.locked);
+      const blocked = item => !online.value || occupied(item.id);
       return button("", async () => {
         if (inMenu) {
           menu.value = null;
@@ -10618,9 +10669,19 @@ createApp({
       const file = node.file, root = rootType(node.type);
       let content;
       if (root === "image") {
-        // JPEG: a szerver megjelenítési változata (progresszív helyett alap JPEG; canvas-files.js displayURL). Kapcsoló a
-        // méréshez: tnPerf.displayImage = false (az eredeti fájl).
-        content = h("img", {src: perfOptions.displayImage === false ? fileURL(path, file) : displayURL(path, file), alt: nodeName(node), draggable: false, onLoad: () => { imageLoads.value++; },
+        // A szerver előre elkészített méretszintje a doboz képernyőn látható mérete szerint (canvas-files.js displayURL,
+        // docs/kepvaltozatok-plan.md); a legtávolabbi nézetben az átlagszín. Kapcsoló a méréshez: tnPerf.displayImage =
+        // false (az eredeti fájl), "full" (a teljes méretű alap JPEG, szintek nélkül), "nocolor" (szintek, átlagszín nélkül).
+        const option = perfOptions.displayImage, scaled = option !== false && option !== "full" && scalesImage(file);
+        const level = scaled ? imageLevel(node) : null, colorKey = fileURL(path, file);
+        if (scaled && option !== "nocolor" && Math.max(node.width, node.height) * imageGrain.value < 24 * (window.devicePixelRatio || 1)) {
+          imageColorsVersion.value;
+          const color = imageColors.get(colorKey);
+          if (color) content = h("div", {class: "image-swatch", style: {background: color}, role: "img", "aria-label": nodeName(node)});
+        }
+        content ??= h("img", {src: option === false ? fileURL(path, file) : scaled ? displayURL(path, file, level) : displayURL(path, file),
+          alt: nodeName(node), draggable: false,
+          onLoad: event => { imageLoads.value++; if (scaled && level != null && level <= 128) learnImageColor(colorKey, event.target); },
           class: file.asset.toLowerCase().endsWith(".svg") ? "is-svg" : undefined});
       } else if (root === "audio") {
         content = h("div", {"data-audio-player": "", class: "node-audio",
@@ -11671,7 +11732,7 @@ createApp({
             "data-body-row": "",
             "pointer-events": "visiblePainted",
             onPointerdown: e => {
-              if (readOnly || !e.ctrlKey || !e.altKey || ![0,2].includes(e.button) || occupied(node.id) || ancestors(node,nodeMap.value).some(n => n.locked)) return;
+              if (readOnly || !e.ctrlKey || !e.altKey || ![0,2].includes(e.button) || occupied(node.id)) return;
               const rows = Array.from(e.currentTarget.parentNode?.querySelectorAll?.("[data-body-row]") ?? [], row => row.getBBox());
               const bounds = rows.length ? {
                 left: Math.min(...rows.map(r => r.x)), right: Math.max(...rows.map(r => r.x+r.width)),
@@ -11798,14 +11859,14 @@ createApp({
     function nodeHandles(drawn, ui) {
       const node = drawn, junction = isJunction(node);
       return [
-        ...(ui.resize && gesture.value?.type !== "rectangle" && !ui.occupied && !ancestors(node, nodeMap.value).some(n => n.locked)
+        ...(ui.resize && gesture.value?.type !== "rectangle" && !ui.occupied
           ? [[-1,-1], [1,-1], [1,1], [-1,1]].map(([sx, sy]) => resizeHandle(sx*drawn.width/2, sy*drawn.height/2, {
               cursor: sx === sy ? "nwse-resize" : "nesw-resize", onPointerdown: e => pressCorner(e, node, sx, sy)})) : []),
         // Egyedül kijelölt doboz: a jobb alsó sarka billentyű nélkül is fogható (átméretezés, mint Alt+húzással); a fogó
         // látszik, a fogható terület a jelnél nagyobb.
         // Alt lenyomva az Alt+húzásos fogók látszanak (a mutató alatti dobozon), ez a fogó nem.
         ...(ui.single && !ui.resize && !alt.value && !junction && !ui.occupied && !ui.texting && !ui.editing && gesture.value?.type !== "rectangle"
-          && !(gesture.value?.type === "move" && gesture.value.moved) && !ancestors(node, nodeMap.value).some(n => n.locked) ? (() => {
+          && !(gesture.value?.type === "move" && gesture.value.moved) ? (() => {
             // A fogó csak akkor látszik, ha a mutató a sarok közelében van (app.css .node-grip-hit:hover + .node-grip).
             const k = zoomScale.value, reach = 14 / k, x = drawn.width / 2, y = drawn.height / 2;
             return [
@@ -13948,7 +14009,7 @@ createApp({
             if (instanceRanks.value.has(node.id)) action("instance-detach", "Leválasztás a példányokról (önálló doboz lesz)", "unlink", () => detachInstance(node));
           }
           // Konténer: a tartalma rendezhető (a konténer a tartalmához méreteződik).
-          if (containerIDs.value.has(node.id) && !node.structure && !node.locked && board.value.nodes.some(item => item.parent === node.id))
+          if (containerIDs.value.has(node.id) && !node.structure && board.value.nodes.some(item => item.parent === node.id))
             for (const [layout, label] of layoutChoices)
               action("layout-" + layout, "Tartalom rendezése: " + label, "layout-" + layout, () => arrangeLayout(layout, {inside: node.id}), {disabled: readOnly});
           // Közös törzs: a doboz egyforma Circuit vonalai együtt indulnak, és később ágaznak szét.
@@ -14998,8 +15059,6 @@ createApp({
         optionPicker("Animáció", boxAnimations, value("animation", "none") ?? "none", v => change("animation", v === "none" ? undefined : v), v => icon("box-" + v), "animation"),
         h("div", {class: "property-options property-tools box-effect-options"}, [
           ...backgroundTools(), elevation(),
-          single && containerIDs.value.has(single.id) ? tool("lock", iconToggle("Tartalom rögzítése", !!single.locked,
-            () => change("locked", single.locked ? undefined : true), icon(single.locked ? "lock" : "unlock"))) : null,
           single && containerIDs.value.has(single.id) ? tool("text-flow", iconToggle("Szöveg körbefuttatása a tartalom körül", single.textFlow !== false,
             () => change("textFlow", single.textFlow !== false ? false : undefined), icon("grid"))) : null,
           linkButton(),

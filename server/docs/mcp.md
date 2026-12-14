@@ -99,14 +99,9 @@ Gondolattérképet (`mindmap`: behúzott sorok, sugaras lap lesz belőle) és á
 hibát ad. A lefelé tartó ábra, amelyben kör vagy összefutó ág van, rétegzett elrendezést kap. A `read_sheet` `format: "text"` a lap tartalmát egy darabban, vázlatként
 adja vissza (cím, dobozok behúzva a konténerük alatt, vonalak), legfeljebb 60 000 karakterig (`truncated`).
 
-**Zárolás** (`locked`, a szerkesztőben „Tartalom rögzítése”, döntés 2026-12-10): csak konténerre tehető, és a tartalmát
-rögzíti. A benne lévő doboz nem mozgatható a konténerhez képest, nem méretezhető, nem vehető ki és nem törölhető, és új
-doboz sem kerülhet bele, sem embernek, sem az AI-nak: az AI hibaüzenetet kap, a szerkesztő üzenetsávban jelez. A doboz
-szövege és megjelenése módosítható; maga a konténer szerkeszthető, mozgatásakor a tartalma vele megy.
-
-**Átrendezés.** Az `arrange_sheet` a zárolt dobozokat a helyükön hagyja (azzal együtt, ami bennük van, és a konténerrel,
-amelyben állnak; a válasz `kept_locked` mezője mutatja a számukat). A vonal dobozhoz nem kötött vége a másik végén lévő
-dobozzal együtt mozdul. A rendezett dobozok a zárolt dobozok mellé kerülnek, nem rájuk. A fa-elrendezés (`down`, `right`)
+**Átrendezés.** Az `arrange_sheet` vonal dobozhoz nem kötött vége a másik végén lévő dobozzal együtt mozdul. (A zárolt
+konténer – `locked`, „Tartalom rögzítése” – 2026-12-14-én megszűnt; a régi lapok `locked` mezője betöltéskor elmarad, az
+MCP a mezőt figyelmen kívül hagyja.) A fa-elrendezés (`down`, `right`)
 a részfákat a körvonaluk szerint tolja össze.
 
 **Struktúra-konténer és JSON Schema.** Az `add_structure` egy `.json` (csak olvasva `.swift`) fájl doboza mellé

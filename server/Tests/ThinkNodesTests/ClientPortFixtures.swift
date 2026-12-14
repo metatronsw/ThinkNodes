@@ -39,7 +39,6 @@ func writeClientArrangeFixture() throws {
                        w: 120 + Double(i % 3) * 30, h: 60 + Double(i % 2) * 20)
         if i == 6 { item.boxName = "A doboz neve a doboz fölött" }
         if i == 9 { item.comment = "Megjegyzés a doboz alatt\nkét sorban" }
-        if i == 13 { item.locked = true }
         nodes.append(item)
         if i > 0 && i != 21 { edges.append(link("l\(i)", "a\((i - 1) / 3)", "a\(i)", label: i == 4 ? "felirat" : nil)) }
     }

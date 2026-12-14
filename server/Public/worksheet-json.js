@@ -23,7 +23,7 @@ function mapKeys(value, keys) {
 // Példányok (docs/instance-plan.md): a lap JSON-jában a csoport közös mezői egyszer állnak (`instances`, `id` = a csoport
 // azonosítója), a példány doboza csak a saját mezőit viszi; a szerkesztő memóriájában minden példány teljes doboz.
 // A saját mezők listája a szerverével egyezik (DrawingModel.swift Idea.sharedPart / adopting); minden más mező közös.
-export const instanceOwnKeys = ["id", "position", "parent", "locked", "elevated", "tags", "comment", "instance", "no"];
+export const instanceOwnKeys = ["id", "position", "parent", "elevated", "tags", "comment", "instance", "no"];
 const own = new Set(instanceOwnKeys);
 // A doboz közös része: a saját mezői nélkül.
 export function sharedPart(node) {

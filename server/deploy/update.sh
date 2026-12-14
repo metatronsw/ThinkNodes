@@ -12,7 +12,7 @@ Updates this checkout and the running server:
      branch: local changes and untracked files are discarded, ignored data (projects/, .build/)
      is kept. server/Package.resolved is generated: a local change to it is discarded.
      If update.sh itself changed with the pull, it continues with the new version.
-     Then the runtime tools that an update may have added (now: jpegtran for the canvas images):
+     Then the runtime tools that an update may have added (now: jpegtran and libvips for the canvas images):
      on Fedora as root a missing one is installed with dnf; elsewhere it is only reported. The
      server runs without them, so a failure here does not stop the update.
   2. release build (deploy/build.sh). On Linux with the package versions and the Swift of the
@@ -136,8 +136,9 @@ fi
 # Külső futásidejű eszközök, amelyeket egy frissítés hozott magával (az install.sh csomaglistájával együtt bővül,
 # "program:Fedora-csomag" alakban). A már telepített Fedora szerveren a szokásos frissítés pótolja a hiányzót (rootként);
 # másutt csak szól. A hiányuk nem hiba: a szerver nélkülük is fut, csak az adott gyorsítás marad ki.
-#   jpegtran – a vászon képei: progresszív JPEG → alap JPEG (Sources/ThinkCore/DisplayImage.swift)
-runtime_tools=("jpegtran:libjpeg-turbo-utils")
+#   jpegtran      – a vászon képei: progresszív JPEG → alap JPEG (Sources/ThinkCore/DisplayImage.swift)
+#   vipsthumbnail – a vászon képeinek méretszintjei, libvips (DisplayImage.swift, docs/kepvaltozatok-plan.md)
+runtime_tools=("jpegtran:libjpeg-turbo-utils" "vipsthumbnail:vips-tools")
 for entry in "${runtime_tools[@]}"; do
     tool="${entry%%:*}"
     package="${entry#*:}"

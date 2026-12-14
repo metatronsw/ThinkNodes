@@ -255,7 +255,8 @@ elif [[ -f /etc/fedora-release ]]; then
               binutils gcc gcc-c++ glibc-devel glibc-static libstdc++-devel libstdc++-static
               libcurl-devel libxml2-devel libuuid-devel libedit-devel sqlite-devel zlib-devel libicu tzdata
               librsvg2-tools libwebp-tools   # előnézeti képek: rsvg-convert, cwebp (PreviewRaster.swift; a .web képek kicsinyítése is)
-              libjpeg-turbo-utils)           # a vászon képei: jpegtran (DisplayImage.swift; progresszív JPEG → alap JPEG)
+              libjpeg-turbo-utils            # a vászon képei: jpegtran (DisplayImage.swift; progresszív JPEG → alap JPEG)
+              vips-tools)                    # a vászon képeinek méretszintjei: vipsthumbnail, vipsheader (DisplayImage.swift)
     missing=()
     for package in "${packages[@]}"; do
         # --whatprovides: a csomagot más is adhatja (pl. zlib-devel → zlib-ng-compat-devel).
@@ -357,10 +358,11 @@ else
     printf '  missing  rsvg-convert / cwebp (Fedora: librsvg2-tools libwebp-tools; MacPorts: librsvg webp)\n'
 fi
 
-printf '== Canvas images (jpegtran) ==\n'
-# A szerkesztő vásznának képei (Sources/ThinkCore/DisplayImage.swift): a progresszív JPEG-ből veszteségmentes alap JPEG
-# változat készül (Safari azt sokkal gyorsabban rajzolja újra). Nélküle a szerver az eredeti képet adja, ezért csak
-# figyelmeztetünk.
+printf '== Canvas images (jpegtran, libvips) ==\n'
+# A szerkesztő vásznának képei (Sources/ThinkCore/DisplayImage.swift, docs/kepvaltozatok-plan.md): minden képhez kisebb
+# méretszintek (libvips: vipsthumbnail, vipsheader), a progresszív JPEG-hez veszteségmentes alap JPEG változat (jpegtran)
+# – Safari a vászon képeit minden újrafestésnél újra kibontja. Nélkülük a szerver az eredeti képet adja (macOS-en a
+# beépített sips is készít szinteket), ezért csak figyelmeztetünk.
 if command -v jpegtran >/dev/null; then
     ok "jpegtran"
 elif [[ "$(uname -s)" == Darwin ]] && command -v brew >/dev/null; then
@@ -368,6 +370,16 @@ elif [[ "$(uname -s)" == Darwin ]] && command -v brew >/dev/null; then
     brew install jpeg-turbo
 else
     printf '  missing  jpegtran (Fedora: libjpeg-turbo-utils; MacPorts: libjpeg-turbo; Homebrew: jpeg-turbo)\n'
+fi
+if command -v vipsthumbnail >/dev/null && command -v vipsheader >/dev/null; then
+    ok "libvips"
+elif [[ "$(uname -s)" == Darwin ]] && command -v brew >/dev/null; then
+    doing "vips (Homebrew)"
+    brew install vips
+elif [[ "$(uname -s)" == Darwin ]]; then
+    printf '  note     libvips is missing; the built-in sips makes the image levels (MacPorts: vips; Homebrew: vips)\n'
+else
+    printf '  missing  libvips (Fedora: vips-tools; MacPorts / Homebrew: vips)\n'
 fi
 
 printf '== Server rasterizer (headless Chrome, optional) ==\n'

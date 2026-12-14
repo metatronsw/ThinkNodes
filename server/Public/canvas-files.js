@@ -28,12 +28,21 @@ export function fileURL(path, file, asset = file.asset) {
   return assetURL(fileSheet(path, file), asset);
 }
 
-// A kép címe a vásznon: JPEG-nél a megjelenítési változat (`display=1`: a szerver a progresszív JPEG-et veszteségmentesen
-// alap JPEG-re alakítva adja – Safari azt sokkal gyorsabban bontja ki újrafestéskor; PERF.md 2026-12-14). A letöltés, a
-// vágólap és az export az eredeti fájlt kapja (`fileURL`). A közös könyvtár statikus címe változatlan.
-export function displayURL(path, file) {
+// A kép címe a vásznon (docs/kepvaltozatok-plan.md): a szerver előre elkészített méretszintje (`display=<képpont>`, a
+// hosszabbik oldal; 64 … 4096) – Safari a vászon képeit minden újrafestésnél újra kibontja, a fájl teljes felbontásában
+// (PERF.md 2026-12-14). `level == null`: a teljes méret (`display=1`; JPEG-nél a progresszív helyett alap JPEG). A
+// letöltés, a vágólap és az export az eredeti fájlt kapja (`fileURL`). A közös könyvtár statikus címe változatlan.
+export const displayLevels = [64, 128, 256, 512, 1024, 2048, 4096];
+const scaledImage = /\.(jpe?g|png|webp|heic|heif|tiff?|bmp)$/i;
+// Kap-e a kép méretszinteket (a közös könyvtár, az SVG és a GIF nem).
+export function scalesImage(file) {
+  return !!file && !isCommonFile(file) && scaledImage.test(file.asset ?? "");
+}
+export function displayURL(path, file, level = null) {
   const url = fileURL(path, file);
-  return !isCommonFile(file) && /\.jpe?g$/i.test(file.asset ?? "") ? url + "&display=1" : url;
+  if (isCommonFile(file)) return url;
+  if (level != null && scaledImage.test(file.asset ?? "")) return url + "&display=" + level;
+  return /\.jpe?g$/i.test(file.asset ?? "") ? url + "&display=1" : url;
 }
 
 export function assetURL(path, asset) {

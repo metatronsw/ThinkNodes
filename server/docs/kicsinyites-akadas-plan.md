@@ -1,0 +1,108 @@
+# Kicsinyítés és a nagyítás utáni pásztázás akadása – okok és megoldási javaslatok (terv, 2026-12-14)
+
+A felhasználó jelzése (2026-12-14): a kicsinyítés (zoomOut) képek nélküli lapon is akadozik, és a nagyítás utáni első
+pásztázások is, pedig nincs kijelölés és animáció. A fő ok tehát nem a képekben van (a képek méretszintjei –
+`kepvaltozatok-plan.md` – csak a képes lapok részét javítják).
+
+## Hogyan rajzol most a szerkesztő (a „dom” rajzoló)
+
+- A lap egyetlen nagy világrétegben áll (`.world` → `.world-shift`), HTML- és SVG-elemekből (doboz: SVG-alak + HTML-szöveg,
+  vonal: SVG-útvonal, jelölők, feliratok).
+- **Mozdulat közben** (pásztázás, nagyítás) a böngésző a már lefestett réteget csak eltolja / nagyítja a GPU-n
+  (`.world-shift` mátrixa) – ez olcsó, amíg nem kell új képpontot festeni.
+- **A nézet rögzítésekor** (nyugalomban, `commitView`; görgőnél 400 ms szünet után) a világ az új léptéken újrarajzolódik:
+  a látható terület minden eleme újra lefestődik. Ennek ára a látható elemek számával és festési árával arányos.
+- **Safariban kicsinyítés közben** is van rögzítés: ha a mozdulat a rögzített lépték felére kicsinyít
+  (`tnPerf.recommit`, alap 0,5), a világ új léptékre rögzül (PERF.md 2026-12-08: enélkül minden további lépés 110–250 ms
+  volt). 500%-ról 20%-ra kicsinyítve ez kb. négy teljes újrarajzolás a mozdulat közben – **ezek a kicsinyítés akadásai**.
+- **A nagyítás utáni első pásztázás:** a rögzítés előtt a réteg még a régi (nagyobb) léptéken van lefestve; a pásztázás
+  feltáruló részeit Safari ezen a nagyobb léptéken festi le, aztán kicsinyíti – kicsinyítés után ez a szükségesnél
+  sokszor több képpont. Ha a pásztázás után jön a rögzítés, az még egy teljes újrarajzolás.
+
+## Mi drága a festésben (eddigi kizárásos mérések, Dark lap, Safari)
+
+| Ami látszik | A kicsinyítés első lépése | Rögzítés nyugalomban |
+|---|---|---|
+| Minden | 243–259 ms | 161–163 ms |
+| Képek nélkül | 62 | 32 |
+| A dobozok HTML-tartalma (szöveg) nélkül | 57 | 27 |
+| Csak dobozok (vonal nélkül) | 253 | 171 |
+| Csak vonalak | ≤ 47 | – |
+| Üres világ | ≤ 24 | – |
+
+Vagyis a dobozok tartalma (szöveg, kép) a legdrágább; a vonalak és a keretek olcsók. Kis nagyításon a szöveg úgysem
+olvasható – ott rajzolni pazarlás.
+
+## Javaslatok (a várható haszon / munka sorrendjében)
+
+### 1. Részletességi szintek (LOD) – egyszerűsített rajz kis nagyításon *(javasolt első lépés)*
+
+Ahol a szöveg a képernyőn olvashatatlanul kicsi (pl. a betű kisebb 4–5 képpontnál), ott ne rajzolódjon: a doboz tartalma
+helyett szürke „sorcsíkok” vagy semmi; árnyék, szűrő, üveghatás, vonalfelirat, nyílhegy egyszerűsítve vagy elhagyva; a
+kép helyén a kis szint vagy az átlagszín (már kész).
+
+- Megvalósítás: a világ egy jelzőt kap (`data-lod="far"` / `"mid"`), a stíluslap ennek alapján rejti a részleteket
+  (`content-visibility: hidden` a szövegen: nem festi, nem rendezi). A jelző csak a nézet rögzítésekor vált, a
+  szinthatáron ingadozásgátlóval.
+- Várható hatás: a kizárásos mérés szerint a szöveg nélküli festés a teljes ár ~¼-e – a kicsinyítés közbeni
+  újrarögzítések és a rögzítés is ennyivel olcsóbb. Képek nélküli lapon is.
+- Munka: kicsi–közepes (stíluslap + a jelző kezelése), kockázat kicsi.
+
+### 2. Egyszerűsített rajz mozdulat közben, végleges rajz türelmi idő után *(a felhasználó ötlete)*
+
+Kicsinyítő mozdulat alatt a világ mindig az egyszerűsített (LOD) rajzzal fusson, a teljes rajz csak akkor, ha a
+mozdulat után türelmi idő telt el (pl. 600 ms, nincs újabb nagyítás vagy pásztázás). Az 1. ponttal együtt: a mozdulat
+közbeni újrarögzítések olcsók, a drága teljes rajz egyszer, nyugalomban történik – és elmarad, ha addig új mozdulat jön.
+A nagyítás utáni pásztázás is az olcsó rajzzal fut.
+
+- Hátrány: a teljes rajzra váltás nyugalomban egy (rövid) ugrással jár (szöveg megjelenik); ha épp akkor kezd pásztázni,
+  az akadás ott lehet – ezért a váltás is halasztódjon minden mozdulatnál (mint most a rögzítés).
+
+### 3. Előre megrajzolt áttekintő kép („cache-elt csempe”) *(a felhasználó ötlete)*
+
+A lap egészéről (vagy 2–3 léptékről, mint a térképek csempepiramisa) előre kész bitkép; kis nagyításon mozdulat közben
+csak ez az egy kép nagyul / mozog (GPU-n, ingyen), a DOM-világ rejtve. Nyugalomban vissza a DOM-ra (vagy nagyon kis
+nagyításon maradhat a kép).
+
+- Előny: a legsimább kicsinyítés, a lap méretétől függetlenül.
+- Hátrányok: a képet minden változásnál frissíteni kell (saját szerkesztés, más felhasználó mozgatása – addig elavult);
+  a kijelölés, a mozgó elemek, a futó animációk nem látszanak rajta; elkészítése a szerveren (a bélyegkép rajzolója,
+  ~0,4 s + méret) vagy a böngészőben (lásd 4.).
+- Munka: közepes–nagy. A 4. pont ugyanezt adja frissítési gond nélkül.
+
+### 4. Vászonrajzoló (canvas, később WebGL) kis nagyításon *(a legerősebb, a legtöbb munka)*
+
+Egy küszöb (pl. 35%) alatt a DOM-világ rejtve, helyette egyetlen `<canvas>`, amely a modellből közvetlenül rajzol:
+dobozok kitöltött (lekerekített) téglalapként, vonalak törött vonalként, képek a 64–128-as szintből vagy átlagszínnel,
+szöveg csíkként. Ez az OpenGL/Metal-szerű út: minden képkocka teljes újrarajzolás, de pár ezer téglalap néhány ms.
+
+- Előny: a kicsinyítés és a pásztázás kis nagyításon a lap méretétől szinte függetlenül sima (p1000-en is); élő
+  (a modellből rajzol, nincs elavulás); a mostani rács és egérmutatók már így mennek.
+- Hátrány: második rajzoló, amelynek a küszöbön a DOM-rajzzal „össze kell illenie” (a váltás látszik, áttűnéssel
+  enyhíthető); a kattintás, kijelölés, húzás kis nagyításon a modell szerinti találattal (részben megvan).
+- Munka: nagy (több fázis).
+
+### 5. Darabolt, fokozatos rögzítés
+
+A világ térbeli darabokra (pl. 2048 × 2048 egységes négyzetekre) bontva, darabonként saját rétegben; a rögzítés nem
+egyetlen képkockában festi újra az egészet, hanem darabonként, több képkockán át, a nézet közepétől kifelé – és
+megszakad, ha mozdulat indul. Így nincs egy nagy, 100–250 ms-os képkocka, csak több kicsi.
+
+- Előny: minden nagyításon és minden lapon segít, a rajz nem változik.
+- Hátrány: több réteg (memória), a darabok határán átnyúló elemek (vonalak) kezelése; Safariban a sok réteg saját ára.
+- Munka: közepes–nagy.
+
+### Kisebb, kiegészítő lépések
+
+- A `tnPerf.recommit` arányának hangolása az 1. ponttal együtt (olcsó rajzzal gyakrabban is rögzíthet, kisebb lépésekben).
+- A rögzítés halasztása görgő után is minden mozdulatnál (pásztázás indulása) – a lenyomásnál már megvan.
+- A drága díszítések (szűrős árnyék, üveghatás, `foreignObject`) mérése témánként (Liquid Glass a legdrágább).
+
+## Javasolt sorrend
+
+1. **Kizárásos mérés** a felhasználó képek nélküli lapján (`safari-human.py`, `TN_CSS`-sel: szöveg rejtve, árnyék / szűrő
+   rejtve, keretek rejtve) – kiderül, ott mi a fő költség (kb. 5 perc, a felhasználó jelzésére).
+2. **LOD (1.) + halasztott teljes rajz (2.)** – várhatóan a legnagyobb nyereség a legkevesebb munkával.
+3. Mérés (`safari-human.py`, `chrome-human.mjs`); ha kis nagyításon nagy lapon (p1000) még mindig akad: **vászonrajzoló
+   (4.)**, vagy ha minden nagyításon: **darabolt rögzítés (5.)**. Az áttekintő kép (3.) helyett a 4.-et javaslom (nincs
+   elavulás).

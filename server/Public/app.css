@@ -1634,6 +1634,8 @@ img.avatar-photo { border-radius: 50%; object-fit: cover; box-sizing: border-box
 /* Fájlt tároló doboz: a tartalom a doboz belsejében van, a fájlnév a doboz felett, a link és a megjegyzés alatta. */
 .node-file .node-body { flex: 1; display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
 .node-file.node-image .node-body img { display: block; flex: 1; width: 100%; height: 100%; min-height: 0; object-fit: cover; background: transparent; border-radius: 5px; }
+/* A legtávolabbi nézetben a kép helyén az átlagszíne (editor.js renderFileBox, docs/kepvaltozatok-plan.md). */
+.node-image .image-swatch { display: block; flex: 1; width: 100%; height: 100%; min-height: 0; border-radius: 5px; }
 /* Külső vizuális tartalom (kép, SVG, weboldal- és munkalap-előnézet): egységesen 5 px lekerekítés. */
 .node-file-frame { overflow: visible; pointer-events: none; }
 .node-file-stack { display: flex; flex-direction: column; font: 14px/1.4 system-ui, sans-serif; pointer-events: none; }
@@ -1956,7 +1958,7 @@ svg text { text-rendering: geometricPrecision; }
 [data-effects="liquid"] .node-surface { transition: stroke-width .25s ease; }
 [data-effects="liquid"] [data-node]:hover .fx-sheen { opacity: 1; }
 [data-effects="liquid"] [data-node]:hover .fx-shadow { transform: translateY(5px) scale(1.07); opacity: 1; }
-[data-effects="liquid"] [data-node]:not(.own-selected):hover .node-surface:not([data-locked-outline]) { stroke-width: 2.6px; }
+[data-effects="liquid"] [data-node]:not(.own-selected):hover .node-surface { stroke-width: 2.6px; }
 /* A kép rámutatáskor nem kap szűrőt: Safari a foreignObject-beli képet szűrővel nem rajzolta ki (eltűnt). */
 /* Csomópont: fénylő perem; rámutatáskor a fogója körül halvány udvar. */
 [data-effects="liquid"] .junction-surface { stroke: #fff; stroke-opacity: .75; stroke-width: 1.5px; }

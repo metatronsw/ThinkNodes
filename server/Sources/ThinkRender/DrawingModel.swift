@@ -332,7 +332,6 @@ package struct Idea: Codable, Equatable, Sendable {
     /// box: konténer jelző. Konténer az a doboz, amiben éppen van másik objektum; a szerkesztő a jelzőt ehhez igazítja
     /// mentéskor, a rajzolás és az ellenőrzés viszont a tényleges szülő–gyermek kapcsolatból dolgozik (a jelző lehet elavult).
     package var container: Bool?
-    package var locked: Bool?
     /// konténer: szövegkörbefuttatás, alapból bekapcsolva (nil vagy true); false kapcsolja ki. A konténer saját szövege felülről folyik, és soronként kikerüli a közvetlen
     /// gyermekdobozokat (geometry.js labelLayout, Rendering.swift ideaDrawing); a gyermekek helye kézi marad.
     /// A fájlban `textFlow`; a 2026-11-25-i első változat `autoLayout` néven írta, azt a név olvasáskor még elfogadjuk.
@@ -448,7 +447,7 @@ package struct Idea: Codable, Equatable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
         case id, type, text, file, fitText, shape, fill, backgroundMode, animation, bold, italic, underline, font, justified, link
-        case angle, labelAuto, parent, container, locked, textFlow, elevated, staticPreview, webPublic, webScripts, webView, webScale, webSnapshot, webManual, webPlain, webPage, webScroll, uppercase, frame, frameWidth, scroll, chart, contentFit
+        case angle, labelAuto, parent, container, textFlow, elevated, staticPreview, webPublic, webScripts, webView, webScale, webSnapshot, webManual, webPlain, webPage, webScroll, uppercase, frame, frameWidth, scroll, chart, contentFit
         case structure, list, nameNote, computed, hint, layoutWidth, layoutHeight, collapsed, bundle, tags, github, comment, instance
         case instanceNo = "no"
         case boxName = "name"
@@ -536,8 +535,8 @@ package struct Idea: Codable, Equatable, Sendable {
     }
 
     /// Tagonkénti konstruktor (kifejezetten megírva: más modulból a fordító által készített nem érhető el).
-    package init(id: String, type: String = "box", text: String = "", file: CanvasFile? = nil, position: Point, width: Double = 176, height: Double = 80, shape: Shape = .rounded, fill: String = "#dce9ff", backgroundMode: BoxBackgroundMode? = nil, animation: BoxAnimation? = nil, textColor: String = "#182335", fitText: Bool? = nil, fontSize: Double = 16, bold: Bool? = nil, italic: Bool? = nil, underline: Bool? = nil, font: Int? = nil, justified: Bool? = nil, alignment: LabelAlignment = .center, verticalAlignment: VerticalAlignment? = nil, link: NodeLink? = nil, angle: Double? = nil, parent: String? = nil, container: Bool? = nil, locked: Bool? = nil, textFlow: Bool? = nil, elevated: Bool? = nil, webPublic: Bool? = nil, webView: String? = nil, webScale: Double? = nil, webSnapshot: String? = nil, uppercase: Bool? = nil, frame: Bool? = nil, frameWidth: Double? = nil, contentFit: Bool? = nil, paperInk: String? = nil, labelInk: String? = nil, sketchBase: String? = nil, surfaceBorder: String? = nil, scroll: Point? = nil, chart: ChartSettings? = nil, structure: StructureSettings? = nil, boxName: String? = nil, list: Bool? = nil, nameNote: String? = nil, computed: Bool? = nil, layoutWidth: Double? = nil, layoutHeight: Double? = nil, collapsed: Bool? = nil, tags: [String]? = nil, comment: String? = nil, instance: String? = nil, instanceNo: Int? = nil) {
-        self.id = id; self.type = type; self.text = text; self.file = file; self.position = position; self.width = width; self.height = height; self.shape = shape; self.fill = fill; self.backgroundMode = backgroundMode; self.animation = animation; self.textColor = textColor; self.fitText = fitText; self.fontSize = fontSize; self.bold = bold; self.italic = italic; self.underline = underline; self.font = font; self.justified = justified; self.alignment = alignment; self.verticalAlignment = verticalAlignment; self.link = link; self.angle = angle; self.parent = parent; self.container = container; self.locked = locked; self.textFlow = textFlow; self.elevated = elevated; self.webPublic = webPublic; self.webView = webView; self.webScale = webScale; self.webSnapshot = webSnapshot; self.uppercase = uppercase; self.frame = frame; self.frameWidth = frameWidth; self.contentFit = contentFit; self.paperInk = paperInk; self.labelInk = labelInk; self.sketchBase = sketchBase; self.surfaceBorder = surfaceBorder; self.scroll = scroll; self.chart = chart; self.structure = structure; self.boxName = boxName; self.list = list; self.nameNote = nameNote; self.computed = computed; self.layoutWidth = layoutWidth; self.layoutHeight = layoutHeight; self.collapsed = collapsed; self.tags = tags; self.comment = comment; self.instance = instance; self.instanceNo = instanceNo
+    package init(id: String, type: String = "box", text: String = "", file: CanvasFile? = nil, position: Point, width: Double = 176, height: Double = 80, shape: Shape = .rounded, fill: String = "#dce9ff", backgroundMode: BoxBackgroundMode? = nil, animation: BoxAnimation? = nil, textColor: String = "#182335", fitText: Bool? = nil, fontSize: Double = 16, bold: Bool? = nil, italic: Bool? = nil, underline: Bool? = nil, font: Int? = nil, justified: Bool? = nil, alignment: LabelAlignment = .center, verticalAlignment: VerticalAlignment? = nil, link: NodeLink? = nil, angle: Double? = nil, parent: String? = nil, container: Bool? = nil, textFlow: Bool? = nil, elevated: Bool? = nil, webPublic: Bool? = nil, webView: String? = nil, webScale: Double? = nil, webSnapshot: String? = nil, uppercase: Bool? = nil, frame: Bool? = nil, frameWidth: Double? = nil, contentFit: Bool? = nil, paperInk: String? = nil, labelInk: String? = nil, sketchBase: String? = nil, surfaceBorder: String? = nil, scroll: Point? = nil, chart: ChartSettings? = nil, structure: StructureSettings? = nil, boxName: String? = nil, list: Bool? = nil, nameNote: String? = nil, computed: Bool? = nil, layoutWidth: Double? = nil, layoutHeight: Double? = nil, collapsed: Bool? = nil, tags: [String]? = nil, comment: String? = nil, instance: String? = nil, instanceNo: Int? = nil) {
+        self.id = id; self.type = type; self.text = text; self.file = file; self.position = position; self.width = width; self.height = height; self.shape = shape; self.fill = fill; self.backgroundMode = backgroundMode; self.animation = animation; self.textColor = textColor; self.fitText = fitText; self.fontSize = fontSize; self.bold = bold; self.italic = italic; self.underline = underline; self.font = font; self.justified = justified; self.alignment = alignment; self.verticalAlignment = verticalAlignment; self.link = link; self.angle = angle; self.parent = parent; self.container = container; self.textFlow = textFlow; self.elevated = elevated; self.webPublic = webPublic; self.webView = webView; self.webScale = webScale; self.webSnapshot = webSnapshot; self.uppercase = uppercase; self.frame = frame; self.frameWidth = frameWidth; self.contentFit = contentFit; self.paperInk = paperInk; self.labelInk = labelInk; self.sketchBase = sketchBase; self.surfaceBorder = surfaceBorder; self.scroll = scroll; self.chart = chart; self.structure = structure; self.boxName = boxName; self.list = list; self.nameNote = nameNote; self.computed = computed; self.layoutWidth = layoutWidth; self.layoutHeight = layoutHeight; self.collapsed = collapsed; self.tags = tags; self.comment = comment; self.instance = instance; self.instanceNo = instanceNo
     }
 }
 
@@ -1096,7 +1095,6 @@ extension Idea {
         labelAuto = (try? fields.decode(Bool.self, forKey: .labelAuto)) == true ? true : nil
         parent = try? fields.decode(String.self, forKey: .parent)
         container = try? fields.decode(Bool.self, forKey: .container)
-        locked = try? fields.decode(Bool.self, forKey: .locked)
         enum FormerKey: String, CodingKey { case autoLayout }
         textFlow = (try? fields.decode(Bool.self, forKey: .textFlow))
             ?? (try? decoder.container(keyedBy: FormerKey.self).decode(Bool.self, forKey: .autoLayout))
@@ -1268,11 +1266,11 @@ extension Worksheet {
 
 /// A példány doboza a lapfájlban: csak a saját mezői (a többi a csoport közös részéből jön).
 private struct InstanceMember: Encodable {
-    var id: String, type: String, instance: String?, no: Int?, pos: Point, parent: String?, locked: Bool?, elevated: Bool?
+    var id: String, type: String, instance: String?, no: Int?, pos: Point, parent: String?, elevated: Bool?
     var tags: [String]?, comment: String?
     init(_ node: Idea) {
         id = node.id; type = node.type; instance = node.instance; no = node.instanceNo; pos = node.position; parent = node.parent
-        locked = node.locked; elevated = node.elevated; tags = node.tags; comment = node.comment
+        elevated = node.elevated; tags = node.tags; comment = node.comment
     }
 }
 
@@ -1284,7 +1282,7 @@ extension Idea {
         var part = self
         part.id = group
         part.position = Point(x: 0, y: 0)
-        part.parent = nil; part.locked = nil; part.elevated = nil; part.tags = nil; part.comment = nil
+        part.parent = nil; part.elevated = nil; part.tags = nil; part.comment = nil
         part.instance = nil; part.instanceNo = nil
         return part
     }
@@ -1293,7 +1291,7 @@ extension Idea {
     package func adopting(_ shared: Idea) -> Idea {
         var result = shared
         result.id = id; result.position = position
-        result.parent = parent; result.locked = locked; result.elevated = elevated; result.tags = tags; result.comment = comment
+        result.parent = parent; result.elevated = elevated; result.tags = tags; result.comment = comment
         result.instance = instance; result.instanceNo = instanceNo
         return result
     }
