@@ -1,5 +1,9 @@
 # Változások
 
+## 2026-12-14 – Circuit vonal szűk résben hurok nélkül
+
+- **Egymással szemben álló dobozok szűk résében a Circuit vonal nem vet hurkot** és nem kerül a doboz mellett: egyenes, vagy ha a két doboz közepe kissé eltér, egy kis Z-ugrással megy át. A már tárolt hurkos vonal a doboz megmozdításakor vagy a `/újravezetés` paranccsal javul.
+
 ## 2026-12-14 – Admin oldal fülekre bontva, Profilom, automatikus Google-profilkép, vonalrétegek
 
 - **Az Admin (Beállítások) oldal fülekre bontva**: Teendők, Felhasználók, Hozzáférések, Projekt engedélyek, Törölt projektek; egyszerre egy látszik, a füleken jelvény mutatja a teendőket. A régi címek (pl. `/admin#project-permissions`) a megfelelő fület nyitják, a választott fül újratöltés és mentés után is marad.

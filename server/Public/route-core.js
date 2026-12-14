@@ -249,6 +249,32 @@ function simplified(points) {
   return result;
 }
 
+// Önmagát keresztező vagy visszaforduló derékszögű út hurok nélkül (2026-12-14): ha a vonal egy szakasza egy későbbi,
+// nem szomszédos szakaszával közös pontban találkozik, a kettő közti rész kimarad, és a vonal a találkozási pontban
+// fordul (egy vonalba eső szakaszoknál a célhoz legközelebbi közös pontban). Az eredmény a régi út része: új akadályon
+// nem mehet át. A két vég pontja megmarad.
+function untangled(points) {
+  let path = points;
+  for (let round = 0; round < 64; round += 1) {
+    let cut = null;
+    for (let i = 0; i + 1 < path.length && !cut; i += 1) {
+      const a = path[i], b = path[i + 1];
+      for (let j = path.length - 2; j >= i + 2; j -= 1) {
+        const c = path[j], d = path[j + 1];
+        const x0 = Math.max(Math.min(a.x, b.x), Math.min(c.x, d.x)), x1 = Math.min(Math.max(a.x, b.x), Math.max(c.x, d.x));
+        const y0 = Math.max(Math.min(a.y, b.y), Math.min(c.y, d.y)), y1 = Math.min(Math.max(a.y, b.y), Math.max(c.y, d.y));
+        if (x0 > x1 + 0.01 || y0 > y1 + 0.01) continue;
+        // A közös rész (pont vagy egy vonalba eső átfedés) célhoz legközelebbi pontja.
+        cut = {i, j, at: {x: Math.min(Math.max(d.x, x0), Math.max(x0, x1)), y: Math.min(Math.max(d.y, y0), Math.max(y0, y1))}};
+        break;
+      }
+    }
+    if (!cut) return path;
+    path = [...path.slice(0, cut.i + 1), cut.at, ...path.slice(cut.j + 1)];
+  }
+  return path;
+}
+
 // Akadály: {id, x0, y0, x1, y1, parent, dot, owner}; vonalvég: {node, centre: {x, y}, pinned, sides: null | [oldal]};
 // vonal: {id, source, target, width, bundle}. `fixed`: a nem újraszámolt vonalak rajzolt útjai (a sávkiosztás kikerüli).
 class LineRouter {
@@ -562,6 +588,25 @@ class LineRouter {
     };
     const p = rect(a), q = rect(b);
     return Math.max(Math.abs(p.x - q.x) - p.w - q.w, Math.abs(p.y - q.y) - p.h - q.h) < circuitClose;
+  }
+
+  // Szemben álló végek: a két doboz sávja (függőlegesen vagy vízszintesen) átfed, köztük rés van, és a rés kisebb a két
+  // szokásos kilépés (`reachOf`) összegénél. Eredmény: {source, target: a szemközti oldalak, reach: a két szokásos
+  // kilépés} vagy null. Rögzített (szabad helyre kötött) vég és csomópont esetén nincs.
+  facing(line) {
+    if (line.source.pinned || line.target.pinned) return null;
+    const a = this.host(line.source), b = this.host(line.target);
+    if (!a || !b) return null;
+    const reach = [this.reachOf(line, 0), this.reachOf(line, 1)], need = reach[0] + reach[1];
+    if (a.x0 < b.x1 && b.x0 < a.x1) {
+      if (b.y0 - a.y1 > 0 && b.y0 - a.y1 < need) return {source: 1, target: 3, reach};
+      if (a.y0 - b.y1 > 0 && a.y0 - b.y1 < need) return {source: 3, target: 1, reach};
+    }
+    if (a.y0 < b.y1 && b.y0 < a.y1) {
+      if (b.x0 - a.x1 > 0 && b.x0 - a.x1 < need) return {source: 0, target: 2, reach};
+      if (a.x0 - b.x1 > 0 && a.x0 - b.x1 < need) return {source: 2, target: 0, reach};
+    }
+    return null;
   }
 
   // A vég doboza (ha dobozra kötött és nem csomópont).
@@ -1429,7 +1474,7 @@ class LineRouter {
     }
     const nudged = this.nudge(routes);
     routes.forEach((route, r) => {
-      const path = simplified(nudged[r]);
+      const path = simplified(untangled(simplified(nudged[r])));
       let via = path.slice(1, -1);
       // Egyenes vonal: egy pont viszi a sáv helyét (a rajzoló ebből vetíti a két véget).
       if (!via.length && path.length === 2) via = [{x: (path[0].x + path[1].x) / 2, y: (path[0].y + path[1].y) / 2}];
@@ -1444,6 +1489,14 @@ class LineRouter {
     const {xs, ys, nx, ny} = this, line = this.lines[index];
     let starts = this.ports(line.source, skipped, this.reachOf(line, 0), this.shortOf(line, 0));
     let goals = this.ports(line.target, skipped, this.reachOf(line, 1), this.shortOf(line, 1));
+    // Szemben álló dobozok szűk résben (2026-12-14): ha a két szokásos kilépési pont a résben egymáson túl esne (a rés
+    // kisebb a két kilépés összegénél), a szemközti oldalak rövid kilépése nem drágább – különben az út a résben
+    // hurkot vetne, vagy a doboz mellett kerülne, csak hogy a szokásos kilépés meglegyen.
+    const facing = this.facing(line);
+    if (facing) {
+      const free = (list, side) => list.map(item => item.direction === side && item.extra > 0 && item.reach < facing.reach[side === facing.source ? 0 : 1] ? {...item, extra: 0} : item);
+      starts = free(starts, facing.source); goals = free(goals, facing.target);
+    }
     // Ragaszkodás az előző úthoz (Circuit): a vég a doboza másik oldalára csak akkor kerül, ha ott érezhetően rövidebb
     // vagy egyszerűbb az út – a többi oldal kilépése drágább (`stickCost`). Így a doboz kis mozgatására (élő vezetés
     // húzás közben is) a vonal nem billeg két oldal között.

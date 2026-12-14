@@ -288,4 +288,31 @@ function route(boxes, lines) {
   const loose = flips(false), sticky = flips(true);
   assert.ok(sticky < loose, `ragaszkodással kevesebb oldalváltás (${sticky} < ${loose})`);
 }
-console.log("Passed circuit-tail (oldalközép, rövid törzs, nyilas egyenes, híd, forrás felőli hely, ágak sorrendje, ragaszkodás, térbeli index).");
+// Szemben álló dobozok szűk résben (2026-12-14, hibajelentés képernyőképe alapján): a nyilas cél szokásos kilépése a
+// forrásé fölé esett, és az út a résben hurkot vetett (le, oldalra, fel, vissza, le), nagyobb nagyításon pedig a doboz
+// mellett került. Most egyenes (egy vonalban álló közép) vagy egy kis Z-ugrás; nincs visszafordulás, nincs kitérő.
+{
+  const screen = {
+    aligned: {s: [428, 918, 1054, 1102], sName: [588, 890, 894, 910], t: [428, 1220, 1054, 1404], tName: [695, 1192, 788, 1212]},
+    shifted: {s: [428, 286, 1054, 470], sName: [588, 258, 894, 278], t: [404, 600, 1032, 748], tName: [670, 572, 765, 592]},
+  };
+  for (const [name, c] of Object.entries(screen)) for (const k of [1, 1.25, 1.5, 2, 2.5, 3]) for (const names of [true, false]) {
+    const rect = ([x0, y0, x1, y1], id, extra = {}) => ({id, x: (x0 + x1) / 2 / k, y: (y0 + y1) / 2 / k, w: (x1 - x0) / k, h: (y1 - y0) / k, ...extra});
+    const s = rect(c.s, "s"), t = rect(c.t, "t"), boxes = [s, t];
+    if (names) boxes.push(rect(c.sName, "s#0", {owner: "s"}), rect(c.tName, "t#0", {owner: "t"}));
+    const request = {all: true, boxes, lines: [{id: "l", s: {node: "s", x: s.x, y: s.y}, t: {node: "t", x: t.x, y: t.y}, width: 2, circuit: true,
+      heads: [false, true], arrows: [0, 13.5], look: "plain", tail: "t|plain|tail"}]};
+    const result = routeLinesRequest(request);
+    if (result.cleared.includes("l")) continue;
+    const label = `${name} ${k}× ${names ? "névvel" : "név nélkül"}`;
+    const path = [{x: s.x, y: s.y + s.h / 2}, ...result.via.l.map(([x, y]) => ({x, y})), {x: t.x, y: t.y - t.h / 2}];
+    for (let i = 1; i + 1 < path.length; i++) {
+      const a = path[i - 1], b = path[i], d = path[i + 1];
+      assert.ok((b.x - a.x) * (d.x - b.x) + (b.y - a.y) * (d.y - b.y) >= -0.1, `${label}: nem fordul vissza (${JSON.stringify(result.via.l)})`);
+    }
+    const xs = result.via.l.map(([x]) => x);
+    assert.ok(Math.min(...xs) >= Math.min(s.x, t.x) - .6 && Math.max(...xs) <= Math.max(s.x, t.x) + .6, `${label}: nem kerül oldalra (${JSON.stringify(result.via.l)})`);
+    assert.ok(result.via.l.length <= 2, `${label}: egyenes vagy egy Z-ugrás (${JSON.stringify(result.via.l)})`);
+  }
+}
+console.log("Passed circuit-tail (oldalközép, rövid törzs, nyilas egyenes, híd, forrás felőli hely, ágak sorrendje, ragaszkodás, térbeli index, szűk rés hurok nélkül).");
