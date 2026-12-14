@@ -23,6 +23,15 @@ Cél: a szerkesztő maximális teljesítménye. Olcsó témák maradjanak olcsó
 8. **CSP** (`style-src 'self'`): beszúrt `<style>` és inline `style` attribútum nem működik; dinamikus stílus Vue `style`-lal vagy CSSOM-mal.
 10. **Chrome – újrarétegezés (`PaintArtifactCompositor::Update`):** a teljes lap minden rajzelemét újra bejárja (p300: 9–50 ms, p1000: 40–150 ms), ezért mozdulat és animáció közben nem futhat le képkockánként. Kiváltja: bármely elem `transform`-jának változása JS-ből (SVG `transform` attribútum, CSS `transform` – saját rétegen, `will-change` mellett is), `offset-distance`, forgató animáció, vágóút (`clipPath`) és maszk tartalmának változása, láthatatlan (átlátszó, csak találatra szolgáló) alakzat útjának változása, és ha egy festési egység határa megváltozik. Nem váltja ki: látható alakzat útjának (`d`), szaggatásának, színének változása a határon belül; natív görgetés; **szüneteltetett animáció kulcskockáinak cseréje** (`editor.js steadyTransform`: így mozog a nézet és a húzott doboz). **Kijelölés, rámutatás (2026-11-29, kísérlettel igazolva):** újrarétegez, ha egy festési egység (pl. egy doboz) határa megváltozik – vastagabb körvonal, a határon túlra kerülő fogó vagy jelölés; ha kitöltött sima `<rect>` (lekerekítés nélkül) jelenik meg, tűnik el, vagy az átlátszatlansága pontosan 1-re vált; ha CSS `opacity` áttűnés indul vagy ér véget; ha az elem SVG-jének mérete / `viewBox`-a változik. Nem rétegez újra: szín, körvonal-átlátszóság, 1 alatti kitöltés-átlátszóság változása; kör, út vagy lekerekített (`rx` ≥ 0,01) téglalap megjelenése; kitöltés nélküli, `pointer-events: all` találati alakzat – ha közben a határ nem változik. A határ két szinte láthatatlan ponttal rögzíthető (`renderNode` rögzítő pontjai, a mozgó vonalak rétege). Új mozgó elemnél `node Tests/Perf/chrome-trace.mjs` mutatja meg, fut-e újrarétegezés; `chrome-layers.mjs` a kompozitor-rétegek számát (túllógó, `overflow: visible` elemek a mozgatott réteg alatt dobozonként külön réteget adnak).
 9. **Kapcsolatvesztés:** kapcsolat nélkül a lap álló kép marad, és működik (pásztázás, nézés): nincs teljes újratöltés, nincs ismétlődő DOM-írás (a jelzés egyszer jelenik meg), az újrapróbálkozás fokozatosan ritkul (1, 2, 4, 5 mp). Visszatéréskor újratöltés csak akkor, ha a jogosultság változott; a munkamenet tartós (`FileSessions`), a token újraindítás után sem változik.
+12. **Pásztázás és nagyítás mérése: az emberi mozgást utánzó szkripttel** (a felhasználó jóváhagyta, 2026-12-14 – ezt kell
+    használni, nem rövid, egyenes, szintetikus húzásokat). Safari (a mérvadó, a felhasználó böngészője):
+    `TN_FRONT=1 python3 -u Tests/Perf/safari-human.py LAP [körök=2] [mag=1] ['tnPerf JSON']`; Chrome:
+    `TN_TRACE=1 node Tests/Perf/chrome-human.mjs LAP [körök=2] [mag=1] ['tnPerf JSON']`. A bejárás: szakaszos (nem folyamatos)
+    jobb gombos húzások a középponttól távolodva, mindig a tartalom felé; lassabb ütemű húzások; lépcsős kicsinyítés és
+    azonnali visszapásztázás a másik irányba; hirtelen 500%, ott 3–5 képernyőnyi pásztázás több irányba; kicsinyítés 100
+    vagy 30%-ra és rögtön pásztázás. Az ablak a teljes 5K-s képernyő (2520×1380; kisebb ablakban a hibák nem jönnek elő),
+    tesztmódú szerver kell hozzá. A szkript hibának veszi az üres lapot és a nem haladó kamerát (`haladás` ≈ 1,00). Az
+    eredmény szakaszonként a leghosszabb képkocka és az 50 / 100 ms felettiek száma; előtte szólni, 1 kör ~1 perc.
 
 **Mérés – minden rajzolást, animációt, témát, effektet vagy eseménykezelőt érintő változás után:**
 - Böngésző: **valódi Chrome (elsődleges) és Safari.** Nem hiteles: a beépített böngészőpanel, a fej nélküli Chromium (szoftveres GPU), a takart ablak (a Safari ott a CSS-animációt leállítja, a SMIL-t nem).
@@ -122,6 +131,15 @@ A `perf` ágon készült, 2026-11-24-én beolvasztva a `main`-be az alapbeállí
 - Többfelhasználós mérés: egy másik böngészőben a `Tests/Perf/peer.js` `peer(30000)` függvénye jelöl ki és húz dobozokat,
   közben `perf.py … --only peers`.
 - A szerkesztőben opcionális számlálók vannak (`tally`, `timed`): csak akkor mérnek, ha a rögzítő be van töltve.
+- Pásztázás / nagyítás emberi mozdulatokkal (2026-12-14): `TN_FRONT=1 python3 -u Tests/Perf/safari-human.py LAP [körök] [mag] ['tnPerf JSON']`
+  (Safari, ez a mérvadó: a felhasználó böngészője) és `TN_TRACE=1 node Tests/Perf/chrome-human.mjs LAP [körök] [mag] ['tnPerf JSON']`
+  (Chrome, a ténylegesen megjelenített képkockákkal). Szakaszos jobb gombos húzások a tartalom felé, lépcsős kicsinyítés és
+  azonnali visszapásztázás, 500%, 3–5 képernyőnyi pásztázás, kicsinyítés és azonnali pásztázás. Az ablak alapból
+  2520×1380 (az 5K-s kijelző teljes képernyője – kisebb ablakban a hibák nem jönnek elő). Kizárásos kísérlet:
+  `TN_CSS='szabály'` / `TN_JS='aszinkron függvénytörzs'` (a szabály a lap saját stíluslapjába kerül, mert a CSP a beszúrt
+  `<style>` elemet letiltja – a jelentés kiírja, hány szabály érvényes); nyers adat: `TN_DUMP=fájl.json`.
+- Ha a hosszú képkockában nincs szkript (Safari): a laprajzoló folyamat mintavétele megmutatja, mit csinál a böngésző –
+  `sample <a legtöbb CPU-t használó com.apple.WebKit.WebContent pid-je> 38 1 -file ki.txt` a mérés alatt.
 
 Mutatók: fps; a 25 / 50 ms-nál hosszabb képkockák száma (akadás); a leghosszabb képkocka; kijelölésnél a késés a
 lenyomástól a következő kirajzolt képkockáig.
@@ -1465,3 +1483,82 @@ A passzív kép szeletei a doboz kétszeres felbontásában készülnek (itt 346
   képernyőméretű képét; `plainZoomPictures` a nagyítás idejére ezt mutatja (`data-zooming` a `.web-plain-host`-on).
 - Szabály: foreignObject-be vásznat (`<canvas>`) ne tegyünk – Safari minden képkockán visszaolvassa.
 - Kicsinyített nézetben a szeletek fél felbontásban töltődnek (`&half=1`, a szerver `cwebp`-vel készíti, `.slices/…half.webp`).
+
+## Pásztázás és nagyítás emberi mozdulatokkal – 2026-12-14 (Dark lap: 101 doboz, 67 kép; Safari 18 és Chrome, 5K ablak)
+
+**Tünet (felhasználói jelzés, Safari):** kicsinyítés után nem lehet azonnal pásztázni (megakad), és egy irányba többször
+egymás után pásztázva is vannak akadások.
+
+**Mérés:** `safari-human.py dark/dark 2 1` (2520×1380-as ablak), a leghosszabb képkocka szakaszonként (ms; 60 fps = 17):
+
+| Szakasz | Régi (lenyomáskor rögzít) | Javítva | Javítva, képek rejtve (1 kör) |
+|---|---|---|---|
+| panOut – nagyítás után azonnali, távolodó húzások | 154 | **21–23** | – |
+| panSlow – húzások fél–háromnegyed mp szünettel | 82 | 124 (lásd lent) | 34 |
+| zoomStep – kicsinyítés egy lépcsővel | 271 | 243–259 | 62 |
+| panBack – azonnali visszapásztázás | 221 | **85–87** | 51 |
+| pan500 – 3–5 képernyőnyi pásztázás 500%-on | 44 | 36–40 | – |
+| zoomOut – kicsinyítés 500%-ról | 120 | 119–120 | 58 |
+| panAfter – utána azonnali pásztázás | 74 | **30–31** | – |
+| rest – nyugalom (a nézet rögzítése) | 100 | 161–163 | 32 |
+
+Chrome-ban (`chrome-human.mjs`, ugyanez a bejárás) a lap sima: a képkockák p95-e minden szakaszban 17,5 ms, a leghosszabb
+67 ms (kicsinyítés után), ~3100 képkockából 26 eldobott – a felhasználó akadásai Safari-sajátosságok.
+
+**Okok:**
+
+1. **Lenyomáskor rögzített nézet** (`pressCanvas` → `flushView`): a nagyítás utáni első lenyomás a függő nézetet azonnal
+   rögzítette, vagyis a teljes látható vásznat újrafestette az új léptéken – 90–260 ms a pásztázás indulásakor.
+   **Javítva:** jobb gomb lenyomásakor a rögzítés elhalasztódik (`deferView`), a pásztázás a mozdulat közbeni nézetből megy
+   tovább; bal gombnál (kijelölés, dobozhúzás) marad a rögzítés. Kapcsoló: `tnPerf.pressFlush = true` (régi). A rögzítés
+   így az első legalább 0,4 mp-es szünetre esik (panSlow: 124 ms, a következő lenyomás előtt ~20 ms-mal ért véget).
+2. **A képek kibontása minden újrafestésnél** – ez a maradék akadások fő oka. A hosszú képkockákban nincs szkript
+   (5–7 ms); a laprajzoló folyamat mintavétele szerint a főszál a réteg festésekor a háttér rajzolási sorára vár
+   (`CA::Transaction::commit` → `TileGrid::platformCALayerPaintContents`: 1657 mintából 1028 várakozás), a sorban pedig a
+   legnagyobb tétel a képrajzolás, benne a JPEG kibontása (`AppleJPEGReadPlugin::copyIOSurface`,
+   `aj_prog_decode_AC_refine`). A Dark lap mind a 67 képe **progresszív JPEG** (22 megapixel), ennek kibontása a
+   leglassabb. Képek nélkül (rejtve) a lap közel sima (táblázat). A böngészőben újrakódolt változatok (blob – a szerverről
+   jövő fájlnál kedvezőbbnek bizonyultak): alap JPEG 77 / 167, fél felbontás 70 / 91, PNG 96 / 190 ms (kicsinyítés első
+   lépése / rögzítés). **Javítás: a szerver megjelenítési változata** – lásd lent.
+
+**A szerver megjelenítési változata** (`DisplayImage.swift`, `/api/attachment … &display=1`: a progresszív JPEG
+veszteségmentesen alap JPEG-re alakítva, `jpegtran`; kapcsoló a méréshez: `tnPerf.displayImage = false`). A/B/A mérés
+ugyanazon a lapon, egymás után (`safari-human.py dark/dark 2 1`, este – a lap közben módosult, a gép terheltebb volt, ezért
+a fenti táblázattal nem vethető össze), a leghosszabb képkocka (ms):
+
+| Szakasz | Eredeti (progresszív), 2 futás | Változat (alap JPEG), 3 futás | Kész alap JPEG fájlok (`test/kepek-alap/dark`) |
+|---|---|---|---|
+| panOut | 103, 107 | 67, 68, 75 | 68 |
+| panSlow | 132, 148 | 85, 85, 89 | 87 |
+| zoomStep | 267, 265 | **170, 177, 186** | 178 |
+| panBack | 173, 66 | 109, 114, 114 | 65 |
+| pan500 | 44, 45 | 40, 40, 43 | 37 |
+| zoomOut | 108, 103 | **86, 90, 92** | 95 |
+| panAfter | 67, 68 | 66, 66, 68 | 66 |
+| rest (a nézet rögzítése) | 168, 167 | **101, 102, 109** | 102 |
+
+A 60 ms-nál hosszabb képkockák összideje: kicsinyítés lépcsőnként 815–884 → 554–612 ms, kicsinyítés 500%-ról 530–538 →
+383–460 ms, rögzítés 293–296 → 101–170 ms. A javulás tehát **30–40%**, nem több: alap JPEG-gel is marad a kicsinyítés első
+lépésén ~175 ms-os és a rögzítésnél ~100 ms-os képkocka, mert Safari az alap JPEG-et is újra kibontja minden újrafestésnél.
+A kész fájlos kontroll-lap ugyanazt adja, mint a szerver változata (az átalakítás nem veszít semmit a formátum hasznából).
+Nyitott: további csökkentés (kis nagyításon kisebb felbontású változat; a böngészős próbában a rögzítés 167 → 91 ms).
+
+**Mérési hiba, amely téves állításhoz vezetett:** a `test/kepek-alap/dark` próbalap első változatán a képek be sem töltődtek
+(a dobozok a képre belső azonosítóval hivatkoznak, amelyet a projekt `mediaFiles` beállítása old fel; a másolt lapon 404) –
+az ott mért „alap JPEG: 74 / 45 ms” valójában képek nélküli futás volt. Próbalap másolásakor a képek betöltődését ellenőrizni
+kell (a lap azóta az azonosító nevű fájlokkal működik).
+
+**Ami nem segített (kimérve):** a háttérrács elhagyása vagy CSS-háttérre cserélése (`tnPerf.grid`); a teljes méretű
+SVG-rétegek kisebb ráhagyása; `pauseView: false`; `liftLayer: false`; a képek olcsó méretezése (`image-rendering: pixelated`);
+`decoding="async"` a képdobozok képein; a kicsinyítés utáni hosszabb rögzítési késleltetés (900 ms). **Ami ront:** a képek
+saját rétege (`will-change: transform` az `img`-n): 2 másodperces képkockák; a nézet rétegének nem 1-szeres nyugalmi léptéke.
+Kizárás: csak vonalakkal (dobozok nélkül) a lap sima (legfeljebb 47 ms), csak dobozokkal nem.
+
+**Chrome – mozdulat közbeni újrarögzítés** (`tnPerf.recommit` 0 ↔ 0,5, `chrome-human.mjs dark/dark`, képkocka-nyomkövetéssel):
+nem javít, kicsit ront – eldobott képkockák 26 → 54 (2 kör), 4 → 10 (1 kör, más bejárás); kicsinyítés utáni pásztázásnál
+az 50 ms-nál hosszabb képkockák 1 → 6. Chrome-ban marad kikapcsolva.
+
+A húzás indulása a változás után (`chrome-dragdelay.mjs dark/dark`): 31 ms (legfeljebb 46).
+
+**Tanulság a méréshez:** az első kizárásos próbák (képek, rács, dobozok rejtése) érvénytelenek voltak, mert a beszúrt
+`<style>` elemet a CSP letiltotta (8. irányelv) – a kísérlet hatását mindig ellenőrizni kell (a szkript most kiírja).

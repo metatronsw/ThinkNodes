@@ -1,7 +1,7 @@
 import {approveWebScripts, openPresentation, setWebPublic, webPresentationURL} from "./web-presentations.js";
 import {fetchPage, onNewBuild, updateSection, watchPageUpdates} from "./page-updates.js";
 import {bindAudioPlayers} from "./audio-player.js";
-import {assetURL, attachmentURL, checkText, fileSheet, fileURL, isCommonFile, sharedFileBox, fileName, fileNameParts, importFile, nodeName, objectURL, plainFirstLine, pngForClipboard, validImageStem, writeText} from "./canvas-files.js";
+import {assetURL, attachmentURL, checkText, displayURL, fileSheet, fileURL, isCommonFile, sharedFileBox, fileName, fileNameParts, importFile, nodeName, objectURL, plainFirstLine, pngForClipboard, validImageStem, writeText} from "./canvas-files.js";
 import {hasTrait, rootType, traits, typeLabel} from "./node-types.js";
 import {chooseRemoval, openFileBrowser} from "./file-browser.js";
 import {askName} from "./name-dialog.js";
@@ -4970,6 +4970,9 @@ createApp({
     const wheelCommitDelay = Number(perfOptions.wheelCommit ?? 300), panCommitDelay = Number(perfOptions.panCommit ?? 400);
     let commitTimer = null;
     function flushView() { if (commitTimer != null && pendingView) commitView(pendingView); }
+    // A függő rögzítés halasztása (jobb gomb lenyomása): az időzítő újraindul, hogy a lenyomás és az első mozdulat közé
+    // se essen; ha a húzás elindul, a previewView törli, ha nem (helyi menü), a szokott nyugalom után rögzít.
+    function deferView() { if (commitTimer != null && pendingView) { clearTimeout(commitTimer); commitTimer = setTimeout(() => commitView(pendingView), panCommitDelay); } }
     // Safari: ha a mozdulat a rögzített lépték felénél kisebbre kicsinyít, a világréteget a mozdulat közben is új léptékre rögzíti.
     // Különben a réteg (a régi léptékkel raszterezve) minden további kicsinyítési lépésnél 110–250 ms-os képkockát adott
     // (p1000 teljes nézet: lassú 37 → 53, gyors 38 → 60 fps, 2026-12-08); a rögzítés egyetlen újrafestés. Chrome-ban nem kell
@@ -7458,7 +7461,13 @@ createApp({
         holdTouch(event);
         return;
       }
-      flushView();
+      // Jobb gomb (pásztázás, helyi menü): a függőben lévő nézet NEM rögzül a lenyomáskor (2026-12-14). A rögzítés a teljes
+      // látható vászon újrafestése az új léptéken – Safariban, 5K-s kijelzőn, képes lapon 90–260 ms (a képeket a böngésző
+      // minden újrafestésnél újra kibontja, PERF.md) –, és épp a nagyítás utáni első pásztázás indulását akasztotta meg
+      // (safari-human.py: 154 → 21 ms). A pásztázás a mozdulat közbeni nézetből folytatódik (a pontkoordináták abból
+      // számolnak, `world`), a rögzítés a mozdulat utáni nyugalomra marad. A bal gomb (kijelölés, dobozhúzás) előtt
+      // továbbra is rögzít. Kapcsoló: tnPerf.pressFlush = true (régi viselkedés).
+      if (event.button === 2 && !event.ctrlKey && perfOptions.pressFlush !== true) deferView(); else flushView();
       rightPress = null;
       // Szerkesztett táblázaton belül a táblázat kezeli a kattintást (cellakijelölés, Shift+kattintás tartomány).
       if (event.target?.closest?.("[data-table-editor]")) return;
@@ -10609,7 +10618,9 @@ createApp({
       const file = node.file, root = rootType(node.type);
       let content;
       if (root === "image") {
-        content = h("img", {src: fileURL(path, file), alt: nodeName(node), draggable: false, onLoad: () => { imageLoads.value++; },
+        // JPEG: a szerver megjelenítési változata (progresszív helyett alap JPEG; canvas-files.js displayURL). Kapcsoló a
+        // méréshez: tnPerf.displayImage = false (az eredeti fájl).
+        content = h("img", {src: perfOptions.displayImage === false ? fileURL(path, file) : displayURL(path, file), alt: nodeName(node), draggable: false, onLoad: () => { imageLoads.value++; },
           class: file.asset.toLowerCase().endsWith(".svg") ? "is-svg" : undefined});
       } else if (root === "audio") {
         content = h("div", {"data-audio-player": "", class: "node-audio",

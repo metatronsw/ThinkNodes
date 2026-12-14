@@ -28,6 +28,14 @@ export function fileURL(path, file, asset = file.asset) {
   return assetURL(fileSheet(path, file), asset);
 }
 
+// A kép címe a vásznon: JPEG-nél a megjelenítési változat (`display=1`: a szerver a progresszív JPEG-et veszteségmentesen
+// alap JPEG-re alakítva adja – Safari azt sokkal gyorsabban bontja ki újrafestéskor; PERF.md 2026-12-14). A letöltés, a
+// vágólap és az export az eredeti fájlt kapja (`fileURL`). A közös könyvtár statikus címe változatlan.
+export function displayURL(path, file) {
+  const url = fileURL(path, file);
+  return !isCommonFile(file) && /\.jpe?g$/i.test(file.asset ?? "") ? url + "&display=1" : url;
+}
+
 export function assetURL(path, asset) {
   return "/api/attachment/" + path + "?inline=1&name=" + encodeURIComponent(asset);
 }

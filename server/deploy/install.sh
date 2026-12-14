@@ -254,7 +254,8 @@ elif [[ -f /etc/fedora-release ]]; then
     packages=(git curl unzip tar gzip gnupg2 python3 nodejs
               binutils gcc gcc-c++ glibc-devel glibc-static libstdc++-devel libstdc++-static
               libcurl-devel libxml2-devel libuuid-devel libedit-devel sqlite-devel zlib-devel libicu tzdata
-              librsvg2-tools libwebp-tools)  # előnézeti képek: rsvg-convert, cwebp (PreviewRaster.swift; a .web képek kicsinyítése is)
+              librsvg2-tools libwebp-tools   # előnézeti képek: rsvg-convert, cwebp (PreviewRaster.swift; a .web képek kicsinyítése is)
+              libjpeg-turbo-utils)           # a vászon képei: jpegtran (DisplayImage.swift; progresszív JPEG → alap JPEG)
     missing=()
     for package in "${packages[@]}"; do
         # --whatprovides: a csomagot más is adhatja (pl. zlib-devel → zlib-ng-compat-devel).
@@ -354,6 +355,19 @@ elif [[ "$(uname -s)" == Darwin ]] && command -v brew >/dev/null; then
     brew install librsvg webp
 else
     printf '  missing  rsvg-convert / cwebp (Fedora: librsvg2-tools libwebp-tools; MacPorts: librsvg webp)\n'
+fi
+
+printf '== Canvas images (jpegtran) ==\n'
+# A szerkesztő vásznának képei (Sources/ThinkCore/DisplayImage.swift): a progresszív JPEG-ből veszteségmentes alap JPEG
+# változat készül (Safari azt sokkal gyorsabban rajzolja újra). Nélküle a szerver az eredeti képet adja, ezért csak
+# figyelmeztetünk.
+if command -v jpegtran >/dev/null; then
+    ok "jpegtran"
+elif [[ "$(uname -s)" == Darwin ]] && command -v brew >/dev/null; then
+    doing "jpeg-turbo (Homebrew)"
+    brew install jpeg-turbo
+else
+    printf '  missing  jpegtran (Fedora: libjpeg-turbo-utils; MacPorts: libjpeg-turbo; Homebrew: jpeg-turbo)\n'
 fi
 
 printf '== Server rasterizer (headless Chrome, optional) ==\n'

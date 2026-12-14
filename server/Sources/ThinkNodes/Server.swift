@@ -3132,7 +3132,15 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
             result.headers.replaceOrAdd(name: .cacheControl, value: "no-store")
             return result
         }
-        let result = try await req.fileio.asyncStreamFile(at: file.path)
+        // `display=1` (a szerkesztő vászna kéri a képdobozokhoz): progresszív JPEG helyett a veszteségmentesen alap JPEG-re
+        // alakított, tárolt változat megy (DisplayImage.swift – Safari a progresszív képet minden újrafestésnél lassan
+        // bontja ki). Minden más fájlnál, vagy ha a változat nem készíthető el, az eredeti; a fejlécek azonosak.
+        var served = file
+        if req.query[String.self, at: "display"] == "1" {
+            let source = file
+            if let variant = try await req.application.threadPool.runIfActive({ store.displayImage(for: source) }) { served = variant }
+        }
+        let result = try await req.fileio.asyncStreamFile(at: served.path)
         result.headers.replaceOrAdd(name: .contentDisposition, value: "attachment; filename*=UTF-8''" + encodeQuery(file.lastPathComponent))
         result.headers.replaceOrAdd(name: .contentType, value: "application/octet-stream")
         if req.query[String.self, at: "inline"] == "1", let mime = canvasAssetType(name) {

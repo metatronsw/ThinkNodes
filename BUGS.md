@@ -6,6 +6,9 @@ Jelölés – minden tétel ezzel kezdődik:
 
 ## Nyitott
 
+### Pásztázás / nagyítás Safariban (2026-12-14; mérés: PERF.md „Pásztázás és nagyítás emberi mozdulatokkal”)
+* Képes lapon (Dark: 67 kép) a kicsinyítés első lépése megáll, közben 60–110 ms-os képkockák vannak: Safari minden újrafestésnél újra kibontja a képeket. A progresszív JPEG-ek szerveres alap JPEG változata 30–40%-ot javított (~265 → ~175 ms, a nézet rögzítése ~167 → ~102 ms), de az akadás nem szűnt meg; a folytatás döntést kér (TODO.md „Képek Safariban”). A nagyítás utáni azonnali pásztázás megakadása javítva (DONE.md).
+
 ### Kijelölés egyszerűsítése (2026-12-14; terv és előzmény: `server/docs/kijeloles-egyszerusites-plan.md`)
 - **A változás nincs megmérve** (a mérések a felhasználó jelzésére várnak): Chrome – GPU-munka és kihagyott képkockák pásztázás közben nagy kijelöléssel (`doboz-1000`; előtte ~2500 ms / 81 kihagyott képkocka 5 mp alatt), a nagy téglalapos kijelölés elengedése (előtte 180–300 ms-os képkocka, utána ~1,5 mp 30 fps), a téglalap húzása; Safari – összetett pásztázás 100%-on kijelöléssel (előtte az első kör 38 fps); `chrome-dragdelay.mjs` (a húzás indulása); a pásztázás indulása az animáció-szünet jelzőjével és nélküle (`tnPerf.pauseView=false`).
 - Ellenőrizendő (`chrome-trace.mjs … select`): a rétegenkénti sávcsoport (`g.wire-bands`, átlátszósággal) megjelenése és eltűnése kivált-e Chrome-ban teljes újrarétegezést kattintásonként; ha igen, a csoport állandó lesz, vagy a sáv sima körvonal-átlátszóságot kap.

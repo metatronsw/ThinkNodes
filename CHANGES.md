@@ -1,5 +1,11 @@
 # Változások
 
+## 2026-12-14 – Simább pásztázás és nagyítás képes lapon (Safari)
+
+- **Nagyítás után azonnal lehet pásztázni**: a jobb gomb lenyomása már nem festi újra azonnal a vásznat az új nagyításon (ez akasztotta meg a pásztázás indulását), az újrafestés a mozdulat utáni szünetre marad.
+- **A vászon progresszív JPEG képei alap JPEG változatként érkeznek**: a szerver a `jpegtran` programmal veszteségmentesen átalakítja őket (a kép bitre azonos, az eredeti fájl érintetlen – letöltéskor, vágólapra és exportnál az megy), mert Safari a progresszív képet minden újrafestésnél lassan bontja ki. A képes lapok kicsinyítésének akadása ettől 30–40%-kal rövidebb. A változatok az adatmappa `.display-images` mappájában tárolódnak.
+- **Új futásidejű eszköz a szerveren: `jpegtran`** (Fedora: `libjpeg-turbo-utils`; MacPorts: `libjpeg-turbo`; Homebrew: `jpeg-turbo`). Az `install.sh` telepíti, a már működő Fedora szerveren az `update.sh` a frissítéskor pótolja; ha nincs meg, a szerver az eredeti képet adja.
+
 ## 2026-12-14 – Egységes kijelölés, csomópont-méretek és -szín, vonalhidak, Minimalist téma megszűnt
 
 - **Egyféle kijelölés-jelzés minden dobozon**: a kijelölt doboz kerete vastagabb és a vászontól elütő színű (keret nélküli dobozon, képen, .web dobozon is megjelenik); a más felhasználó kijelölése ugyanilyen, csak az ő színével – az izzó, pulzáló keret megszűnt. A kijelölt vonalat sáv jelzi a vonal alatt, amely nem kerül doboz fölé.
