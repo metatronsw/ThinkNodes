@@ -99,6 +99,13 @@ Közös fájlok / .web / lomtár – hátralévő (2026-11-23):
 
 
 
+# Beakadások közös munkánál (`server/docs/kozos-munka-akadas-plan.md`, 2026-12-15)
+* A tanulmány további javaslatai (4., 6–10.) közül melyik készüljön el; a 8. (a mentési sor bontása) külön tervet kér.
+- A tanulmány mérései (Chrome-nyomkövetés, Safari, két résztvevő, szerver zárnapló); előtte szólni kell.
+
+# Élő `.web` doboz követése prezentáció nélkül (`server/docs/web-kovetes-prezentacio-nelkul-plan.md`, 2026-12-15)
+* Terv kész, a kód a jóváhagyásra vár; a végén három eldöntendő kérdés (alapértelmezés, vendégek, első kör terjedelme).
+
 # Struktúra-konténer (Public/structure-boxes.js)
 * JSON Schema (`json` ág, `server/docs/json-schema-plan.md`): a 8. fejezet kérdései (mértékegység a szabálysorban, a nyilak feliratának nyelve, konténer kötelezőségének szerkesztése, a gyökér `closed` jele, szabálydoboz). (Döntés 2026-12-14: félretéve, nem most.)
 

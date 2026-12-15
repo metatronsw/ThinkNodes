@@ -28,7 +28,7 @@ const slowSpeed = .5, fastSpeed = 2.5;  // képpont / ms: a két idő közti át
 const sendInterval = 100;   // ms: ennyi időnként megy egy csomag a szerverre
 const batch = 16;           // pont / üzenet (a szerver 512 bájtos üzenethatára alatt)
 const cornerTolerance = 3;  // képpont: ha a mozgás ennyinél jobban eltér két pont egyenesétől, a fordulópont is pont lesz
-const markerJoin = 3000;    // ms: filcnél ennyin belül kezdett vonás az előző rajzhoz adódik, később törli azt
+const markerJoin = 10000;   // ms: filcnél ennyin belül kezdett vonás az előző rajzhoz adódik, később törli azt
 
 const wand = '<path fill="currentColor" d="M3.3 19.3 13.6 9l1.4 1.4L4.7 20.7zM16 2.5l1.1 2.4 2.4 1.1-2.4 1.1L16 9.5l-1.1-2.4L12.5 6l2.4-1.1zM20 10l.7 1.3 1.3.7-1.3.7L20 14l-.7-1.3L18 12l1.3-.7z"/>';
 const pen = '<path fill="currentColor" d="M3 21l1.6-4.8L16.4 4.4a2.3 2.3 0 0 1 3.2 0 2.3 2.3 0 0 1 0 3.2L7.8 19.4zm3-3.2-.7 2 2-.7z"/>';
@@ -38,7 +38,7 @@ const tools = {
   laser: {label: "Lézer pointer", hint: "húzással rajzol, a vonal elhalványul", icon: wand,
     cursor: 'url("/laser-cursor.svg") 5 5, crosshair', layers: [[9, .28], [3.5, 1], [1.2, .85, "white"]],
     lifetime: 2200, taper: 240, pointLimit: 48},
-  marker: {label: "Filctoll", hint: "húzással rajzol, a rajz megmarad; 3 mp-en belül folytatható, utána az új rajz törli az előzőt",
+  marker: {label: "Filctoll", hint: "húzással rajzol, a rajz megmarad; 10 mp-en belül folytatható, utána az új rajz törli az előzőt",
     icon: pen, cursor: 'url("/marker-cursor.svg") 3 29, crosshair', layers: [[6, .22], [3.5, 1]],
     lifetime: 0, taper: 0, pointLimit: 1500},
 };

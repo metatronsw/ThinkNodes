@@ -901,7 +901,7 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
              ((try? store.folderListing(path.folderMain, user: user, unlocks: identity.unlocks))?.sheets ?? [])
                 .sorted { ($0.path.sheet ?? "").localizedStandardCompare($1.path.sheet ?? "") == .orderedAscending })
         }
-        // Lapléptető a fejléc közepén: a mappa előző / következő lapja ábécérendben, körbe. Két lapnál csak a jobbra nyíl
+        // Lapléptető a fejléc bal oldalán, az útvonal után: a mappa előző / következő lapja ábécérendben, körbe. Két lapnál csak a jobbra nyíl
         // (a másik lapra), egy lapnál nincs. A súgóban a lap címe.
         let sheetNav: String = {
             guard siblings.count > 1, let index = siblings.firstIndex(where: { $0.path.url == path.url }) else { return "" }
@@ -924,22 +924,8 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
             let state = store.serverRaster(project: project)
             return state.site && state.project && ServerRaster.shared.available
         } == true
-        // Fejléc: a „Fel” a szülőmappába visz (annak főlapja a szerkesztőben), csak almappában; a „Vissza” csak akkor,
-        // ha nem a lap mappájának oldaltérképéről (és nem kívülről / közvetlenül) nyitották – különben ugyanoda vinne,
-        // mint a bezárás (X).
+        // Fejléc: a „Fel” a szülőmappába visz (annak főlapja a szerkesztőben), csak almappában.
         let upAddress = path.parts.count > 1 ? "/" + path.parts.dropLast().map(WorksheetPath.encodeSegment).joined(separator: "/") + "/" : nil
-        // Ha a böngésző nem küld Referert (szigorú adatvédelmi beállítás), a `Sec-Fetch-Site: same-origin` dönt: a lapot
-        // a saját oldalunkról nyitották – a Vissza látszik (az oldaltérképről nyitást ilyenkor nem lehet megkülönböztetni).
-        let showBack: Bool = {
-            if req.headers.first(name: .referer) == nil {
-                return req.headers.first(name: "Sec-Fetch-Site")?.lowercased() == "same-origin"
-            }
-            guard let raw = req.headers.first(name: .referer), let referer = URLComponents(string: raw),
-                  let host = req.headers.first(name: .host),
-                  (referer.host.map { $0 + (referer.port.map { ":\($0)" } ?? "") })?.lowercased() == host.lowercased() else { return false }
-            let fromMap = (referer.query ?? "").split(separator: "&").contains { $0 == "map" || $0.hasPrefix("map=") }
-            return !(fromMap && referer.path == "/" + path.parts.joined(separator: "/") + "/")
-        }()
         let csrf = token(req)
         // .md fájl külön ablakban (docs/md-kulso-szerkeszto-plan.md): `?md=<doboz>`. Megosztható cím: aki a lapot olvashatja,
         // a GitHub-nézetet látja tartalomjegyzékkel (szkript nélkül is); aki szerkesztheti, mellette a forrást, élő
@@ -965,7 +951,7 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
             let lines = source.map { $0.reduce(into: 1) { count, letter in if letter == "\n" { count += 1 } } } ?? 0
             return htmlPage(title: name, body: """
                 <div class="editor-root">
-                \(siteHeader(path: path.isMain ? path.folderURL : path.url, project: worksheet.title, user: user, csrf: csrf, editing: true, up: upAddress, here: viewAddress, showBack: showBack, next: path.address))
+                \(siteHeader(path: path.isMain ? path.folderURL : path.url, project: worksheet.title, user: user, csrf: csrf, editing: true, up: upAddress, here: viewAddress, next: path.address))
                 <main id="md-window" class="md-window\(editable ? " md-editing" : "")" data-path="\(path.url)" data-node="\(escaped(nodeID))" data-csrf="\(csrf)" data-rev="\(node.file?.rev ?? 0)" data-editable="\(editable)"\(boxText ? " data-box=\"true\"" : "")>
                   <div class="text-editor-bar"><strong>\(escaped(name))</strong><span class="text-editor-status" role="status">\(source == nil ? "A fájl nem tölthető be (legfeljebb \(markdownWindowLimit >> 20) MB)." : "\(lines) sor")</span>
                     \(editable ? "<button type=\"button\" class=\"button primary\" data-save disabled>\(uiIcon("save"))Mentés</button>" : "")
@@ -989,7 +975,7 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
             let name = file.displayName(image: false)
             return htmlPage(title: name, body: """
                 <div class="editor-root">
-                \(siteHeader(path: path.isMain ? path.folderURL : path.url, project: worksheet.title, user: user, csrf: csrf, editing: true, up: upAddress, here: viewAddress, showBack: showBack, next: path.address))
+                \(siteHeader(path: path.isMain ? path.folderURL : path.url, project: worksheet.title, user: user, csrf: csrf, editing: true, up: upAddress, here: viewAddress, next: path.address))
                 <main id="text-editor" class="text-editor" data-path="\(path.url)" data-node="\(escaped(nodeID))" data-csrf="\(csrf)" data-rev="\(file.rev ?? 0)" data-name="\(escaped(name))" data-limit="\(largeTextLimit)">
                   <div class="text-editor-bar"><strong>\(escaped(name))</strong><span class="text-editor-status" role="status">Betöltés…</span>
                     <button type="button" class="button primary" data-save disabled>\(uiIcon("save"))Mentés</button>
@@ -1012,7 +998,7 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
         } : nil
         return htmlPage(title: worksheet.title, body: """
             <div class="editor-root">
-            \(siteHeader(path: path.isMain ? path.folderURL : path.url, project: worksheet.title, user: user, csrf: csrf, centerAction: sheetNav, editing: true, up: upAddress, labels: labels, here: viewAddress, showBack: showBack, next: path.address))
+            \(siteHeader(path: path.isMain ? path.folderURL : path.url, project: worksheet.title, user: user, csrf: csrf, editing: true, up: upAddress, labels: labels, here: viewAddress, steps: sheetNav, next: path.address))
             <main id="editor" data-themes="\(escaped(themeJSON))" data-preferences="\(escaped(preferences))" data-path="\(path.url)" data-folder="\(path.folderURL)" data-csrf="\(csrf)" data-motion-rate="\(motionRate)" data-role="\(user?.role.rawValue ?? "guest")" data-user="\(escaped(user?.name ?? ""))" data-manage="\(access.manageable && user?.role != .guest)" data-protected="\(access.protectedByPassword)" data-readonly="\(readOnly)"\(serverRaster ? " data-server-raster=\"true\"" : "")\(readOnly ? " data-readonly-reason=\"" + escaped(access.editDenial(user: user) ?? "") + "\"" : "")>
               <p class="canvas-status editor-loading" role="status">\(loading)</p>
               <noscript><p>A szerkesztőhöz JavaScript szükséges.</p><a href="\(escaped(noScriptAddress))">A mappa oldala</a></noscript>

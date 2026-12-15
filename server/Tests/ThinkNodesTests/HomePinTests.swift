@@ -193,23 +193,17 @@ import VaporTesting
             try request.content.encode(Credentials(name: "admin", password: password, csrf: token), as: .urlEncodedForm)
         }
         let session = try cookie(signedIn)
-        func editor(_ path: String, referer: String?, site: String? = nil) async throws -> String {
+        func editor(_ path: String, referer: String?) async throws -> String {
             var headers: HTTPHeaders = ["Cookie": session, "Host": "localhost:8080"]
             if let referer { headers.add(name: .referer, value: "http://localhost:8080" + referer) }
-            if let site { headers.add(name: "Sec-Fetch-Site", value: site) }
             return try await get(browser, "/" + path + "/", headers: headers).body.string
         }
         // A projekt (legfelső) mappájában nincs Fel; az almappában a szülőmappába visz.
         #expect(!(try await editor("proj", referer: nil)).contains("data-nav-up"))
         #expect(try await editor("proj/al", referer: nil).contains("data-nav-up aria-label=\"Fel\" title=\"Fel: a szülőmappa\" href=\"/proj/\""))
-        // Vissza: közvetlenül vagy a lap mappájának oldaltérképéről nyitva nincs (az X ugyanoda vinne); máshonnan van.
-        #expect(!(try await editor("proj/al", referer: nil)).contains("data-nav-back"))
-        #expect(!(try await editor("proj/al", referer: "/proj/al/?map")).contains("data-nav-back"))
-        #expect(try await editor("proj/al", referer: "/proj/").contains("data-nav-back"))
-        #expect(try await editor("proj/al", referer: "/proj/?map").contains("data-nav-back"))
-        // Referer nélkül (szigorú adatvédelmi beállítás) a saját oldalról nyitva (Sec-Fetch-Site) van Vissza, kívülről nincs.
-        #expect(try await editor("proj/al", referer: nil, site: "same-origin").contains("data-nav-back"))
-        #expect(!(try await editor("proj/al", referer: nil, site: "cross-site")).contains("data-nav-back"))
+        // A szerkesztő fejlécében nincs Vissza gomb, bárhonnan nyitották.
+        #expect(!(try await editor("proj/al", referer: nil)).contains("nav-back"))
+        #expect(!(try await editor("proj/al", referer: "/proj/")).contains("nav-back"))
         // Fejléc balról jobbra: Admin, a felhasználó gombja (jelvénnyel), a Kijelentkezés felirattal a jobb szélen.
         let home = try await get(browser, "/", headers: ["Cookie": session]).body.string
         let user = try #require(home.range(of: "account-link")), logout = try #require(home.range(of: "<span>Kijelentkezés</span>")),

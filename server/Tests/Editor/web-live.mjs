@@ -69,6 +69,7 @@ const frame = name => { const sent = [], handlers = {};
 const events = [];
 const frames = liveFrames({onState: (id, state) => events.push([id, state]), onEscape: id => events.push([id, "escape"]),
   onDelete: (id, ctrl) => events.push([id, "delete", ctrl]),
+  onActive: id => events.push([id, "active"]),
   onRects: (id, message) => events.push([id, "rects", Object.keys(message.rects).length]), onPicked: (id, target) => events.push([id, "picked", target?.selector ?? null])});
 const one = frame("one"), other = frame("other");
 frames.attach("n1", one);
@@ -93,8 +94,9 @@ deliver(one, {tn: 1, type: "escape"});
 deliver(one, {tn: 1, type: "delete", ctrl: false});
 deliver(one, {tn: 1, type: "delete", ctrl: "igen"});
 deliver(one, {tn: 1, type: "delete", ctrl: true});
+deliver(one, {tn: 1, type: "active"});
 assert.deepStrictEqual(events, [["n1", "loading"], ["n1", "ready"], ["n1", "rects", 2], ["n1", "picked", "#a"], ["n1", "picked", null], ["n1", "escape"],
-  ["n1", "delete", false], ["n1", "delete", true]]);
+  ["n1", "delete", false], ["n1", "delete", true], ["n1", "active"]]);
 // Változatlan horgonylistára nem megy új üzenet; kérés–válasz párosítás.
 const before = one.sent.length;
 frames.watch("n1", ["#a"]);

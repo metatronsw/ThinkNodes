@@ -822,9 +822,18 @@ final class Collaboration: @unchecked Sendable {
                         }) {
                             throw Abort(.locked, reason: "\(owner.name ?? "Vendég") már fogja a kijelölés egy részét.")
                         }
-                        // Tétlen többes kijelölésből a húzott dobozok átkerülnek.
-                        for (key, peer) in others where peer.group.contains(where: wanted.contains) {
+                        // Tétlen kijelölésből (egy doboz vagy többes) a húzott dobozok átkerülnek.
+                        for (key, peer) in others {
+                            let lost = peer.node.flatMap { wanted.contains($0) ? $0 : nil }
+                            guard lost != nil || peer.group.contains(where: wanted.contains) else { continue }
                             room.peers[key]?.group = peer.group.filter { !wanted.contains($0) }
+                            if let lost {
+                                room.peers[key]?.node = nil
+                                room.peers[key]?.edge = nil
+                                room.peers[key]?.idle = false
+                                room.peers[key]?.lost = LostHold(node: lost, by: user?.name ?? "Vendég")
+                                room.changed()
+                            }
                             room.announceHold(key)
                         }
                     }
@@ -1162,6 +1171,8 @@ final class Collaboration: @unchecked Sendable {
     /// `agent`: a mentés a felhasználó AI ügynökétől jön (MCP). A kijelölt doboz módosításakor átveszi a kijelölést a
     /// felhasználó saját kijelöléseinél (mindig) és a tétlen foglalásoknál (`idleHold`); a gazda értesül (`lost`). Más
     /// felhasználó tevékeny kijelölésénél hibát kap, a gazda erről is értesül (`wanted`), és semmi nem mentődik.
+    /// A szerkesztőből érkező mentés is átveszi a tétlen foglalású dobozt, amelyet módosít (pl. a húzott konténer belső
+    /// dobozát): a szerkesztő a tétlen foglalást szabadnak veszi.
     func update(_ path: WorksheetPath, sheet: Worksheet, user: User?, client: String?, unlocks: Set<String> = [], restoring: Bool = false,
                 ownSelections: Bool = false, agent: Bool = false) throws -> Worksheet {
         // `create`: a szoba nélküli mentés (MCP, fájlművelet) is a lap zárja alatt fut, így nem keresztezi egy éppen
@@ -1181,7 +1192,7 @@ final class Collaboration: @unchecked Sendable {
         do {
             slot?.expire(hold: idleHold, grace: disconnectGrace)
             var snapshotsBefore: [String: String] = [:]
-            // Az AI ügynök által átvett kijelölések (résztvevő → doboz); csak sikeres mentés után szűnnek meg.
+            // Az AI ügynök által, illetve tétlenség miatt átvett kijelölések (résztvevő → doboz); csak sikeres mentés után szűnnek meg.
             var taken: [(peer: String, node: String)] = []
             var before: Worksheet?
             // Nyitott szobában a lap nem íródik ki mentésenként: az élő lap a memóriában érvényes, a különbség a naplóba
@@ -1232,14 +1243,15 @@ final class Collaboration: @unchecked Sendable {
                 guard changed.isDisjoint(with: grouped) else { throw Abort(.locked, reason: "A dobozt egy másik felhasználó jelölte ki.") }
                 let touched = holders.filter { changed.contains($0.value.node!) }
                 guard !touched.isEmpty else { return }
-                guard agent, let user else { throw Abort(.locked, reason: "A dobozt egy másik felhasználó jelölte ki.") }
-                // Az AI ügynök a saját felhasználója kijelölését mindig, másét csak tétlen foglalásnál veheti át.
-                let blocked = touched.filter { $0.value.name != user.name && !$0.value.isIdle(idleHold) }
+                // Tétlen foglalás átvehető; az AI ügynök a saját felhasználója kijelölését mindig átveheti.
+                let blocked = touched.filter { !(agent && user != nil && $0.value.name == user?.name) && !$0.value.isIdle(idleHold) }
                 if !blocked.isEmpty {
-                    for (id, peer) in blocked {
-                        slot?.peers[id]?.wanted = LostHold(node: peer.node!, by: user.name, agent: true)
+                    if agent, let user {
+                        for (id, peer) in blocked {
+                            slot?.peers[id]?.wanted = LostHold(node: peer.node!, by: user.name, agent: true)
+                        }
+                        slot?.changed()
                     }
-                    slot?.changed()
                     throw Abort(.locked, reason: "A dobozt egy másik felhasználó jelölte ki.")
                 }
                 taken = touched.map { ($0.key, $0.value.node!) }
@@ -1271,11 +1283,11 @@ final class Collaboration: @unchecked Sendable {
                     }
                 }
                 for item in taken where room.peers[item.peer]?.node == item.node {
-                    let own = room.peers[item.peer]?.name == user?.name
+                    let own = agent && room.peers[item.peer]?.name == user?.name
                     room.peers[item.peer]?.node = nil
                     room.peers[item.peer]?.edge = nil
                     room.peers[item.peer]?.idle = false
-                    room.peers[item.peer]?.lost = LostHold(node: item.node, by: user?.name ?? "", agent: true, own: own ? true : nil)
+                    room.peers[item.peer]?.lost = LostHold(node: item.node, by: user?.name ?? "Vendég", agent: agent ? true : nil, own: own ? true : nil)
                     presenceChanged = true
                 }
                 if room.checkpoint != nil, !room.peers.values.contains(where: \.editing) { room.checkpoint = nil; presenceChanged = true }
@@ -1366,8 +1378,8 @@ final class Collaboration: @unchecked Sendable {
                 if entry.nodeOrder != nil { nodeOrderChanged = true }
                 if entry.edgeOrder != nil { edgeOrderChanged = true }
             }
-            // Más által fogott doboz (mint a teljes mentésnél, de csak az az egy doboz marad ki).
-            var held = Set(room.peers.filter { $0.key != client && !$0.value.viewing }.values.compactMap(\.node))
+            // Más által fogott doboz (mint a teljes mentésnél, de csak az az egy doboz marad ki); a tétlen foglalás átvehető.
+            var held = Set(room.peers.filter { $0.key != client && !$0.value.viewing && !$0.value.isIdle(idleHold) }.values.compactMap(\.node))
                 .union(room.grabbed(except: client))
             // Más (nem tétlen) többes kijelölése és fogott vonalai (egy kijelölt vonal, többes kijelölés, húzott csoport) is.
             var heldEdges = Set<String>()

@@ -1364,6 +1364,37 @@ private extension PatchRoom {
     #expect(try room.state("b").participants.first { $0.mine }?.edge == nil)
 }
 
+/// A mentés átveszi a tétlenül fogott dobozt, amelyet módosít (pl. egy elhúzott konténer belső doboza), és a régi gazda
+/// értesül; a tevékeny gazda doboza kimarad. A csoport húzása (`grab`) ugyanígy átveszi.
+@Test func savingTakesOverIdleHolds() async throws {
+    let room = try PatchRoom()
+    defer { room.cleanUp() }
+    room.live.idleHold = .milliseconds(600)
+    _ = try room.state("a")
+    try room.select("b", "egy")
+    let start = try room.current(), places = start.nodes.map(\.position)
+    let one = try #require(start.nodes.firstIndex { $0.id == "egy" }), two = try #require(start.nodes.firstIndex { $0.id == "ketto" })
+    // Tevékeny gazda: csak a szabad doboz mozdul.
+    let blocked = try room.send("a", base: start) { $0.nodes[one].position.x += 40; $0.nodes[two].position.x += 40 }
+    #expect(blocked.rejected == PatchRejection(nodes: ["egy"]) && blocked.saved)
+    #expect(try room.state("b").participants.first { $0.mine }?.node == "egy")
+    try await Task.sleep(for: .milliseconds(900))
+    // Tétlen gazda: a fogott doboz is mozdul, a foglalása megszűnik.
+    let taken = try room.send("a", base: try room.current()) { $0.nodes[one].position.x += 40; $0.nodes[two].position.x += 40 }
+    #expect(taken.rejected == PatchRejection() && taken.saved)
+    let moved = try room.current()
+    #expect(moved.nodes[one].position.x == places[one].x + 40 && moved.nodes[two].position.x == places[two].x + 80)
+    let owner = try #require(try room.state("b").participants.first { $0.mine })
+    #expect(owner.node == nil && owner.lost?.node == "egy" && owner.lost?.agent == nil && owner.lost?.own == nil)
+    // Csoport húzása.
+    try room.select("b", "egy")
+    #expect(throws: Abort.self) { try room.grab("a", ["egy", "ketto"], wires: []) }
+    try await Task.sleep(for: .milliseconds(900))
+    _ = try room.grab("a", ["egy", "ketto"], wires: [])
+    let after = try #require(try room.state("b").participants.first { $0.mine })
+    #expect(after.node == nil && after.lost?.node == "egy")
+}
+
 /// A kijelölés szűkített válasza (`slim`) csak a kérő saját sorát hozza; a foglalás ettől még megtörténik, a teljes
 /// állapot (lekérdezés) mindenkit mutat.
 @Test func slimSelectAnswersWithOwnRowOnly() async throws {

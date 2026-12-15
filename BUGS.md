@@ -6,6 +6,10 @@ Jelölés – minden tétel ezzel kezdődik:
 
 ## Nyitott
 
+### Beakadások közös munkánál (2026-12-15; a kódból, böngészőben nem mérve: `server/docs/kozos-munka-akadas-plan.md`)
+- Struktúra-konténer egy belső módosítása két mentést és két visszavonási lépést ad.
+- A négy javítás (gyors összefésülés konténeres lapon, `.web` belső munka jelzése, más oldalváltásának várakoztatása, régi szövegből épülő konténer) böngészőben két felhasználóval nincs kipróbálva; a konténeresek ál-böngészős próbán átmentek.
+
 ### Pásztázás / nagyítás Safariban (2026-12-14; mérés: PERF.md „Pásztázás és nagyítás emberi mozdulatokkal”)
 * Képes lapon (Dark: 67 kép) a kicsinyítés első lépése megáll, közben 60–110 ms-os képkockák vannak: Safari minden újrafestésnél újra kibontja a képeket. A progresszív JPEG-ek szerveres alap JPEG változata 30–40%-ot javított (~265 → ~175 ms, a nézet rögzítése ~167 → ~102 ms), de az akadás nem szűnt meg; a folytatás döntést kér (TODO.md „Képek Safariban”). A nagyítás utáni azonnali pásztázás megakadása javítva (DONE.md).
 

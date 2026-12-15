@@ -164,6 +164,8 @@ globalThis.location = new URL("http://localhost/test");
 globalThis.WebSocket = window.WebSocket = class {
   constructor() { socket = this; }
 };
+// `otherPeers`: a többi résztvevő a jelenléti kérések válaszában (más foglalásának próbájához).
+let otherPeers = [];
 let selectedNode, archiveNode, holdSelect = null, denySelect = false, denyGrab = false;
 const grabRequests = [], grabWireRequests = [];
 // A szövegformázó kérések (forráslisták); `textGate`: amíg nem teljesül, a válasz várakozik (lassú szerver).
@@ -222,7 +224,7 @@ globalThis.fetch = async (url, options) => {
     }
     return Response.json({version: "1", revision: sheet.revision, checkpointRevision: checkpoint.revision,
       checkpointChanged: sheet.revision !== checkpoint.revision,
-      participants: [{mine: true, name: "admin", color: "#365bd6", node: selectedNode}]});
+      participants: [{mine: true, name: "admin", color: "#365bd6", node: selectedNode}, ...otherPeers]});
   }
   // Pótlás a szobanaplóból (sheet-patch): alapból nem érhető el (410), ekkor a szerkesztő a teljes lapot tölti le.
   if (url.startsWith("/api/worksheet-changes/")) {
@@ -481,6 +483,53 @@ await step("Más foglalása keretként érkezik (hold)", async () => {
   await hold(6, "outside");
   await poll(Response.json({participants: [{mine: true, id: "me", name: "admin", color: "#365bd6", node: null}], version: "h7", revision: sheet.revision, holds: 7}));
   assert.ok(!glow("outside"));
+});
+
+await step("Más által fogott doboz megfogása üzenetet ad", async () => {
+  // Ki fogja, és mikor vehető át; a megfogás nem küld kijelölést, a doboz (és a konténere) nem mozdul.
+  const poll = async (holds, peer) => {
+    otherPeers = [{mine: false, id: "p2", name: "bela", color: "#d63636", node: null, viewing: false, away: false, ...peer}];
+    finishPoll(Response.json({version: "f" + holds, revision: sheet.revision, holds, participants: [
+      {mine: true, id: "me", name: "admin", color: "#365bd6", node: null, viewing: false, away: false},
+      ...otherPeers]}));
+    await tick(); await tick();
+  };
+  const said = text => !!find(n => typeof n.text === "string" && n.text.includes(text));
+  const pull = async (id, x, y) => {
+    graphic(id).props.onPointerdown(event(graphic(id), x, y)); await tick();
+    canvas().props.onPointermove(event(canvas(), x + 40, y)); await tick();
+    canvas().props.onPointerup(event(canvas(), x + 40, y)); await tick();
+  };
+  const was = selectedNode, at = structuredClone(model("outside").position);
+  await poll(20, {node: "outside"});
+  assert.ok(!said("bela már kijelölte"), "megfogás előtt nincs üzenet");
+  graphic("outside").props.onPointerdown(event(graphic("outside"), at.x, at.y)); await tick();
+  assert.ok(said("bela már kijelölte ezt a dobozt. 1 perc tétlenség után automatikusan átveheted."), "a megfogás már lenyomáskor megmondja, ki fogja");
+  canvas().props.onPointerup(event(canvas(), at.x, at.y)); await tick();
+  await pull("outside", at.x, at.y);
+  assert.deepEqual(model("outside").position, at, "a foglalt doboz nem mozdul");
+  assert.equal(selectedNode, was, "a foglalt doboz megfogása nem küld kijelölést");
+  // Más éppen húzza: tétlenség után sem vehető át, csak elengedés után.
+  await poll(21, {grab: ["outside"]});
+  await pull("outside", at.x, at.y);
+  assert.ok(said("bela éppen mozgatja ezt a dobozt. Amint elengedi, megfoghatod."), "a húzott doboznál nincs szó átvételről");
+  // Konténer, amelynek egyik belső dobozát más fogja.
+  const nest = async parent => {
+    const child = model("child"), from = sheet.revision++;
+    if (parent) child.parent = parent; else delete child.parent;
+    socket.onmessage({data: JSON.stringify({patch: {from, rev: sheet.revision, nodes: encodeWorksheet({nodes: [child]}).nodes}})});
+    await tick(); await tick();
+  };
+  await nest("outer");
+  await poll(22, {node: "child"});
+  await pull("outer", -100, -80);
+  assert.ok(said("bela kijelölte a konténer egyik dobozát"), "a konténer húzása megmondja, miért nem mozdul");
+  assert.deepEqual(model("outer").position, {x: 0, y: 0}, "a konténer a helyén marad");
+  await poll(23, {});
+  otherPeers = [];
+  toggle("Escape", true); await tick();
+  await nest(null);
+  checkpoint = structuredClone(sheet);
 });
 
 const oneWire = () => find(n => n.tag === "g" && n.props["data-edge"] === "one");

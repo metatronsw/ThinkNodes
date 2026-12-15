@@ -56,6 +56,15 @@
   let interactive = false, touched = false;
   const touch = event => { if (!interactive || touched || !event.isTrusted) return; touched = true; send("touched"); };
   for (const type of ["pointerdown", "keydown", "input"]) window.addEventListener(type, touch, true);
+  // Munka az oldalon: a szerkesztő ablaka az iframe eseményeit nem kapja meg, ezért a híd jelzi (legfeljebb 250 ms-onként).
+  // Nélküle a szerkesztő tétlennek látná a felhasználót, és a használat közben kezdene képet készíteni.
+  let activeSent = -Infinity;
+  const tellActive = event => {
+    if (!started || !event.isTrusted || performance.now() - activeSent < 250) return;
+    activeSent = performance.now();
+    send("active");
+  };
+  for (const type of ["pointerdown", "keydown", "wheel", "input"]) window.addEventListener(type, tellActive, {capture: true, passive: true});
 
   function start() {
     if (started) { send("ready", {path: path(), title: document.title.slice(0, 200)}); lastMetrics = ""; queueMetrics(); return; }

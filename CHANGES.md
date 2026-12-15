@@ -1,5 +1,14 @@
 # Változások
 
+## 2026-12-15 – Kevesebb beakadás közös munkánál, hosszabb filcrajz, egyszerűbb fejléc
+
+- **Struktúra-konténert (`.json`) tartalmazó lapon a mentés és a többiek változása is gyors:** csak az érintett dobozok frissülnek, nem az egész lap. A konténer nem épül újra a régi szövegből, amíg az új töltődik – eddig így a másik felhasználó módosítása elveszhetett.
+- **A `.web` oldalon belüli munka tevékenységnek számít:** kattintás és gépelés közben nem indul automatikus képkészítés, és a dobozt nem vehetik el tétlenség miatt.
+- **Más oldalváltása vagy frissítése egy `.web` dobozban megvárja, amíg befejezed a húzást, pásztázást vagy nagyítást.**
+- **Tétlen felhasználó által fogott doboz nem akasztja meg a konténer húzását:** a mozgatás átveszi a foglalást. Ha más fogja a dobozt, üzenet mondja meg, ki fogja és mikor vehető át.
+- **Filctoll:** a rajz 3 helyett 10 másodpercig folytatható, az új vonás csak ezután törli az előzőt.
+- **Fejléc:** az előző / következő lap gomb balra, az útvonal mellé került; a „Vissza az előző oldalra” gomb megszűnt a szerkesztőből.
+
 ## 2026-12-15 – Fotók a bélyegképeken
 
 - **A lapok bélyegképén újra látszanak a fotók** – a JPEG képdobozok helye üres volt. Ugyanez javult a közösségi megosztás képén, az AI-nak adott lapképen és az exportcsomag rajzain. Az 1,5 MB-nál nagyobb fotók is megjelennek, kisebb változatban. A régi bélyegképek a frissítés után maguktól újrakészülnek.

@@ -61,7 +61,7 @@ package func htmlPage(title: String, body: String, scripts: Bool = false, update
     let assets = scripts ? """
         <script defer src="/vendor/vue.js"></script>
         <script defer src="/lib/d3-zoom.js?v=1"></script>
-                <script type="module" src="/editor.js?v=379"></script>
+                <script type="module" src="/editor.js?v=381"></script>
         """ : ""
     let live = updates.map { "<meta name=\"thinknodes-updates\" data-id=\"\($0.id)\" content=\"\($0.version)\" data-build=\"\(BuildStamp.current)\">" } ?? ""
     return response("""
@@ -78,7 +78,7 @@ package func htmlPage(title: String, body: String, scripts: Bool = false, update
           <link rel="icon" href="/favicon-32.png" sizes="32x32" type="image/png">
           <link rel="apple-touch-icon" href="/apple-touch-icon.png">
           <script src="/site-mode.js?v=2"></script>
-          <link rel="stylesheet" href="/app.css?v=239">
+          <link rel="stylesheet" href="/app.css?v=240">
           \(assets)
         </head>
         <body>\(body)\(footer ? "<footer class=\"site-footer\">ThinkNodes \(thinkNodesVersion)</footer>" : "")</body>
@@ -134,7 +134,7 @@ private func accountLink(_ user: User) -> String {
     return "<a class=\"\(headerButtonClass) account-link\" href=\"/account\" title=\"Fiókom: olvasatlan üzenetek, avatar, szín, jelszó\" aria-label=\"Fiókom · \(escaped(user.name))\">\(avatar)\(name)\(badge)</a>"
 }
 
-package func siteHeader(path: String? = nil, project: String? = nil, user: User?, csrf: String?, actions: String = "", centerAction: String = "", canEdit: Bool = false, editing: Bool = false, showAdminLogout: Bool = false, back: String? = nil, up: String? = nil, labels: [String]? = nil, here: String? = nil, showBack: Bool = true, next: String? = nil) -> String {
+package func siteHeader(path: String? = nil, project: String? = nil, user: User?, csrf: String?, actions: String = "", centerAction: String = "", canEdit: Bool = false, editing: Bool = false, showAdminLogout: Bool = false, back: String? = nil, up: String? = nil, labels: [String]? = nil, here: String? = nil, steps: String = "", next: String? = nil) -> String {
     let parts = path?.split(separator: "/").map(String.init) ?? []
     // Útvonal: mappánként egy gomb a mappa nevével; a gomb a mappa oldaltérképét nyitja (`/mappa/?map`, a szerkesztőben is).
     // Az aktuális mappa / lap az oldaltérképen nem link; más nézetben (szerkesztő, Log, régi
@@ -154,13 +154,9 @@ package func siteHeader(path: String? = nil, project: String? = nil, user: User?
         }
         return separator + "<a class=\"\(headerButtonClass) crumb\" \(named) href=\"\(escaped("/" + parts[...i].joined(separator: "/") + "/?map"))\">\(label)</a>"
     }.joined()
-    // Szerkesztő: „Vissza” (az előző oldal a böngésző előzményeiből; a szerkesztő szkriptje kezeli, mentés után) és „Fel”
-    // (`up`: a szülőmappa főlapja a szerkesztőben).
-    // `showBack: false`: a szerkesztőt a mappa oldaltérképéről (vagy közvetlenül) nyitották – a Vissza ugyanoda vinne,
-    // mint a bezárás (X), ezért nem jelenik meg.
-    let backButton = editing && !showBack ? "" : editing
-        ? "<button type=\"button\" class=\"\(headerButtonClass) nav-back\" data-nav-back aria-label=\"Vissza\" title=\"Vissza az előző oldalra\">\(uiIcon("left"))</button>"
-        : back.map { "<a class=\"\(headerButtonClass) nav-back\" href=\"\(escaped($0))\" aria-label=\"Vissza\" title=\"Vissza\">\(uiIcon("left"))</a>" } ?? ""
+    // „Vissza” csak a nem szerkesztő lapokon van (`back`); a szerkesztőben 2026-12-15-én megszűnt. „Fel” (`up`): a
+    // szülőmappa főlapja a szerkesztőben.
+    let backButton = back.map { "<a class=\"\(headerButtonClass) nav-back\" href=\"\(escaped($0))\" aria-label=\"Vissza\" title=\"Vissza\">\(uiIcon("left"))</a>" } ?? ""
     // Fel a szerkesztőben: a szülőmappa (főlapja) – csak almappában; a projekt (legfelső) mappájában nincs.
     let parent = backButton + (editing
         ? up.map { "<a class=\"\(headerButtonClass) nav-up\" data-nav-up aria-label=\"Fel\" title=\"Fel: a szülőmappa\" href=\"\(escaped($0))\">\(uiIcon("parent-up"))</a>" } ?? ""
@@ -214,7 +210,7 @@ package func siteHeader(path: String? = nil, project: String? = nil, user: User?
         <\(tag) class="\(navigationClass)">\(menuPlaceholder)<div class="header-left"><nav aria-label="Fő navigáció" class="breadcrumbs">
           <a class="\(headerButtonClass) brand" href="/"><span class="brand-icon" aria-hidden="true"><span></span><span></span><span></span></span>ThinkNodes</a>
           \(crumb)\(parent)
-        </nav></div><div class="header-parent">\(centerAction)</div><div class="header-actions">\(actions)\(appearanceActions)<div class="header-user">\(admin)\(session)</div></div></\(tag)><script defer src="/header-fit.js?v=4"></script>\(logScript)
+        </nav>\(steps)</div><div class="header-parent">\(centerAction)</div><div class="header-actions">\(actions)\(appearanceActions)<div class="header-user">\(admin)\(session)</div></div></\(tag)><script defer src="/header-fit.js?v=4"></script>\(logScript)
         """
 }
 

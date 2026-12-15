@@ -1236,9 +1236,9 @@ img.avatar-photo { border-radius: 50%; object-fit: cover; box-sizing: border-box
 .worksheet-close { left:58px; }
 .worksheet-nav .header-parent:empty { display:none; }
 .editor-root .worksheet-nav .header-parent { order:4; }
-/* Lapléptető (a mappa előző / következő lapja) a szerkesztő fejlécének közepén. */
-.sheet-nav { display:flex; gap:4px; }
-.editor-root .worksheet-nav > .header-parent:has(.sheet-nav) { position:absolute; left:50%; top:0; transform:translateX(-50%); order:0; }
+/* Lapléptető (a mappa előző / következő lapja) a szerkesztő fejlécének bal oldalán, az útvonal (és a Fel) után. */
+.sheet-nav { display:flex; flex:none; gap:4px; }
+.editor-root .worksheet-nav .header-left:has(.sheet-nav) { display:flex; flex-wrap:nowrap; align-items:center; gap:4px; }
 .current-avatar { align-self: center; }
 .avatar-dialog { max-width: calc(100% - 24px); padding: 16px; color: var(--ink); }
 .avatar-dialog::backdrop { background: #18233580; }

@@ -95,6 +95,8 @@ const shapes = {
   act: message => validAct(message),
   // Az interaktív oldalt a felhasználó megérintette (kattintás, billentyű, mező).
   touched: () => true,
+  // Munka az oldalon (kattintás, billentyű, görgő, mező; ritkítva): a szerkesztő ilyenkor nem tétlen.
+  active: () => true,
   // Görgetés a saját sávhoz: a görgetés helye, a dokumentum teljes mérete és a nézetablak (CSS-képpont).
   metrics: message => pair(message.scroll) && pair(message.size) && pair(message.viewport),
   captured: message => text(message.error, 200) ||
@@ -118,7 +120,7 @@ export function escaped(frame) {
   return true;
 }
 
-export function liveFrames({onState = () => {}, onEscape = () => {}, onContext = () => {}, onPointer = () => {}, onWheel = () => {}, onDelete = () => {}, onRects = () => {}, onPicked = () => {}, onNav = () => {}, onMetrics = () => {}, onAct = () => {}, onTouched = () => {}} = {}) {
+export function liveFrames({onState = () => {}, onEscape = () => {}, onContext = () => {}, onPointer = () => {}, onWheel = () => {}, onDelete = () => {}, onRects = () => {}, onPicked = () => {}, onNav = () => {}, onMetrics = () => {}, onAct = () => {}, onTouched = () => {}, onActive = () => {}} = {}) {
   // azonosító → {frame, state: "loading" | "ready", path, loads, waiting: Map(type → [resolve])}
   const frames = new Map();
   const post = (entry, type, body = {}) => entry.frame.contentWindow?.postMessage({tn: 1, type, ...body}, "*");
@@ -142,6 +144,7 @@ export function liveFrames({onState = () => {}, onEscape = () => {}, onContext =
       if (message.type === "metrics") onMetrics(id, message);
       if (message.type === "act") onAct(id, message);
       if (message.type === "touched") onTouched(id);
+      if (message.type === "active") onActive(id);
       const waiting = entry.waiting.get(message.type);
       if (waiting) { entry.waiting.delete(message.type); waiting.forEach(resolve => resolve(message)); }
       return;

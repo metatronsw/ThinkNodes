@@ -1,3 +1,12 @@
+- 2026-12-15 · Struktúra-konténert tartalmazó lapon a mentés és a mások változása is a gyors, csak az érintett dobozokat összefésülő úton megy.
+- 2026-12-15 · Két szerkesztőnél a konténer nem épül újra a régi `.json` szövegből, amíg az új töltődik (eddig a másik módosítása elveszhetett), és a fájl mentése alatt tett újabb változás sem vész el.
+- 2026-12-15 · A `.web` oldalon belüli munka tevékenységnek számít: közben nem indul automatikus képkészítés, és a doboz nem vehető át tétlenség címén.
+- 2026-12-15 · Más oldalváltása egy `.web` dobozban és a `.web` frissítése megvárja a saját húzás, pásztázás, nagyítás végét; a frissített oldalak egyesével töltődnek újra.
+- 2026-12-15 · Filctoll: a rajz 3 helyett 10 mp-ig folytatható, csak utána törli az új vonás az előzőt.
+- 2026-12-15 · A szerkesztő fejlécében az előző / következő lap gomb az útvonal mellé, balra került; a „Vissza az előző oldalra” gomb megszűnt.
+- 2026-12-15 · Elkészült az élő `.web` doboz prezentáció nélküli követésének terve.
+- 2026-12-15 · A húzott konténer (és csoport) a tétlen felhasználó által fogott belső dobozt is viszi: a mentés átveszi a foglalást, a régi gazda értesül.
+- 2026-12-15 · Más által fogott doboz megfogása, húzása és dupla kattintása üzenetet ad (ki fogja, mikor vehető át; húzás közben: amint elengedi), és a konténer húzása is megmondja, ha egy belső doboza miatt nem mozdul.
 - 2026-12-15 · A lapok bélyegképén és előnézetén újra látszanak a fotók (JPEG képdobozok), az 1,5 MB-nál nagyobbak is.
 - 2026-12-15 · A lap rajzába a kimenet méretéhez illő képszint kerül (bélyegkép, közösségi kép, AI-nak adott kép, exportcsomag): a Dark lap bélyegképének forrása 3,2 MB helyett 324 KB, a konvertálása ~1 mp helyett ~0,2 mp.
 - 2026-12-15 · Nagy kijelölt csoport húzása Safariban többszörösére gyorsult (266 doboz: 8 → 45–48, 73 doboz: 19 → 51–54 képkocka/mp), az indulás kb. harmadával–felével rövidebb.

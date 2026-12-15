@@ -11,7 +11,7 @@ import {decodeWorksheet, encodeWorksheet, sharedPart, instanceOwnKeys} from "./w
 import {applyPatch, carryPrints, decodePatch, diffSheet, emptyPatch, encodePatch, forgetPrint, printDifference, printHash, sameContent, sheetPrint, touchedEdges as patchEdges, touchedNodes as patchNodes, warmPrints} from "./sheet-patch.js?v=3";
 import {sharedMouse} from "./mouse.js?v=15";
 import {avatarIcon, cursorSharing, guestName, photoAddress, useAccountCursorSharing, usePhotos} from "./presence.js?v=3";
-import {sharedLaser} from "./laser.js?v=6";
+import {sharedLaser} from "./laser.js?v=7";
 import {csvFromReader, csvToReader, csvTopRow} from "./csv-scroll.js";
 import {clientRect, fontZoom} from "./font-zoom.js";
 import {textFromReader, textToReader} from "./text-scroll.js";
@@ -22,7 +22,7 @@ import {sketchSeed, sketchOutline, sketchPaths, sketchShift, stickyColor} from "
 import {showTooltip, hideTooltip} from "./tooltip.js";
 import "./peer-popup.js?v=3";
 import {justifyRows, justifyShifts} from "./justify.js?v=7";
-import {forfeitNodes, liveConnection, rebaseEntity, rebaseWorksheet, scopedChange} from "./collaboration.js?v=21";
+import {forfeitNodes, liveConnection, rebaseEntity, rebaseWorksheet, scopedChange} from "./collaboration.js?v=22";
 import {worksheetLink, linkIcons, openExternalLink} from "./links.js";
 import {indentLines} from "./text-indent.js?v=1";
 import {centeringShift, commandGhost, commandRows as listCommandRows, completeCommand, duplicateGroups, isolatedBoxes, linesOf, objectKinds, objectsOfKind, parseCommand, shiftSheet, shortestPaths} from "./commands.js?v=13";
@@ -31,8 +31,8 @@ import {hopSplit, isRoutedType, orthoRoute, orthoBox, circuitRoute, splitOrthoPa
 
 import {ancestors, layerOrder, overlapFraction} from "./containers.js?v=33";
 import {glowFilter, glowId, glowMargin, glowVNode} from "./glow.js?v=3";
-import {boxLimits, fitBoxSize, frameAttributes, liveFrames, liveSlots, pageCost, validAct, validSelector} from "./web-live.js?v=3";
-import {captureFrame, forgetStoredPreviews, rasterize, selfContained} from "./web-snapshot.js?v=2";
+import {boxLimits, fitBoxSize, frameAttributes, liveFrames, liveSlots, pageCost, validAct, validSelector} from "./web-live.js?v=4";
+import {captureFrame, forgetStoredPreviews, rasterize, selfContained} from "./web-snapshot.js?v=3";
 import {cellName, columnName, decodeTable, encodeTable, limits as tableLimits} from "./table/table-document.js";
 import {TableEditor} from "./table/table-edit.js";
 import {peerMark, previewRows, renderTable, renderTableEditor, revealActive, tableHeight, tableToolbar, tableWidth} from "./table/table-view.js";
@@ -2662,13 +2662,13 @@ createApp({
     // vonalak mezőit érinti – a helyi lap és a visszavonás alapja objektumonként fésülődik össze, a lap többi részéhez
     // nem nyúl (nincs teljes lapmásolat és ezer dobozos összevetés; a nem érintett dobozok nem rajzolódnak újra).
     // Hamis, ha nem alkalmazható: ekkor a hívó a teljes összefésülést futtatja. Nem alkalmazható lemondott doboznál
-    // (alignForfeited) és élő adatkapcsolatú struktúra-konténer mellett sem (structureTexts), `tnPerf.scopedRebase:
-    // false` pedig kikapcsolja. A `latest` érintett objektumai a hívónál maradnak (a nyugtázott lap részei): a helyi
+    // (alignForfeited), `tnPerf.scopedRebase: false` pedig kikapcsolja. Struktúra-konténeres lapon is ez az út fut
+    // (2026-12-15-ig ott minden változás a teljes lapot fésülte össze): a távoli forrásváltozatokat a hívó jegyzi fel.
+    // A `latest` érintett objektumai a hívónál maradnak (a nyugtázott lap részei): a helyi
     // lapba másolatuk kerül.
     function adoptScoped(base, latest, nodes, edges, trusted) {
       if (perfOptions.scopedRebase === false || forfeited.size || !board.value) return false;
       const raw = toRaw(board.value);
-      if (raw.nodes.some(node => node.structure)) return false;
       const scope = scopedChange(base, latest, nodes, edges, trusted);
       if (!scope) return false;
       const history = {nodes: null, edges: null};
@@ -2782,19 +2782,19 @@ createApp({
       // lap jött – innen a szerver állapota érvényes, az eredeti méret már nem áll vissza.
       for (const id of touched ?? [...peerRects.keys()]) endRect(id, false);
       if (latest.resetRevision > baseline.revision) { discardDrafts(latest); return; }
+      // A más által mentett forrásváltozat nem indít itt szinkront: azt a változtató kliense végzi (structureTexts). Itt,
+      // a lap cseréjével egy lépésben, mert a figyelő a következő mikrofeladatban már lefut.
+      const structureBefore = structureTexts();
       // Különbség (ismert érintett objektumokkal): ha csak meglévő objektumok mezői változtak, elég őket összefésülni.
       if (touched && !rewound && adoptScoped(baseline, latest, touched, touchedEdges, false)) baseline = latest;
       else {
         alignForfeited(baseline);
         forfeited.clear();
         historyBase = rebaseWorksheet(baseline, historyBase, latest);
-        // A más által mentett forrásváltozat nem indít itt szinkront: azt a változtató kliense végzi (structureTexts). Itt,
-        // a lap cseréjével egy lépésben, mert a figyelő a következő mikrofeladatban már lefut.
-        const structureBefore = structureTexts();
         adoptBoard(rebaseWorksheet(baseline, copy(board.value), latest));
-        for (const key of structureTexts()) if (!structureBefore.has(key)) remoteStructureTexts.add(key);
         setBaseline(latest);
       }
+      for (const key of structureTexts()) if (!structureBefore.has(key)) remoteStructureTexts.add(key);
       if ((gesture.value?.nodeID && !nodeMap.value.has(gesture.value.nodeID)) ||
           (gesture.value?.edgeID && !edgeMap.value.has(gesture.value.edgeID))) {
         gesture.value = null;
@@ -3483,7 +3483,20 @@ createApp({
       holdNoticeTimer = setTimeout(() => { if (problem.value === message) problem.value = ""; }, 3000);
     }
     // Más foglalása: ki fogja, és mennyi tétlenség után vehető át tőle magától.
-    const takenNotice = text => holdNotice(text.replace(/\.?$/, ".") + " " + idleSpan() + " tétlenség után automatikusan átveheted.");
+    // Húzás közben (a szerver „éppen mozgatja” válasza) tétlenség után sem vehető át, csak elengedés után.
+    const takenNotice = text => holdNotice(text.replace(/\.?$/, ".") + (text.includes("éppen mozgatja") ? " Amint elengedi, megfoghatod."
+      : " " + idleSpan() + " tétlenség után automatikusan átveheted."));
+    // Más által fogott doboz megfogása, húzása, szerkesztése: üzenet, hogy ki fogja; `true`, ha foglalt. `inside`: a húzott
+    // konténer egyik belső doboza foglalt, ezért a konténer nem mozdul.
+    function heldNotice(id, inside = false) {
+      const mover = grabHolders.value.get(id), name = (mover ?? occupied(id))?.name;
+      if (!mover && !occupied(id)) return false;
+      const who = name ?? "Vendég";
+      if (!inside) takenNotice(who + (mover ? " éppen mozgatja ezt a dobozt." : " már kijelölte ezt a dobozt."));
+      else if (mover) holdNotice(who + " éppen mozgatja a konténer egyik dobozát; amint elengedi, a konténer is húzható.");
+      else holdNotice(who + " kijelölte a konténer egyik dobozát, ezért a konténer most nem húzható. " + idleSpan() + " tétlenség után azt a dobozt átveheted.");
+      return true;
+    }
     // Az átvett kijelölés üzenete: a saját AI ügynök bármikor, más (ember vagy AI ügynöke) tétlenség után veheti át.
     function lostHoldMessage(lost) {
       if (lost.own) return "Az AI ügynök MCP kapcsolattal átvette a szerkesztést, a kijelölést emiatt elvesztetted.";
@@ -3761,10 +3774,7 @@ createApp({
       if (readOnly) { selected.value = id ? {kind: "node", id} : null; return !!id; }
       const ticket = ++selectionRequest;
       if (!online.value) return false;
-      if (id && occupied(id)) {
-        takenNotice(occupied(id).name + " már kijelölte ezt a dobozt.");
-        return false;
-      }
+      if (id && heldNotice(id)) return false;
       if (edge && edgeTaken(edge)) return false;
       try {
         return await enqueue(async () => {
@@ -6309,7 +6319,8 @@ createApp({
         preview.value = {edge: cablePreview(gesture.value.source, initial)};
       }
       capturePointer((cabling ? canvas.value : event.currentTarget), event.pointerId);
-      if (!cabling && !occupied(node.id)) claimGesture(node);
+      // Más fogja: a mozdulat zárolt (nem jelöl ki, nem húz), üzenettel.
+      if (!cabling && !heldNotice(node.id)) claimGesture(node);
       else if (!cabling) gesture.value.locked = true;
     }
 
@@ -6769,7 +6780,13 @@ createApp({
           const position = clampPoint({x: operation.position.x + point.x - operation.initial.x,
             y: operation.position.y + point.y - operation.initial.y});
           if (operation.type === "move") {
-            if (!operation.locked && !operation.group.some(member => occupied(member.id))) {
+            const blocker = operation.group.find(member => occupied(member.id));
+            // A konténer egyik belső dobozát más fogja: mozdulatonként egy üzenet (a saját foglaltságát a megfogás jelzi).
+            if (blocker && blocker.id !== operation.nodeID && !operation.warned) {
+              operation.warned = true;
+              heldNotice(blocker.id, true);
+            }
+            if (!operation.locked && !blocker) {
               const snapped = snapNodePosition(nodeMap.value.get(operation.nodeID), position);
               moveGroupLive(operation, snapped.x-operation.position.x, snapped.y-operation.position.y);
               const current = drawnNode(operation.nodeID).position;
@@ -8273,21 +8290,19 @@ createApp({
       await save();
       if (!dirty.value) location.assign(target);
     }
-    // A fejléc navigációja (Pages.swift siteHeader): „Vissza” – az előző oldal a böngésző előzményeiből (ha nincs: az
-    // oldaltérkép); „Fel” és az útvonal gombjai – sima linkek. Mindegyik előtt mentés, ha van mentetlen változás.
+    // A fejléc navigációja (Pages.swift siteHeader): a „Fel”, a lapléptető és az útvonal gombjai sima linkek. Mindegyik
+    // előtt mentés, ha van mentetlen változás.
     async function headerNavigation(event) {
-      const back = event.target.closest?.("[data-nav-back]"), link = back ? null : event.target.closest?.("a[data-nav-up], a.crumb, a[data-sheet-nav]");
-      if ((!back && !link) || event.button || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+      const link = event.target.closest?.("a[data-nav-up], a.crumb, a[data-sheet-nav]");
+      if (!link || event.button || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
       // A fejléc lapléptetője előadás közben a követőket is viszi (a többi fejléclink – oldaltérkép, Fel – nem).
-      const leading = presenting.value && !!link?.matches("[data-sheet-nav]");
-      if (!back && !dirty.value && !leading) return;
+      const leading = presenting.value && link.matches("[data-sheet-nav]");
+      if (!dirty.value && !leading) return;
       event.preventDefault();
       if (dirty.value) await save();
       if (dirty.value) return;
       if (leading) await presentLeaving(link.href);
-      if (link) location.assign(link.href);
-      else if (history.length > 1) history.back();
-      else location.assign(sitemapAddress);
+      location.assign(link.href);
     }
     onMounted(() => document.querySelector?.(".worksheet-nav")?.addEventListener?.("click", headerNavigation));
     onUnmounted(() => document.querySelector?.(".worksheet-nav")?.removeEventListener?.("click", headerNavigation));
@@ -8448,6 +8463,8 @@ createApp({
       try {
         const text = await (await checked(await fetch(fileURL(path, {source: source ?? undefined, asset})))).text();
         fileTexts.value = new Map(fileTexts.value).set(key, text);
+        // A szövegre váró struktúra-szinkron (structureText) most futhat le.
+        if (awaitedStructureTexts.delete(key)) scheduleStructureSync();
       } catch (error) {
         const next = new Map(fileTexts.value);
         next.delete(key);
@@ -8540,7 +8557,7 @@ createApp({
       if (readOnly) return;
       growNext = grow ? node.id : null;
       entryPoint = at ? {id: node.id, clientX: at.clientX, clientY: at.clientY} : null;
-      if (occupied(node.id) || !online.value) return;
+      if (heldNotice(node.id) || !online.value) return;
       hideTooltip();
       if (!(await selectNode(node.id))) return;
       const current = nodeMap.value.get(node.id);
@@ -9351,7 +9368,7 @@ createApp({
     // Cella nélkül (panel, menü) a szerkesztő az olvasó nézet görgetési helyzetét veszi át.
     async function startTableEdit(node, at = null) {
       if (readOnly) return;
-      if (occupied(node.id) || !online.value) return;
+      if (heldNotice(node.id) || !online.value) return;
       hideTooltip();
       if (!(await selectNode(node.id))) return;
       const current = nodeMap.value.get(node.id);
@@ -9786,7 +9803,7 @@ createApp({
     const nameLimit = 255;
     async function startNameEdit(node) {
       if (readOnly) return;
-      if (occupied(node.id) || !online.value || !isBox(node)) return;
+      if (heldNotice(node.id) || !online.value || !isBox(node)) return;
       hideTooltip();
       finishField();
       if (!(await selectNode(node.id))) return;
@@ -10368,6 +10385,19 @@ createApp({
     // doboz úgy változott, hogy a forrás nem (pl. csak a szabálysora lett átírva, vagy kiürült) – ilyenkor a dobozok a
     // forrásból helyreállnak (writeStructure). `structureLooks`: az utolsó generálás utáni állapot, konténerenként.
     const structureLooks = new Map();
+    // A forrás szövege a szinkronhoz: csak a legfrissebb változat számít. Amíg az töltődik, `null` – a konténer nem
+    // épülhet a régi szövegből újra (chartText a megjelenítéshez addig a régit adja), különben két szerkesztőnél a másik
+    // frissen mentett módosítása visszaállna. A kimaradt szinkron a betöltés után lefut (loadFileText).
+    const awaitedStructureTexts = new Set();
+    function structureText(source) {
+      const key = fileTextKey(source, latestRev(source.file)), text = fileTexts.value.get(key);
+      if (text != null) return text;
+      awaitedStructureTexts.add(key);
+      if (!fileTexts.value.has(key)) queueMicrotask(() => loadFileText(key));
+      return null;
+    }
+    // Éppen visszaírt konténerek: amíg a forrás mentése tart, újabb szinkron nem indul rajtuk.
+    const structureWriting = new Set();
     const structureLook = (sheet, id) => structureDescendants(sheet, id)
       .map(node => node.id + "\u0001" + (node.text ?? "") + "\u0001" + (node.name ?? "") + "\u0001" + (node.nameNote ?? "")).join("\u0002");
     // A forrás felől: a dobozok újraépítése (`force`: akkor is, ha a forrás nem változott – Újragenerálás gomb).
@@ -10378,7 +10408,7 @@ createApp({
       const source = structureSource(container);
       if (!source || textEdit.value === source.id) return false;
       const format = module.structureFormat(source.file.filename ?? source.file.asset, container.structure.kind);
-      const text = format ? chartText(source) : null;
+      const text = format && !structureWriting.has(id) ? structureText(source) : null;
       if (text == null) return false;
       const digest = module.textDigest(text, format);
       if (!force && container.structure.digest === digest) return false;
@@ -10417,7 +10447,7 @@ createApp({
       const source = structureSource(container);
       if (!source || textEdit.value === source.id || isCommonFile(source.file)) return;
       const format = module.structureFormat(source.file.filename ?? source.file.asset, container.structure.kind);
-      const current = format && module.writable(format) ? chartText(source) : null;
+      const current = format && module.writable(format) && !structureWriting.has(id) ? structureText(source) : null;
       if (current == null) return;
       let text;
       try { text = module.boxesSource(sheet.nodes, container.id, {format, previous: current}); } catch (error) {
@@ -10440,14 +10470,27 @@ createApp({
       // Ha közben a forrás is változott (más mentette), a forrás nyer: újragenerálás.
       if (container.structure.digest !== module.textDigest(current, format)) { regenerateStructure(id); return; }
       if (occupied(source.id)) { setStructureStatus(container.id, {error: "A forrásfájlt más szerkeszti; a változás nem íródott vissza."}); return; }
-      container.structure = {...container.structure, digest: module.textDigest(text, format), boxes};
       const rev = latestRev(source.file) + 1;
+      structureWriting.add(id);
+      try {
+        await checked(await fetch(attachmentURL(fileSheet(path, source.file), source.file.asset) + "&from=" + encodeURIComponent(path), {method: "PUT",
+          headers: {"X-CSRF-Token": csrf, "Content-Type": "text/plain; charset=utf-8"}, body: text}));
+      } finally { structureWriting.delete(id); }
+      // A konténer ujjlenyomata és a fájl változatszáma a fájl mentése UTÁN, egyszerre változik: közbeni mentés így nem
+      // viheti ki az új ujjlenyomatot a régi fájlváltozattal (a többieknél az a régi szövegből való újraépítést indítaná).
       fileTexts.value = new Map(fileTexts.value).set(fileTextKey(source, rev), text);
-      await checked(await fetch(attachmentURL(fileSheet(path, source.file), source.file.asset) + "&from=" + encodeURIComponent(path), {method: "PUT",
-        headers: {"X-CSRF-Token": csrf, "Content-Type": "text/plain; charset=utf-8"}, body: text}));
       dropHighlights(fileTextKey(source, rev));
-      const fresh = nodeMap.value.get(source.id);
+      const fresh = nodeMap.value.get(source.id), target = nodeMap.value.get(id);
       if (fresh?.file) fresh.file = {...fresh.file, rev};
+      if (!target?.structure) { modified(); return; }
+      target.structure = {...target.structure, digest: module.textDigest(text, format), boxes};
+      // A mentés alatt tovább módosított dobozok nem épülnek újra a már elavult szövegből: a következő szinkron kiírja őket.
+      let newer = false;
+      try { newer = module.boxesSource(board.value.nodes, id, {format, previous: current}) !== text; } catch (error) {
+        if (!(error instanceof module.StructureError)) throw error;
+        newer = true;
+      }
+      if (newer) { modified(); return; }
       // Az elrendezés a visszaírt forrásból (a szöveg normalizálva, a méretek a tartalomhoz igazodnak).
       regenerateStructure(id, true) || modified();
     }
@@ -10492,7 +10535,7 @@ createApp({
         const source = structureSource(node);
         // A séma, amely szerint az adat ellenőrizve van (checkStructureData): a változása is szinkront indít.
         const rules = source ? schemaFileFor(node) : null;
-        return node.id + "\t" + (source ? fileTextKey(source, latestRev(source.file)) + "\t" + (chartText(source) != null) : "")
+        return node.id + "\t" + (source ? fileTextKey(source, latestRev(source.file)) + "\t" + (fileTexts.value.get(fileTextKey(source, latestRev(source.file))) != null) : "")
           + (rules ? "\t" + fileTextKey(rules, latestRev(rules.file)) + "\t" + (chartText(rules) != null) : "");
       })].join("\n");
     }, (key, old) => {
@@ -10605,7 +10648,7 @@ createApp({
       const source = structureSource(root);
       if (!sheet || !module || !source || !online.value || textEdit.value === source.id) return false;
       const format = module.structureFormat(source.file.filename ?? source.file.asset, root.structure.kind);
-      const text = format ? chartText(source) : null;
+      const text = format && !structureWriting.has(root.id) ? structureText(source) : null;
       if (text == null) return false;
       if (root.structure.digest !== module.textDigest(text, format)) return regenerateStructure(root.id, true);
       const previous = structureDescendants(sheet, root.id);
@@ -10954,8 +10997,9 @@ createApp({
         if (item.link?.kind !== "web" || linkDestination(item.link)?.href !== href) continue;
         if (scripts === "approved" || scripts === "pending") item.webScripts = scripts; else delete item.webScripts;
         dropLocalView(item.id);
-        if (liveStates.has(item.id)) webFrames.reload(item.id);
+        if (liveStates.has(item.id)) heldReloads.add(item.id);
       }
+      releaseHeld();
     }
 
     // Publikus jog a .web mappán (szerver), a doboz `webPublic` mezője a pillangó ikonhoz tükrözi.
@@ -11117,8 +11161,13 @@ createApp({
     // szerkesztőnél indul – nincs mozdulat, és 2,5 mp-e nem volt egér-, görgő- vagy billentyűesemény.
     let lastActivity = 0;
     if (typeof window.addEventListener === "function") for (const type of ["pointerdown", "pointermove", "wheel", "keydown"]) window.addEventListener(type, () => { lastActivity = performance.now(); }, {capture: true, passive: true});
-    const idle = async (calm, step = Math.min(400, calm)) => { do await new Promise(resolve => setTimeout(resolve, step)); while (gesture.value || document.hidden || performance.now() - lastActivity < calm); };
-    const quiet = () => idle(2500);
+    // Az élő weboldalon belüli munka (kattintás, gépelés, egér) a szerkesztő ablakának eseményeiben nem látszik: a híd
+    // jelzi (web-bridge.js `active`, `pointer`). Tevékenység a szerver felé is: a fogott doboz közben nem számít tétlennek.
+    function noteWebActivity() { lastActivity = performance.now(); live.activity(); }
+    // `undisturbed`: amíg egy élő oldal interaktív, az egyáltalán nem sürgős képkészítés nem indul (a főszálat fél–egy mp-re
+    // is megállítaná). A kiszoruló ablak képe (captureLocalView) nem vár erre: addig az ablak a memóriában maradna.
+    const idle = async (calm, undisturbed = false, step = Math.min(400, calm)) => { do await new Promise(resolve => setTimeout(resolve, step)); while (gesture.value || (undisturbed && liveActive.value) || document.hidden || performance.now() - lastActivity < calm); };
+    const quiet = () => idle(2500, true);
     // Automatikus első kép: a betöltött élő ablakról, ha a doboznak nincs képe (vagy a képét törölték az oldaltérképen).
     // Dobozonként legfeljebb háromszor próbálkozik (hiányos kép, hiba); a visszavonás előzményébe nem kerül.
     const autoShots = new Map(), autoPending = new Set();
@@ -11180,11 +11229,46 @@ createApp({
     const ledHere = id => ledLive.value === id || peerLed.has(id);
     watch(() => [...peerLed].filter(id => !occupied(id)), gone => { for (const id of gone) peerLed.delete(id); });
     // `glide`: a görgetés simításának ideje (ms; csak élőben érkező jelzésnél – ébredéskor azonnal áll a helyére).
+    // Oldalbetöltés (a vezető / fogó oldalváltása, a .web frissítése) saját mozdulat alatt nem indul: Safariban az oldal a
+    // szerkesztővel közös szálon töltődik, a húzás és a pásztázás megakadna. A mozdulat vége után, rövid nyugalommal
+    // következik; a frissített oldalak egyesével töltődnek újra.
+    const liveBusy = () => !!gesture.value || liveViewMoving.value;
+    const heldNavs = new Set(), heldReloads = new Set();
+    let reloading = null, reloadTimer = null, heldTimer = null;
+    function releaseHeld() {
+      clearTimeout(heldTimer);
+      heldTimer = null;
+      if (liveBusy()) return;   // a mozdulat végén a figyelő újra hívja
+      for (const id of [...heldNavs]) { heldNavs.delete(id); applyWebNav(id); }
+      if (reloading) return;
+      for (const id of [...heldReloads]) {
+        heldReloads.delete(id);
+        if (!liveStates.has(id)) continue;
+        reloading = id;
+        reloadTimer = setTimeout(() => reloadDone(id), 10000);   // be nem jelentkező oldal ne tartsa fel a többit
+        webFrames.reload(id);
+        return;
+      }
+    }
+    function reloadDone(id) {
+      if (reloading !== id) return;
+      reloading = null;
+      clearTimeout(reloadTimer);
+      if (heldReloads.size) releaseHeld();
+    }
+    watch(liveBusy, busy => {
+      if (busy || (!heldNavs.size && !heldReloads.size)) return;
+      clearTimeout(heldTimer);
+      heldTimer = setTimeout(releaseHeld, 150);
+    });
     function applyWebNav(id, glide = 0) {
       const state = webNavs.get(id), node = nodeMap.value.get(id), base = node && linkDestination(node.link)?.href;
       if (!state || !base || liveStates.get(id) !== "ready") return;
       const here = webFrames.frames.get(id)?.path;
-      if (typeof state.path === "string" && state.path.startsWith(base) && !state.path.includes("..") && here !== state.path) { webFrames.send(id, "goto", {path: state.path}); return; }
+      if (typeof state.path === "string" && state.path.startsWith(base) && !state.path.includes("..") && here !== state.path) {
+        if (liveBusy()) heldNavs.add(id); else webFrames.send(id, "goto", {path: state.path});
+        return;
+      }
       // `at`: a vezető nézetablakának tetején álló elem – eltérő tördelésnél is ugyanaz a rész látszik (web-bridge.js).
       webFrames.send(id, "goto", {scroll: state.scroll, at: state.at, glide: glide || undefined});
     }
@@ -12537,14 +12621,17 @@ createApp({
     const liveTouched = new Set();   // interaktív ablakok, amelyeket a felhasználó azóta megérintett (web-bridge.js `touched`)
     const webFrames = liveFrames({
       onTouched: id => liveTouched.add(id),
+      onActive: noteWebActivity,
       onState: (id, state) => {
         if (state === "sleep") {
           if (navHeld === id) saveLiveView(id);
           wokenWindows.delete(id); wakeTargets.delete(id);
+          heldNavs.delete(id); reloadDone(id);
           if (liveAnchors.has(id)) lastRects.set(id, liveAnchors.get(id));
           liveStates.delete(id); liveAnchors.delete(id); liveScroll.delete(id); return;
         }
         liveStates.set(id, state);
+        if (state !== "loading") reloadDone(id);
         if (state === "failed") allocateLive();
         if (state === "ready") {
           // Minden betöltéskor (aloldalon is) új a híd, és fut: a nyugvó ablak újra megáll (syncLiveRun).
@@ -12600,6 +12687,7 @@ createApp({
       // „aktívnak” tűnne. A menü megnyitása a dobozt kijelöli (openQuickTools).
       // Az egér az oldal fölött (a vászon ilyenkor nem kap egéreseményt): a közös kurzor innen mozog tovább.
       onPointer: (id, point) => {
+        noteWebActivity();
         const frame = webFrames.frames.get(id)?.frame;
         if (!frame) return;
         const box = frame.getBoundingClientRect(), scale = frame.offsetWidth ? box.width / frame.offsetWidth : 1;
@@ -12764,7 +12852,7 @@ createApp({
     function refreshLocalView(id) {
       if (!webZoomPicture || localPending.has(id)) return;
       localPending.add(id);
-      idle(2500).then(() => {
+      idle(2500, true).then(() => {
         localPending.delete(id);
         const node = nodeMap.value.get(id), entry = webFrames.frames.get(id);
         if (!node || !entry || liveActive.value === id || liveStates.get(id) !== "ready" || liveParting.has(id) || livePictured(id)) return;
