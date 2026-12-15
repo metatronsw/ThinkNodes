@@ -42,9 +42,11 @@ const box = (id, distance) => ({id, distance});
   assert.ok(pageCost(0) === 25 && pageCost(undefined) === 25 && pageCost(1000) === 45 && pageCost(1e6) === 250);
 }
 
-// Az iframe attribútumai: homokozó szkripttel, felugró ablak, űrlap és felső navigáció nélkül. Az `allow-same-origin` csak a
+// Az iframe attribútumai: az űrlapot, párbeszédablakot, új lapot és letöltést átengedi (a szerver fejléce dönt a projekt
+// beállítása szerint), a felső ablak navigálását soha. Az `allow-same-origin` csak a
 // Safari CSP-hibáját kerüli meg; az origint a szerver `sandbox` fejléce tartja átlátszatlanul (docs/web-plan.md).
-assert.equal(frameAttributes.sandbox, "allow-scripts allow-same-origin");
+assert.equal(frameAttributes.sandbox, "allow-scripts allow-same-origin allow-forms allow-modals allow-popups allow-popups-to-escape-sandbox allow-downloads");
+assert.equal(frameAttributes.allow, "");
 // Betöltésfigyelő: az átlátszatlan originű oldal címe nem olvasható (rendben); a szerkesztő üres lapja sem gond; olvasható
 // saját originű cím → az ablak kiürül.
 {
@@ -132,7 +134,25 @@ assert.deepStrictEqual(merged.edges.map(edge => edge.target), [{node: "w"}, {nod
   assert.deepStrictEqual(fitBoxSize(10, 10, {web: true}), {width: 64, height: 40}, "alsó korlát");
   assert.deepStrictEqual(fitBoxSize(900, 900, {maxWidth: 500}), {width: 500, height: 900}, "további felső korlát (kép eredeti mérete)");
 }
-const {anchorRatios} = await import("../../Public/web-snapshot.js");
+const {anchorRatios, ownURL} = await import("../../Public/web-snapshot.js");
+
+// A böngészős kép csak a doboz projektjének .web-címeiről tölthet le erőforrást: a letöltés a néző sütijével megy, a kép
+// pedig a közös dobozba kerül (SECURITY.md H5). A projekt neve a szerkesztőtől jön, nem az oldaltól.
+{
+  const before = Object.getOwnPropertyDescriptor(globalThis, "location");
+  Object.defineProperty(globalThis, "location", {value: new URL("https://tn.test/kozos/lap"), configurable: true});
+  const base = "https://tn.test/kozos/al/oldal.web/_tn-assets/public/al/oldal.web/", own = (address, project = "kozos", from = base) => ownURL(address, from, project);
+  assert.equal(own("img/a.png"), base + "img/a.png", "saját fájl");
+  assert.equal(own("../kep.png"), "https://tn.test/kozos/al/oldal.web/_tn-assets/public/al/kep.png", "a projekt fájlja a .web címterén");
+  assert.ok(own("/kozos/masik.web/a.png"), "a projekt másik .web oldala");
+  assert.ok(own("/%C3%A1rv%C3%ADz/x.web/a.png", "árvíz"), "ékezetes projektnév");
+  for (const address of ["/api/preview/titkos", "/api/thumbnail/kozos/lap", "/titkos/x.web/a.png", "/titkos/kep.png", "/kozos/kep.png", "/kozos/x.web", "/api/x.web/a.png",
+    "/kozos/../titkos/x.web/a.png", "/kozos/%2e%2e/titkos/x.web/a.png", "//masik.test/kozos/x.web/a.png", "https://masik.test/kozos/x.web/a.png", "/kozos/.web/a.png", "/%", "blob:https://tn.test/kozos/x.web/a"])
+    assert.equal(own(address), null, "tiltott cím: " + address);
+  assert.equal(own("a.png", "kozos", "https://tn.test/api/preview/"), null, "az oldal hamis alapcíme sem segít");
+  assert.equal(own("img/a.png", null), null, "projekt nélkül semmi");
+  if (before) Object.defineProperty(globalThis, "location", before); else delete globalThis.location;
+}
 assert.deepStrictEqual(anchorRatios({size: [400, 200], rects: {"#a": [40, 20, 100, 50], "#nincs": null}}), {"#a": [.1, .1, .25, .25]});
 assert.deepStrictEqual(anchorRatios({size: [400, 200]}), {});
 

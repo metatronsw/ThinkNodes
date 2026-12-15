@@ -1,4 +1,4 @@
-import {code, isDigit, isLetter, isSpace, isWord} from "./scanner.js?v=2";
+import {code, isDigit, isLetter, isSpace, isWord} from "./scanner.js?v=3";
 
 // JavaScript és JSX (JavaScriptLanguage.swift). A `/` jelről a megelőző szakasz dönt: érték után osztás, egyébként
 // reguláris kifejezés; a `)` a vezérlő zárójel (`if (…)`) után nem érték, a `}` csak objektum után az. Objektumban a
@@ -97,8 +97,10 @@ function scanCode(scanner, depth, jsx) {
 /// JSX-elem (`.jsx`): `<Név attribútum="…" {…}>gyerekek</Név>`, töredék (`<>…</>`) és önzáró (`<Név />`) alakban; a `{…}`
 /// belseje kód. Ha a nyitó címke nincs lezárva, nem JSX (`false`, a pozíció változatlan).
 function element(scanner, depth) {
+  if (!scanner.mayTry) return false;
   const saved = scanner.checkpoint();
   if (!openTag(scanner, depth)) {
+    scanner.spend(scanner.position - saved.position);
     scanner.restore(saved);
     return false;
   }
@@ -186,11 +188,12 @@ export function number(scanner) {
 
 /// `/…/flags` a sor végéig; ha a sorban nincs záró `/`, nem reguláris kifejezés (`false`, a pozíció változatlan).
 function regularExpression(scanner) {
+  if (!scanner.mayTry) return false;
   const start = scanner.position;
   let index = start + 1, inClass = false;
   while (index < scanner.end) {
     const unit = scanner.unit(index);
-    if (unit === NEWLINE) return false;
+    if (unit === NEWLINE) break;
     if (unit === BACKSLASH) { index += 2; continue; }
     if (unit === LBRACKET) inClass = true;
     else if (unit === RBRACKET) inClass = false;
@@ -202,6 +205,7 @@ function regularExpression(scanner) {
     }
     index++;
   }
+  scanner.spend(index - start);
   return false;
 }
 

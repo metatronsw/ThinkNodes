@@ -294,7 +294,7 @@ szerkezeti út (`main > section:nth-of-type(2) > button:nth-of-type(1)`), legfel
 2. `ready` után `document.fonts.ready` és 1,5 mp várakozás (a híd jelzi), majd `capture`.
 3. A híd klónozza a DOM-ot, a számított stílusokat beírja az elemekbe, a `canvas` elemeket `toDataURL`-lel képpé
    cseréli (ha szennyezett, üres hely). A képek, háttérképek és betűk **címét** gyűjti, és küldi: `captured`.
-4. A szerkesztő (azonos origin, sütivel) letölti az erőforrásokat, `data:` URL-re cseréli őket (legfeljebb 200 db és
+4. A szerkesztő (azonos origin, sütivel; 2026-12-16 óta csak a doboz projektjének `.web`-címeiről, `ownURL`) letölti az erőforrásokat, `data:` URL-re cseréli őket (legfeljebb 200 db és
    20 MB), majd SVG `foreignObject`-be csomagolja, `<img>`-be tölti (`blob:`), canvasra rajzolja a 2× sűrűséggel
    (legfeljebb 4096 px; a mai `plan` szabálya), és WebP-t készít (`toBlob`, tartalék PNG).
 5. **Tartalék, ha a canvas szennyezett** (Safari és `foreignObject`): a szerkesztő a letöltött erőforrásokat `data:`

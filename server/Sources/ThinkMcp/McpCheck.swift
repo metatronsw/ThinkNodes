@@ -410,8 +410,8 @@ extension McpServer {
         }
     }
 
-    /// A weboldal fájljaiban talált külső erőforrások (kép, szkript, stíluslap, betű, keret): adminisztrátori jóváhagyásig
-    /// tiltottak (`WebScripts.externalReferences`, ugyanaz a felismerés, mint a jóváhagyásé).
+    /// A weboldal fájljaiban talált külső erőforrások (kép, szkript, stíluslap, betű, keret): csak a projekt engedélyével
+    /// működnek (`WebScripts.externalReferences`, ugyanaz a felismerés, mint a doboz jelzéséé).
     static func externalResources(_ files: [(path: [String], data: Data)]) -> [[String: Any]] {
         var found: [[String: Any]] = []
         for file in files where ["html", "htm", "css", "svg"].contains(((file.path.last ?? "") as NSString).pathExtension.lowercased()) {

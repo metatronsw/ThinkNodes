@@ -110,7 +110,7 @@ extension McpServer {
         var result: [String: Any] = ["path": inside.joined(separator: "/"), "url": origin + made.address, "sheets": report.reportSheets, "files": report.reportFiles]
         if !external.isEmpty { result["external_links"] = Array(Set(external)).sorted() }
         if !report.reportWarnings.isEmpty { result["warnings"] = report.reportWarnings }
-        result["note"] = "Imported as a new folder; web page scripts wait for an administrator's approval."
+        result["note"] = "Imported as a new folder; its web pages follow the web permissions of this project."
         return result
     }
 
@@ -169,7 +169,7 @@ extension McpServer {
                 }
                 do {
                     let info = try store.importWebArchive(archive, named: (web.reference.split(separator: "/").last.map(String.init) ?? "web").replacingOccurrences(of: ".web", with: "") + ".zip",
-                                                          at: made, user: user, unlocks: [], approve: false)
+                                                          at: made, user: user, unlocks: [])
                     references[web.reference] = info.reference
                 } catch { notCopied.append(web.reference); continue }
             }

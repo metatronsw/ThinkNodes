@@ -54,7 +54,7 @@ Ami mindig igaz:
   hálója, ha valaki elront vagy jogtalanul átír valamit).
 - A szerver soha nem tölt le az AI által adott címről. Tartalom csak szövegként (`content`) vagy egyszer használható
   feltöltési címre küldött bájtként érkezhet.
-- Az AI által feltöltött weboldal JavaScriptje soha nem fut jóváhagyás nélkül (4. fejezet).
+- Az AI által feltöltött weboldal csak azt teheti, amit a projekt beállítása enged (4. fejezet).
 
 **Több szerkesztő egy lapon.** Az AI nem fog dobozt. A kijelölt doboz módosításakor (döntés 2026-12-12):
 - a token tulajdonosának (az AI saját felhasználójának) kijelölését az AI mindig átveszi: a módosítás mentődik, a
@@ -250,20 +250,18 @@ ha a felhasználó kéri, és a címet meg kell mondania. `public: false` vissza
 nélkül) minden fájl és weboldal eleve megnyílik belépés nélkül: ezt a `browse` (`project_public: true`, a projektlistában
 `public: true`), a `read_web` és a `set_public` válasza jelzi.
 
-## 4. JavaScript és külső elérés: adminisztrátori jóváhagyás
+## 4. JavaScript és külső elérés: a projekt beállítása
 
-- A weboldal bármely szkriptje (`<script>`, `.js` fájl, `onclick=`-féle eseménykezelő) csak akkor fut, és külső
-  címről (CDN, webbetű, kép, stíluslap) csak akkor tölt be bármit, ha egy adminisztrátor a szerkesztőben jóváhagyta (a
-  weboldal dobozán a `</>` gomb; narancs: jóváhagyásra vár) – a kettő egy jóváhagyás. Addig az oldal szkript és
-  külső forrás nélkül látszik. Külső forrásos oldal képét a szerver nem készíti el (`render_web` hibát ad).
-- A jóváhagyás a pontos tartalomhoz kötött: bármely fájl változása után újra kell.
-- **Projektszintű engedély:** az Admin egy projekt minden weboldalának egyszerre is adhat engedélyt (Admin → Projekt
-  engedélyek → JavaScript). Ilyenkor az MCP-n át írt és módosított oldal is azonnal `approved`, külön jóváhagyás nélkül.
-- **Projektszintű engedély nélkül az MCP-n át érkező oldal soha nem jóváhagyott magától, adminisztrátor tokenjével sem.** (A szerkesztőben az
-  adminisztrátor saját feltöltése eleve jóváhagyott; az AI-é nem, mert a tartalmat nem az adminisztrátor írta.) Az AI
-  nem tud jóváhagyni: nincs rá eszköze.
-- Az eszközök válaszában `scripts`: `none`, `pending` vagy `approved`. `pending` esetén az AI-nak szólnia kell, hogy
-  az oldalt adminisztrátornak kell jóváhagynia.
+- Azt, hogy a projekt weboldalai mit tehetnek, az Admin egyszer állítja be az egész projektnek (Admin → Projekt
+  engedélyek, vagy a projekt beállításainál). Minden mostani, új és módosított oldalra érvényes, az MCP-n át írtakra is.
+  Oldalankénti jóváhagyás nincs, és az AI a beállítást nem módosíthatja: nincs rá eszköze.
+- Az engedélyek neve (`web_permissions` a válaszokban): `scripts` (saját JavaScript), `assets` (külső betű, stílus, kép,
+  média), `libraries` (külső szkript, CDN), `data` (kérés külső címre), `frames` (beágyazott külső oldal), `forms`,
+  `modals`, `popups`, `downloads`, `fullscreen`. A `libraries`, a `data` és a `modals` csak `scripts` mellett hat.
+- A válaszokban `scripts`: `none` (nincs mit engedélyezni), `approved` (minden megengedett, amit az oldal használ) vagy
+  `pending` (valamit a projekt nem enged; a `scripts_note` megnevezi). `pending` esetén az AI-nak szólnia kell, hogy
+  adminisztrátor engedélyezheti. Engedély nélkül az oldal szkript és külső forrás nélkül látszik.
+- Külső forrást ténylegesen töltő oldal képét a szerver nem készíti el (`render_web` hibát ad).
 
 ## 5. Weboldal-doboz: élő, passzív, szerveres kép
 
@@ -464,14 +462,14 @@ Amit az AI az MCP-n át megtehet, és az embernek is értelmes, az a szerkesztő
   jelszavas projekt csomagja az MCP-n át nem készíthető.
 - **`import_sheet`** (`folder`, `name`): egyszer használható feltöltési címet ad; a csomag új mappa lesz a célmappában
   (a csomag lapja a főlapja), foglalt névnél számozott névvel — meglévőt soha nem cserél. Ugyanazok az ellenőrzések
-  futnak, mint a projektimportnál; jelszó, jogosultság, mentett állapot nem jön át, a weboldalak szkriptje jóváhagyásra
-  vár. A csomagból kifelé mutató laplinkek megmaradnak (`external_links`). Titkosított csomagot csak ember importálhat.
+  futnak, mint a projektimportnál; jelszó, jogosultság, mentett állapot nem jön át; a weboldalakra a célprojekt
+  beállítása érvényes. A csomagból kifelé mutató laplinkek megmaradnak (`external_links`). Titkosított csomagot csak ember importálhat.
 - **Áthelyezés más projektbe**: a `move_sheet` / `move_folder` célmappája más projektben is lehet (mindkét projektben
   szerkesztési jog és bekapcsolt AI-hozzáférés kell). Ilyenkor **másolás + az eredeti a forrás projekt lomtárába**
   (ember visszaállíthatja); `copy: true` megtartja az eredetit. A lap a fájljaival (a máshonnan használtakat is
   bemásolva) és weboldalaival együtt megy; a mappa csomagként. A forrás projekt lapjai, amelyek rá mutattak, nem követik:
   a válasz `broken_links` mezője felsorolja őket, a `dry_run: true` előre, mozgatás nélkül. A lapról kifelé mutató
-  laplinkek abszolút címmé válnak (`external_links`). Publikus jog, szkript-jóváhagyás, mentett állapot nem megy át.
+  laplinkek abszolút címmé válnak (`external_links`). Publikus jog, mentett állapot nem megy át; a weboldalakra a célprojekt beállítása érvényes.
 
 ## 11. Korlátok egy helyen
 

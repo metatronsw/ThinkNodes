@@ -586,15 +586,15 @@ input[type="color"] { height: 37px; padding: 3px; cursor: pointer; }
 .permission-settings > summary small { font-weight: 500; }
 .permission-settings[open] { padding-bottom: 6px; border-bottom: 1px solid var(--line); }
 /* Egyszerre legfeljebb öt projekt látszik, a többi görgethető (a várakozó projektek állnak elöl). */
-.permission-list { --permission-row: 56px; --waiting: 0; max-height: calc(5 * var(--permission-row) + var(--waiting) * 18px + 1px); overflow-y: auto; overscroll-behavior: contain; border-block: 1px solid var(--line); }
+.permission-list { --permission-row: 84px; --waiting: 0; max-height: calc(5 * var(--permission-row) + var(--waiting) * 18px + 1px); overflow-y: auto; overscroll-behavior: contain; border-block: 1px solid var(--line); }
 /* A várakozó projekt sora két soros (18 képponttal magasabb); ezek állnak elöl: az öt sor így is kifér. */
 .permission-list:has(> .is-waiting:nth-child(1)) { --waiting: 1; }
 .permission-list:has(> .is-waiting:nth-child(2)) { --waiting: 2; }
 .permission-list:has(> .is-waiting:nth-child(3)) { --waiting: 3; }
 .permission-list:has(> .is-waiting:nth-child(4)) { --waiting: 4; }
 .permission-list:has(> .is-waiting:nth-child(5)) { --waiting: 5; }
-/* Projektenként egy sor: felül a név és a Raszterezés gomb, alatta a várakozó .web oldalak, oldalanként egy sorban
-   (az útvonal és a fájlok balra, a Jóváhagyás gomb jobbra; keskeny panelen a gomb az útvonal alá kerül). */
+/* Projektenként két sor: felül a név és a gombok, alatta a lenyitható részletes beállítás (és a weboldalak, amelyekhez
+   engedély kellene). */
 .permission-row { box-sizing: border-box; min-height: var(--permission-row); padding: 10px 12px; border-bottom: 1px solid var(--line); border-left: 3px solid transparent; }
 .permission-row:nth-child(odd) { background: color-mix(in srgb, var(--ink) 4%, transparent); }
 .permission-row.is-waiting { border-left-color: #d93025; }
@@ -603,19 +603,28 @@ input[type="color"] { height: 37px; padding: 3px; cursor: pointer; }
 .permission-name { flex: 1 1 14rem; min-width: 0; overflow-wrap: anywhere; }
 .permission-waiting { color: #b3261e; font-weight: 600; }
 :root[data-display="dark"] .permission-waiting { color: #ff8a80; }
-.permission-pending > summary { width: fit-content; cursor: pointer; }
-.permission-webs { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 6px; container-type: inline-size; }
-.permission-web { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 6px 14px; margin: 0;
-  padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--paper, transparent); }
+.permission-details { margin-top: 6px; }
+.permission-details > summary { width: fit-content; cursor: pointer; font-size: .85rem; color: var(--muted); }
+.permission-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); gap: 8px 20px; margin: 8px 0 0; }
+.permission-options fieldset { display: grid; align-content: start; gap: 6px; min-width: 0; margin: 0; padding: 0; border: 0; }
+.permission-options legend { padding: 0; margin-bottom: 4px; font-weight: 650; }
+.permission-options input[type="checkbox"] { flex: none; }
+.permission-options > p { grid-column: 1 / -1; margin: 0; font-size: .85rem; }
+.permission-options > .button { justify-self: start; }
+.permission-webs { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 6px; }
+.permission-web { padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--paper, transparent); }
 .permission-web-page { display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
 .permission-web-files { font-size: .8rem; }
-@container (max-width: 30rem) {
-  .permission-web { grid-template-columns: minmax(0, 1fr); }
-  .permission-web > .button { justify-self: start; }
-}
-.permission-buttons { display: flex; flex-wrap: wrap; gap: 6px; }
-.permission-buttons .button.is-on { border-color: #1f7a3d; color: #1f7a3d; }
-:root[data-display="dark"] .permission-buttons .button.is-on { border-color: #7fd69b; color: #7fd69b; }
+.permission-buttons { display: flex; flex-wrap: wrap; gap: 6px 14px; }
+/* A weboldalak engedélyének gyorsgombjai egymáshoz tapadó gombsor (letiltva / belső / minden). */
+.permission-scripts { display: flex; flex-wrap: wrap; align-items: center; row-gap: 4px; }
+.permission-label { display: inline-flex; align-items: center; gap: .35em; margin-inline-end: 8px; font-weight: 600; }
+.permission-scripts .button { border-radius: 0; margin-inline-start: -1px; }
+.permission-scripts .permission-label + .button { border-start-start-radius: 8px; border-end-start-radius: 8px; }
+.permission-scripts .button:last-child { border-start-end-radius: 8px; border-end-end-radius: 8px; }
+.permission-scripts .button.is-on, .permission-scripts .button:focus-visible { position: relative; z-index: 1; }
+.is-on:is(.permission-buttons .button, .permission-scripts .button) { border-color: #1f7a3d; color: #1f7a3d; }
+:root[data-display="dark"] .is-on:is(.permission-buttons .button, .permission-scripts .button) { border-color: #7fd69b; color: #7fd69b; }
 .new-account { margin-top: 15px; }
 .new-account form { margin-top: 10px; }
 .new-account > summary { list-style: none; display: inline-flex; }
@@ -2528,9 +2537,13 @@ svg text { text-rendering: geometricPrecision; }
 /* A gombok oszlopa fix széles: minden gomb egyforma, és a lenyíló űrlap (jelszó, projekt képe) sem szélesíti. */
 .setting-list.with-controls { grid-template-columns: 11.5rem minmax(0, 1fr); }
 .setting-row { display: contents; }
-.setting-control { display: flex; }
+.setting-control { display: flex; flex-wrap: wrap; gap: 4px; }
 .setting-control .button { flex: 1; justify-content: flex-start; }
 .setting-control > .setting-form { display: flex; flex: 1; margin: 0; }
+/* A weboldalak engedélye a teljes szélességet kapja (gyorsgombok, lenyitva a négyzetek), az állapota alatta. */
+.setting-control:has(> .permission-setting), .setting-control:has(> .permission-setting) + .setting-state { grid-column: 1 / -1; }
+.permission-setting { flex: 1; min-width: 0; }
+.permission-setting .button { flex: none; }
 /* Jelszó beállítása: lenyíló kis űrlap a gomb alatt. */
 .setting-password { flex: 1; }
 .setting-password > summary { list-style: none; }

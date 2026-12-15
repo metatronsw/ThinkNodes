@@ -18,8 +18,13 @@ package func escaped(_ value: String) -> String {
 /// md) a saját színezőnkkel (ThinkHighlight) színeződik; a stílus: app.css `.md-github`.
 /// `hardBreaks`: a sima sortörés új sor (a GitHub hozzászólásainak szabálya; a Log bejegyzései és hozzászólásai).
 package func githubMarkdownHTML(_ text: String, hardBreaks: Bool = false) -> String {
-    // A kódblokkok jelölőjének két magánhasználatú karaktere a forrásban nem fordulhat elő.
+    // A jelölő két magánhasználatú karaktere a forrásban nem maradhat meg nyersen.
     let source = text.replacingOccurrences(of: "\u{E000}", with: "\u{FFFD}").replacingOccurrences(of: "\u{E001}", with: "\u{FFFD}")
+    // A kódblokkok jelölője hívásonként véletlen: a forrás (karakterhivatkozással, `&#xE000;` sem) nem állíthat elő ilyet,
+    // így a szövegbe írt jelölő nem sokszorozhatja meg a kódot, és attribútumba sem kerülhet (SECURITY.md H2, A1).
+    let marker = "\u{E000}" + String(UInt64.random(in: 0...UInt64.max), radix: 36) + String(UInt64.random(in: 0...UInt64.max), radix: 36) + ":"
+    // A színezés kerete az egész dokumentumra: az újraolvasott lépések és a színezett bájtok száma (a többi blokk színtelen).
+    var steps = CodeHighlight.stepLimit(source.utf8.count), coloured = 10 * CodeHighlight.colouredLimit
     return gitHubDocument(source) { document, parser, options in
     // Kódblokkok: a tartalom helyére egyedi jelölő kerül (a HTML-kimenet nem változtatja meg), a kész HTML-ben a jelölő
     // helyére a színezett kód.
@@ -33,8 +38,11 @@ package func githubMarkdownHTML(_ text: String, hardBreaks: Bool = false) -> Str
                   let info = cmark_node_get_fence_info(node), let literal = cmark_node_get_literal(node) else { continue }
             let word = String(cString: info).split(whereSeparator: { $0 == " " || $0 == "\t" || $0 == "{" }).first.map { $0.lowercased() } ?? ""
             let ext = ["javascript": "js", "markdown": "md"][word] ?? word
-            guard !ext.isEmpty, CodeHighlight.supports(ext), let html = CodeHighlight.html(String(cString: literal), ext: ext) else { continue }
-            cmark_node_set_literal(node, "\u{E000}\(highlighted.count)\u{E001}")
+            guard !ext.isEmpty, CodeHighlight.supports(ext) else { continue }
+            let code = String(cString: literal)
+            coloured -= code.utf8.count
+            guard coloured >= 0, let html = CodeHighlight.html(code, ext: ext, steps: &steps) else { continue }
+            cmark_node_set_literal(node, marker + "\(highlighted.count)\u{E001}")
             highlighted.append(html)
         }
     }
@@ -42,8 +50,15 @@ package func githubMarkdownHTML(_ text: String, hardBreaks: Bool = false) -> Str
                                            cmark_parser_get_syntax_extensions(parser)) else { return "" }
     defer { free(rendered) }
     var html = String(cString: rendered)
-    for (index, code) in highlighted.enumerated() {
-        html = html.replacingOccurrences(of: "\u{E000}\(index)\u{E001}", with: code)
+    if !highlighted.isEmpty {
+        // Egy menetben: a jelölők mentén darabolva, minden darab elején a blokk sorszáma áll.
+        let pieces = html.components(separatedBy: marker)
+        html = pieces[0]
+        for piece in pieces.dropFirst() {
+            guard let end = piece.firstIndex(of: "\u{E001}"), let index = Int(piece[..<end]), highlighted.indices.contains(index) else { continue }
+            html += highlighted[index]
+            html += piece[piece.index(after: end)...]
+        }
     }
     // A csak képekből álló bekezdés (`md-images`): a képek a teljes szélességben, 16:9-es, legfeljebb 400 px magas
     // helyen (app.css), mint a letöltött SVG-ben (StaticBoxes.swift githubMarkdownSVG) – a kép saját mérete egyikben sem számít.
@@ -79,8 +94,10 @@ package func markdownDocument(_ text: String) -> (html: String, toc: [MarkdownHe
 private let headingTag = try! NSRegularExpression(pattern: #"<h([1-6])>(.*?)</h\1>"#)
 
 /// Csak képeket (esetleg linkbe téve) és közöket / sortöréseket tartalmazó bekezdés a cmark HTML-kimenetében.
+/// Minden ismétlés birtokló (`*+`, `++`), és egy szöveg csak egyféleképpen osztható fel: nincs visszalépés, az idő a
+/// szöveg hosszával arányos (SECURITY.md H1).
 private let imageParagraph = try! NSRegularExpression(
-    pattern: #"<p>((?:\s*(?:<a [^>]*>)?<img [^>]*>(?:</a>)?\s*(?:<br />)?)+\s*)</p>"#)
+    pattern: #"<p>(\s*+(?:(?:<a [^>]*+>)?+<img [^>]*+>(?:</a>)?+\s*+(?:<br />\s*+)?+)++)</p>"#)
 
 /// A GitHub-nézet elemzése (githubMarkdownHTML és a letöltött SVG githubMarkdownSVG-je közös): cmark-gfm a GFM-kiterjesztésekkel
 /// és lábjegyzettel; a `body` a dokumentum gyökerét, az elemzőt és a beállításokat kapja (a hívás után felszabadulnak).

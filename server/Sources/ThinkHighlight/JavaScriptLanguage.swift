@@ -109,8 +109,10 @@ struct JavaScriptLanguage: CodeLanguage {
     /// JSX-elem: `<Név attribútum="…" {…}>gyerekek</Név>`, töredék (`<>…</>`) és önzáró (`<Név />`) alakban; a `{…}`
     /// belseje kód. Ha a nyitó címke nincs lezárva, nem JSX (`false`, a pozíció változatlan).
     private func element(_ scanner: inout CodeScanner, depth: Int) -> Bool {
+        guard scanner.mayTry else { return false }
         let saved = scanner.checkpoint()
         guard openTag(&scanner, depth: depth) else {
+            scanner.spend(scanner.position - saved.position)
             scanner.restore(saved)
             return false
         }
@@ -207,11 +209,12 @@ struct JavaScriptLanguage: CodeLanguage {
 
     /// `/…/flags` a sor végéig; ha a sorban nincs záró `/`, nem reguláris kifejezés (`false`, a pozíció változatlan).
     private func regularExpression(_ scanner: inout CodeScanner) -> Bool {
+        guard scanner.mayTry else { return false }
         let start = scanner.position
         var index = start + 1, inClass = false
         while index < scanner.end {
             let byte = scanner.bytes[index]
-            if byte == UInt8(ascii: "\n") { return false }
+            if byte == UInt8(ascii: "\n") { break }
             if byte == UInt8(ascii: "\\") { index += 2; continue }
             if byte == UInt8(ascii: "[") { inClass = true }
             else if byte == UInt8(ascii: "]") { inClass = false }
@@ -223,6 +226,7 @@ struct JavaScriptLanguage: CodeLanguage {
             }
             index += 1
         }
+        scanner.spend(index - start)
         return false
     }
 

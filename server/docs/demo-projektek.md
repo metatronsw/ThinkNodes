@@ -34,8 +34,8 @@ Minden parancs a `server/` mappából indul. Egyszerre csak egy szerver fusson, 
    ```
 4. Ha végzett, a szerver mehet vissza normál módba.
 
-A `make-demo.py` a szerver leállított állapotában fut, mert a szerver a `.web` jóváhagyásokat a memóriájában tartja, és
-leálláskor visszaírná a régit. A `make-demo.py` mindkét projektet újraírja – a Test nem generált, témánkénti próbamappái (pl. `test/gorgetes`,
+A `make-demo.py` a szerver leállított állapotában fut, mert a futó szerver memóriájában maradt lapok
+felülírhatnák az újakat. A `make-demo.py` mindkét projektet újraírja – a Test nem generált, témánkénti próbamappái (pl. `test/gorgetes`,
 `test/web-live`, a laponkénti beállításaikkal és főlapjukkal együtt) megmaradnak, minden más korábbi tartalom, a szerkesztőben
 tett változások, az előnézetek és a pillanatképek elvesznek. Ezért kell utána mindig a `warm-pages.mjs`.
 
@@ -58,8 +58,8 @@ le nem fut.
 
 | Fájl | Szerepe |
 | --- | --- |
-| `make-demo.py` | Belépési pont: megírja a két projektet, a Chat- és Log-tartalmat, jóváhagyja a Test `.web` mappáit. Paraméter: az adatkönyvtár (alapból `../projects`). |
-| `lib.py` | Közös segédek: `Project`, mappa, lap, doboz, vonal, csomópont, link, fájl, táblázat; `.web` jóváhagyás (`approve_webs`) és takarítás. |
+| `make-demo.py` | Belépési pont: megírja a két projektet, a Chat- és Log-tartalmat, a Test projektben engedélyezi a `.web` oldalak minden lehetőségét. Paraméter: az adatkönyvtár (alapból `../projects`). |
+| `lib.py` | Közös segédek: `Project`, mappa, lap, doboz, vonal, csomópont, link, fájl, táblázat; a `.web` oldalak projektengedélye (`allow_webs`) és takarítás. |
 | `test_project.py` | A Test projekt lapjai és a `perf` mappa. |
 | `demo_project.py` | A ThinkDemo főlap és a `Themes` lapjai. |
 | `manual.py` | A `Manual` mappa: a felületek képe, körülötte a cetlik és a gombokra mutató nyilak; a gyorsbillentyűk táblázatai. |
@@ -87,8 +87,8 @@ le nem fut.
 
 ### `make-demo.py` (projektek)
 
-- Leállított szerverrel fut. A Test projekt két `.web` mappáját jóváhagyja (`projects/.web-approvals.json`), mert a
-  szkriptes `.web` oldal csak jóváhagyással fut.
+- Leállított szerverrel fut. A Test projekt beállításában (`.settings.json`, `webAllow`) mindent engedélyez a `.web`
+  oldalaknak, mert szkriptes `.web` oldal csak a projekt engedélyével fut.
 - A dobozok azonosítója `[a-z0-9-]`, legfeljebb 64 karakter; a doboz mérete 64–4096 × 40–4096; a csomópont 4–128 méretű,
   és legalább két vonal kell hozzá. A doboz `pos` mezője a doboz **közepe**.
 - A szabad végű vonal (az egyik vége a vásznon van) minden doboz mögé kerül. Ezért a Manual nyilai a kép fölött egy
@@ -117,7 +117,7 @@ le nem fut.
   Ha a sajátunk maradt nyitva, be kell zárni; ha egy másik munkameneté, `TN_MULTI=1`-gyel mellette is indítható
   (egyszerre legfeljebb kettő).
 - **Alvó kijelző**: a próbák elakadhatnak; `caffeinate -i node …`.
-- **A `make-demo.py` futó szerver mellett**: a `.web` jóváhagyás elveszhet, és a szerver memóriájában maradt lapok
+- **A `make-demo.py` futó szerver mellett**: a szerver memóriájában maradt lapok
   felülírhatják az újakat. Ilyenkor szerver leállítása, és `make-demo.py` újra.
 - **Teljesítménymérés** a Test projekt `perf` lapjain: `node Tests/Perf/bench-test.mjs CÍMKE` (PERF.md). A `drag`
   forgatókönyv módosítja a lapot; tiszta állapothoz `make-demo.py` újra.

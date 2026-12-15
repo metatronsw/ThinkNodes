@@ -1,7 +1,7 @@
-import {code, isDigit, isLetter, isSpace, isWord} from "./scanner.js?v=2";
-import {cssLanguage} from "./css.js";
-import {javaScriptLanguage} from "./javascript.js?v=2";
-import {jsonLanguage} from "./json.js";
+import {code, isDigit, isLetter, isSpace, isWord} from "./scanner.js?v=3";
+import {cssLanguage} from "./css.js?v=2";
+import {javaScriptLanguage} from "./javascript.js?v=3";
+import {jsonLanguage} from "./json.js?v=2";
 
 // HTML (HTMLLanguage.swift): a `<script>` tartalma JavaScriptként (JSON típusnál JSON-ként), a `<style>` tartalma CSS-ként;
 // a `style="…"` attribútum CSS-ként, az `on…="…"` eseménykezelő JavaScriptként.

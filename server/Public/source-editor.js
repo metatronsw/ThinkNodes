@@ -10,7 +10,7 @@
 // `input` esemény), így a hívó ugyanúgy kezelheti, mint egy `<textarea>`-t.
 // `lines`: soronként rajzol (`<span class="code-line">`), és gépeléskor csak a megváltozott sorokat cseréli – nagy fájlhoz
 // (a .md külön ablaka, md-window.js), ahol a teljes tartalom újraírása leütésenként lassú volna.
-import {highlightHTML, highlightTokens, tokensHTML} from "./highlight/index.js?v=4";
+import {highlightHTML, highlightTokens, tokensHTML} from "./highlight/index.js?v=5";
 
 // Visszavonási lista szerkesztőnként (`key`): a Log minden frissítéskor újraépíti az elemeket, a lista így megmarad.
 const histories = new Map();

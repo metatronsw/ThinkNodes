@@ -1,6 +1,6 @@
 # .web oldalak elkülönítése Safariban – terv
 
-2026-12-03. **Állapot: az A) változat és a szkriptek jóváhagyása (7. rész) elkészült (2026-12-03)**, a B) későbbre marad.
+2026-12-03. **Állapot: az A) változat elkészült (2026-12-03), a weboldalak engedélye projektenként egy beállítás (7. rész, 2026-12-15)**, a B) későbbre marad.
 
 Előzmény: a .web doboz képén Safariban más betű látszott, mint élőben. Az ok egy Safari-hiba: a
 homokozós iframe-ben a .web oldal CSP-je nem érvényes. Ez a terv a biztonsági következményt és a javítás módjait írja le.
@@ -149,45 +149,50 @@ az adatkivitel nyitva marad.
 - Kézzel (`+`): éles szerveren Safariban egy Google-betűs .web oldal élőben és képen is a tartalék betűvel jelenik meg;
   a tulajdonos zárt mappájának fájlja nem jut ki.
 
-## 7. Szkriptes .web csak adminisztrátori jóváhagyással (elkészült, 2026-12-03)
+## 7. A weboldalak engedélyei: egy projekt, egy beállítás (2026-12-15)
 
-Cél: külön domain nélkül korlátozni, hogy nem megbízható szerkesztő futtatható kódot tegyen a nézők elé. A .web oldal
-saját szkriptje csak adminisztrátori jóváhagyás után fut; a 2. rész kockázatai (adatkivitel a bérletes címtérről, külső
-kód) így csak jóváhagyott kódra maradnak.
+Előzmény: 2026-12-03-tól minden szkriptes .web oldalt külön kellett jóváhagyni, a tartalmához kötve. A felhasználó döntése
+(2026-12-15): oldalankénti jóváhagyás nincs; a projektnek egy részletes beállítása van, minden mostani és későbbi oldalra.
 
-**CSP (`WebAsset.response`, `scripts` paraméter):**
-- nem jóváhagyott (vagy szkript nélküli) oldal: `script-src <origin>/web-bridge.js` – csak a szerkesztő hídja, pontos
-  útvonallal; beágyazott szkript, eseménykezelő attribútum, `javascript:` cím, `eval`, saját `.js` nem fut;
-- jóváhagyott oldal: `script-src <origin>/web-bridge.js <origin><a .web mappa tükrözött címe>/ 'unsafe-inline' 'unsafe-eval'`.
-  A `../` hivatkozással elért projektfájlok szkriptként nem futnak (a jóváhagyás után is változhatnak);
-- nem HTML válasz (pl. a .web-be tett, oda navigált SVG) mindig a szigorú változatot kapja;
-- az útvonalas forrás névvel megadott originnel működik; ha a `Host` fejléc érvénytelen, `script-src 'none'`.
+**Engedélyek (`WebPermission`, `Sources/ThinkCore/WebScripts.swift`):** `scripts`, `assets`, `libraries`, `data`, `frames`,
+`forms`, `modals`, `popups`, `downloads`, `fullscreen`. Gyorsgomb: letiltva (üres), belső (`scripts`, `forms`, `modals`),
+minden. Tár: a projekt `.settings.json` `webAllow` mezője; hiánya = még nincs döntés (semmi nem megengedett, és az Admin
+listája jelzi, ha volna mit). A korábbi `webScripts: true` = `scripts`, `assets`, `libraries`, `data`, `frames`. Csak az Admin
+írhatja; projektcsomaggal nem jön át.
 
-**Jóváhagyás (`Sources/ThinkCore/WebScripts.swift`):**
-- kulcs: a .web mappa tartalmi ujjlenyomata – a rejtett fájlokon kívül minden közönséges fájl relatív útvonala és
-  SHA-256-ja (a fájlok hash-e méret / módosítási idő / inode szerint gyorsítótárazott). Bármilyen változás után újra vár;
-  átnevezés, áthelyezés nem számít változásnak;
-- tár: `<adatkönyvtár>/.web-approvals.json` (jóváhagyott ujjlenyomatok: ki, mikor, melyik útvonalon; jóváhagyásra várók).
-  A projektek szerkesztői ide nem írhatnak;
-- felismerés (csak a jelzéshez, a tiltást a CSP adja): `.js` / `.mjs` / `.cjs` / `.wasm` fájl; HTML / SVG / XML fájlban
-  `<script`, `on…=` attribútum, `javascript:` érték; 16 MiB fölötti jelölőnyelvű fájl szkriptesnek számít;
-- HTML kiszolgálásakor mindig friss bejárás (módosítás után azonnal tilt); a lapok olvasásakor (doboz jelzése) 2 mp-es
-  gyorsítótár;
-- adminisztrátor feltöltése (`importWebArchive`, `commitPackage`) eleve jóváhagyott;
-- átállás: az első indításkor (a fájl még nincs) minden meglévő szkriptes .web jóváhagyott lesz (háttérszál).
+**CSP (`WebAsset.response`, `allowed`):**
+- `scripts` nélkül `script-src <origin>/web-bridge.js` – csak a szerkesztő hídja, pontos útvonallal; beágyazott szkript,
+  eseménykezelő attribútum, `javascript:` cím, `eval`, saját `.js` nem fut;
+- `scripts`: a .web mappa tükrözött címe, `'unsafe-inline' 'unsafe-eval'`; a `../` fájlok szkriptként nem futnak;
+- `libraries` → `script-src https:`; `assets` → `style-`, `img-`, `font-`, `media-src https:`; `data` → `connect-src https:
+  wss:` és (űrlappal) `form-action https:`; `frames` → `frame-src https:`;
+- a `sandbox` mindig marad (átlátszatlan origin); `forms`, `modals`, `popups`, `downloads` a megfelelő `allow-…` jelzőt adja.
+  A szerkesztő iframe-jének attribútuma ezeket átengedi, a fejléc a szigorúbb. `allow-top-navigation` soha nincs;
+- `fullscreen`: az iframe `allow="fullscreen *"` attribútuma (a szerkesztőlap `data-web-fullscreen` jelzéséből);
+- nem HTML válasz (pl. oda navigált SVG) mindig a szigorú változatot kapja; érvénytelen `Host` fejlécnél `script-src 'none'`.
 
-**Felület:**
-- a doboz `webScripts` mezője (`approved` / `pending`, olvasáskor a szerver tölti ki): `</>` ikon a link neve előtt
-  (editor.js `renderLinkMarker`, Rendering.swift `linkMarker`), várakozáskor narancs (`#d9822b`);
-- a doboz eszközei: **JavaScript** gomb (`web-scripts`) – adminisztrátornak jóváhagyás (`POST /api/web-approve/<lap>`),
-  utána az élő ablak újratöltődik;
-- adminoldal: **Szkriptes weboldalak** panel (oldal és szkriptfájlok linkje, jóváhagyás a látott ujjlenyomatra:
-  `POST /admin/web-approve`, változott tartalomnál 409); `AdminMessage.Kind.webScripts` a jelvényen.
+**Saját betű és JS-modul:** a böngésző ezeket az átlátszatlan originből süti nélküli CORS-kéréssel tölti (`Origin: null`). A
+.web fájljai erre `Access-Control-Allow-Origin: *` választ kapnak. Védett projektben HTTPS-en a bérlet sütije nem jön meg:
+a betű- és JS-fájlok a kitalálhatatlan bérletcímmel süti nélkül is kiszolgálhatók (`WebPresentationSessions.cookieless`), más
+fájl (HTML, JSON, kép, a .web-en kívüli) nem, rossz sütivel ezek sem.
 
-**Próbák:** Swift (`scriptedWebPagesNeedAdminApproval`, `existingScriptedWebPagesAreApprovedOnce`);
-`Tests/Perf/chrome-web-scripts.mjs`, `Tests/Perf/safari-web-scripts.py` (közös: `web-scripts.js`; tesztmódú szerver,
-a `web-live/js-proba.web` oldalt minden futás újraírja) – mindkét böngészőben: jóváhagyás előtt semmi nem fut, a híd él;
-utána a beágyazott, a fájlbeli, az eseménykezelős és az `eval`-os szkript fut, a `../` szkript nem.
+**Közös használat:** a követő oldalán lejátszott művelet nem nyit párbeszédablakot vagy új lapot, nem tölt le és nem küld
+űrlapot (`web-bridge.js` `recent()`); a `confirm` ott „nem”, a `prompt` üres választ ad, ezért az oldal eltérhet a vezetőétől.
 
-**Nyitott:** jóváhagyás visszavonása nincs (a tartalom módosítása visszaállítja a várakozást); a jóváhagyott kód a néző
-jogával olvashatja a projekt fájljait – a jóváhagyás ezért kódátnézés, nem formalitás.
+**Felismerés (csak jelzés, a tiltást a CSP adja):** `.js` / `.mjs` / `.cjs` / `.wasm` fájl; HTML / SVG / XML fájlban `<script`,
+`on…=`, `javascript:`; külső címről betöltő elem vagy CSS. A szkriptből indított külső kérést, az űrlapot, a letöltést nem
+ismeri fel. A doboz `webScripts` mezője: `approved` (minden megengedett), `pending` (valami nem). A váró lista:
+`<adatkönyvtár>/.web-pending.json`; a régi `.web-approvals.json` nem számít, a szerver nem nyúl hozzá.
+
+**Próbák:** Swift (`webPagesFollowTheProjectPermission`, `externalWebResourcesFollowTheDetailedPermission`,
+`startupScanListsUndecidedWebPages`, `ownFontsAndModulesLoadWithoutTheLeaseCookie`); `Tests/Perf/chrome-web-scripts.mjs`,
+`Tests/Perf/safari-web-scripts.py` (közös: `web-scripts.js`; tesztmódú szerver).
+
+**Korlát:** a szkript a .web mappa saját fájljait olvashatja (CORS csak ezekre; a `../` projektfájl megjeleníthető, de nem
+olvasható ki), és látja, amit a néző az oldalon beír; külső elérés vagy új lap engedélyével ki is viheti. Saját lapon
+megnyitva az oldal „belső” szinten is átléphet külső címre (2026-12-15-én helyben igazolva): a CSP a felső szintű
+navigációt nem tiltja. Részletesen: `SECURITY.md`.
+
+**Letöltés:** a saját fájlra mutató `<a download>` az elkülönített oldalon a böngészőnek idegen cím, ezért megnyitná a
+fájlt; a híd a kattintás idejére `_tn-download` jelet tesz a címbe, a szerver ekkor mellékletként küldi. Engedély nélkül a
+homokozó állítja meg.

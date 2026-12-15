@@ -7,6 +7,25 @@
 (() => {
   "use strict";
   const renderer = window.parent === window && window.__tnRenderer === true;
+  // Saját fájl letöltése (`<a href="adat.csv" download>`): az elkülönített oldalnak a saját szerver is idegen cím, ezért a
+  // böngésző a `download` jelet figyelmen kívül hagyja, és az ablakban megnyitná a fájlt. A kattintás idejére a cím
+  // `_tn-download` jelet kap (a kért fájlnévvel): a szerver mellékletként küldi (WebPresentation.swift). Engedély nélkül a
+  // homokozó a letöltést megállítja.
+  const ownDownload = link => {
+    if (!link.hasAttribute("download") || typeof link.href !== "string") return;
+    let url;
+    try { url = new URL(link.href); } catch { return; }
+    if (url.origin !== new URL(document.baseURI).origin || !url.pathname.includes("/_tn-assets/") || url.searchParams.has("_tn-download")) return;
+    const before = link.getAttribute("href");
+    url.searchParams.set("_tn-download", link.getAttribute("download") || "");
+    link.href = url.href;
+    setTimeout(() => link.setAttribute("href", before), 0);
+  };
+  if (!renderer) window.addEventListener("click", event => {
+    if (event.defaultPrevented) return;
+    const link = event.composedPath().find(one => one instanceof HTMLAnchorElement);
+    if (link) ownDownload(link);
+  });
   if (window.parent === window && !renderer) return;
   const parent = window.parent;
   let started = false;
@@ -414,6 +433,28 @@
     this.inert = true;
     try { return nativeModal.call(this); } finally { this.inert = false; }
   };
+  // Párbeszédablak, új lap, letöltés és űrlap (ha a projekt engedi): a lejátszás nálunk nem nyithat, nem tölthet le és nem
+  // küldhet semmit, csak a vezetőnél. A `confirm` válasza nálunk „nem”, a `prompt`-é üres: ha az oldal ettől mást mutat, az
+  // Újratöltés hozza egyformára.
+  for (const [name, answer] of [["alert", undefined], ["confirm", false], ["prompt", null], ["open", null], ["print", undefined]]) {
+    const native = window[name];
+    if (typeof native === "function") window[name] = function (...parameters) { return recent() ? answer : native.apply(window, parameters); };
+  }
+  const leaves = link => link.hasAttribute("download") || /^_blank$/i.test(link.target);
+  const nativeClick = HTMLElement.prototype.click;
+  HTMLElement.prototype.click = function () {
+    // A dokumentumba be nem tett link (a szokásos letöltési fogás) eseménye nem ér el az ablakig.
+    if (recent() && this instanceof HTMLAnchorElement && !this.isConnected && leaves(this)) return;
+    if (this instanceof HTMLAnchorElement && !this.isConnected) ownDownload(this);
+    return nativeClick.call(this);
+  };
+  window.addEventListener("click", event => {
+    const link = event.isTrusted || !recent() ? null : event.composedPath().find(one => one instanceof HTMLAnchorElement);
+    if (link && leaves(link)) event.preventDefault();
+  });
+  window.addEventListener("submit", event => { if (recent()) event.preventDefault(); });
+  const nativeSubmit = HTMLFormElement.prototype.submit;
+  HTMLFormElement.prototype.submit = function () { if (!recent()) return nativeSubmit.call(this); };
   // Belső elem görgetése a követőnél: a két jelzés közti idő alatt simítva; nagy ugrás azonnal.
   const scrollGlides = new WeakMap();
   function scrollInner(element, [x, y]) {

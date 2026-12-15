@@ -29,11 +29,11 @@
   frames.attach("kep", null);
   frame.remove();
   if (!captured || captured.error) return {error: captured?.error ?? "nincs válasz", state: ready};
-  const whole = await snapshot.selfContained(captured);
+  const whole = await snapshot.selfContained(captured, {project: "test"});
   // Lejárt bérlet: a bérlet azonosítója helyett mindenhol (alap, jelölés, stílusok) egy ismeretlen.
   const lease = captured.base.match(/_tn-assets\/([0-9A-Fa-f-]{36})\//)?.[1];
   const stale = lease ? JSON.parse(JSON.stringify(captured).replaceAll(lease, crypto.randomUUID().toUpperCase())) : captured;
-  const broken = await snapshot.selfContained(stale);
+  const broken = await snapshot.selfContained(stale, {project: "test"});
   return {state: ready, leased: /_tn-assets\/[0-9A-Fa-f-]{36}\//.test(captured.base),
     whole: {resources: whole.resources, missing: whole.missing, embedded: whole.svg.includes("data:image/png")},
     stale: {changed: stale.base !== captured.base, resources: broken.resources, missing: broken.missing, embedded: broken.svg.includes("data:image/png")}};

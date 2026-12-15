@@ -1,5 +1,14 @@
 # Változások
 
+## 2026-12-16 – A weboldalak engedélye projektenként, biztonsági javítások
+
+- **Egy projekt, egy beállítás:** hogy a projekt `.web` oldalai mit tehetnek, azt az Admin egyszer állítja be az egész projektnek (Admin → Projekt engedélyek, vagy a projekt beállításai). Minden mostani és későbbi oldalra érvényes, az AI által készítettekre is.
+- **Három gyorsgomb:** letiltva, belső (JavaScript, űrlap, párbeszédablak), minden. A **Részletes beállítás** alatt tíz engedély külön is választható: JavaScript, űrlap, párbeszédablak, új lap, letöltés, teljes képernyő, és négyféle külső elérés (betű, stílus, kép; szkript, pl. Tailwind; adat; beágyazott oldal).
+- **Teendő frissítés után:** az oldalankénti jóváhagyás megszűnt, a korábban egyenként jóváhagyott oldalak JavaScriptje addig nem fut, amíg az Admin a projektet be nem állítja. Az 1.96-ban egész projektnek adott engedély megmarad.
+- **Saját betű, JavaScript-modul és letöltés** a `.web` mappából az elkülönített oldalon is működik.
+- **Rosszindulatú szöveg, kód vagy link nem akaszthatja meg a szervert;** a `.web` doboz képébe más projekt képe nem kerülhet. Egy dokumentumban legfeljebb kb. 1 MB kód színeződik.
+- **`SECURITY.md`:** a weboldal-engedélyek pontos kockázata, biztonsági átvizsgálás és ellenőrzőlista az éles szerverhez.
+
 ## 2026-12-15 – Élő `.web` doboz közös használata, projektenkénti JavaScript-engedély
 
 - **Élő `.web` doboz közös használata prezentáció nélkül is:** aki a dobozt fogja, annak kattintásai, gépelése, billentyűi és az oldal görgetése (a belső listáké is) a lapot néző többieknél is megjelennek. A később érkező ugyanarra az állapotra áll be; ha ez nem lehetséges pontosan, „Nem teljes állapot” jelzés látszik.

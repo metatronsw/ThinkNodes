@@ -130,8 +130,9 @@ actor LinkPreviews {
         let host = url.host ?? ""
         var meta = Meta(title: host, host: host, image: nil, fetched: Date())
         guard let (page, final) = try? await get(url, limit: 512 * 1024, accept: "text/html") else { return (meta, false) }
-        let html = String(decoding: page, as: UTF8.self)
-        if let title = Self.metaContent(html, ["og:title", "twitter:title"]) ?? Self.titleTag(html) {
+        // Az oldal elemzése a szereplőn (actor) kívül fut: közben a többi előnézet nem vár.
+        let html = await Task.detached { Self.head(String(decoding: page, as: UTF8.self)) }.value
+        if let title = Self.metaContent(html, ["og:title", "twitter:title"]) ?? html.title {
             meta.title = String(Self.decodeEntities(title).trimmingCharacters(in: .whitespacesAndNewlines).prefix(160))
         }
         guard let source = Self.metaContent(html, ["og:image", "og:image:url", "og:image:secure_url", "twitter:image"]),
@@ -273,29 +274,73 @@ actor LinkPreviews {
         return nil   // SVG és más formátum nem (az SVG a saját originünkön szkriptet futtathatna)
     }
 
-    static func metaContent(_ html: String, _ names: [String]) -> String? {
-        let head = String(html.prefix(400_000))
-        for name in names {
-            let escapedName = NSRegularExpression.escapedPattern(for: name)
-            for pattern in [
-                #"<meta[^>]+(?:property|name)\s*=\s*["']"# + escapedName + #"["'][^>]*content\s*=\s*["']([^"']+)["']"#,
-                #"<meta[^>]+content\s*=\s*["']([^"']+)["'][^>]*(?:property|name)\s*=\s*["']"# + escapedName + #"["']"#,
-            ] {
-                if let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]),
-                   let match = regex.firstMatch(in: head, range: NSRange(head.startIndex..., in: head)),
-                   let range = Range(match.range(at: 1), in: head) { return String(head[range]) }
-            }
+    /// A `<meta>` címkék neve (`property` vagy `name`, kisbetűsen) és tartalma, valamint az első `<title>` szövege az oldal
+    /// első 400 000 bájtjából. Egyszer megy végig a szövegen, visszalépés nélkül: az idegen oldal tartalma nem lassíthatja
+    /// (SECURITY.md H4). Több azonos nevű címkéből az első számít.
+    struct Head: Sendable { var meta: [String: String] = [:], title: String? }
+    static func head(_ html: String) -> Head {
+        let bytes = Array(html.utf8.prefix(400_000))
+        var result = Head(), index = 0
+        func space(_ byte: UInt8) -> Bool { byte == 32 || (9...13).contains(byte) }
+        func lower(_ byte: UInt8) -> UInt8 { (65...90).contains(byte) ? byte | 0x20 : byte }
+        func text(_ range: Range<Int>) -> String { String(decoding: bytes[range], as: UTF8.self) }
+        /// A `<` utáni név kis- és nagybetűtől függetlenül, utána nem névkarakter áll.
+        func opens(_ name: StaticString) -> Bool {
+            let count = name.utf8CodeUnitCount
+            guard index + count + 1 < bytes.count else { return false }
+            for offset in 0..<count where lower(bytes[index + 1 + offset]) != name.utf8Start[offset] { return false }
+            let next = bytes[index + 1 + count]
+            return space(next) || next == UInt8(ascii: ">") || next == UInt8(ascii: "/")
         }
-        return nil
+        while index < bytes.count {
+            guard bytes[index] == UInt8(ascii: "<") else { index += 1; continue }
+            if opens("title"), result.title == nil {
+                while index < bytes.count, bytes[index] != UInt8(ascii: ">") { index += 1 }
+                let start = min(index + 1, bytes.count)
+                index = start
+                while index < bytes.count, bytes[index] != UInt8(ascii: "<") { index += 1 }
+                if index > start { result.title = String(text(start..<index).prefix(300)) }
+            } else if opens("meta") {
+                index += 5
+                var name: String?, content: String?
+                while index < bytes.count, bytes[index] != UInt8(ascii: ">") {
+                    if space(bytes[index]) || bytes[index] == UInt8(ascii: "/") || bytes[index] == UInt8(ascii: "=") { index += 1; continue }
+                    let start = index
+                    while index < bytes.count, !space(bytes[index]), bytes[index] != UInt8(ascii: "="), bytes[index] != UInt8(ascii: ">"),
+                          bytes[index] != UInt8(ascii: "/") { index += 1 }
+                    let attribute = start..<index
+                    while index < bytes.count, space(bytes[index]) { index += 1 }
+                    guard index < bytes.count, bytes[index] == UInt8(ascii: "=") else { continue }
+                    index += 1
+                    while index < bytes.count, space(bytes[index]) { index += 1 }
+                    guard index < bytes.count else { break }
+                    let quote = bytes[index], value: Range<Int>
+                    if quote == UInt8(ascii: "\"") || quote == UInt8(ascii: "'") {
+                        index += 1
+                        let from = index
+                        while index < bytes.count, bytes[index] != quote { index += 1 }
+                        value = from..<index
+                        index = min(index + 1, bytes.count)
+                    } else {
+                        let from = index
+                        while index < bytes.count, !space(bytes[index]), bytes[index] != UInt8(ascii: ">") { index += 1 }
+                        value = from..<index
+                    }
+                    guard attribute.count <= 8 else { continue }
+                    switch text(attribute).lowercased() {
+                    case "property", "name": if name == nil, value.count <= 100 { name = text(value).lowercased() }
+                    case "content": if content == nil { content = text(value) }
+                    default: break
+                    }
+                }
+                if let name, let content, !content.isEmpty, result.meta[name] == nil { result.meta[name] = content }
+            } else { index += 1 }
+        }
+        return result
     }
 
-    static func titleTag(_ html: String) -> String? {
-        guard let regex = try? NSRegularExpression(pattern: #"<title[^>]*>([^<]{1,300})</title>"#, options: [.caseInsensitive]) else { return nil }
-        let head = String(html.prefix(400_000))
-        guard let match = regex.firstMatch(in: head, range: NSRange(head.startIndex..., in: head)),
-              let range = Range(match.range(at: 1), in: head) else { return nil }
-        return String(head[range])
-    }
+    /// A felsorolt nevek közül az első, amelyhez van tartalom (a sorrend a fontosság).
+    static func metaContent(_ head: Head, _ names: [String]) -> String? { names.lazy.compactMap { head.meta[$0] }.first }
 
     static func decodeEntities(_ text: String) -> String {
         [("&amp;", "&"), ("&quot;", "\""), ("&#39;", "'"), ("&#x27;", "'"), ("&lt;", "<"), ("&gt;", ">"), ("&nbsp;", " ")]

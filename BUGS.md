@@ -11,6 +11,28 @@ Jelölés – minden tétel ezzel kezdődik:
 - A „Nem teljes állapot” jelzés (200-nál több művelet vagy 64 KB után későn érkezőnél) böngészőben nincs kipróbálva.
 - A szerkesztő fejlécének linkjei (pl. a × bezárás) a vászonra húzva linkdobozt hoznak létre a lapon (a `.web` próbája közben derült ki).
 
+### A weboldalak részletes projektengedélye (2026-12-15; `server/docs/web-plan.md` 7.)
+* „Belső” szinten a saját lapján megnyitott oldal átléphet külső címre, és adatot vihet a címben (Chrome, Safari; `SECURITY.md` K10): keretbe ágyazott megnyitás zárná.
++ Teljes képernyő élő dobozból: az engedély átjut az oldalnak, de maga a váltás a gépi próbaablakban nem nézhető meg.
+- Az új engedélyek közös használatnál, a követőnél (űrlap, párbeszédablak, új lap, letöltés) böngészőben nincsenek kipróbálva, csak ál-böngészős teszttel.
+- `.web` GET-űrlap elküldésekor a beírt adat az aloldal címével a munkalapba mentődik (`webPage`, pl. `kuldve.html?nev=a`).
++ Saját betű és JS-modul védett projektben, HTTPS-en (az éles szerveren): süti nélküli kéréssel kell betöltődnie.
+- Közös használatnál a követő oldala eltérhet, ha az oldal `confirm` / `prompt` válaszától vagy elküldött űrlaptól függ (a követőnél ezek nem futnak); az Újratöltés hozza egyformára.
+
+### Teljes tesztkör (2026-12-15)
+- `arrange-core.mjs` 6 és `gestures.mjs` 31 ellenőrzése hibás; a legutóbbi commiton (7c3a93c) pontosan ugyanezek, tehát nem a `.web`-engedélyek okozzák. A Swift-tesztekből egy bukik (`mcpJunctionsDistributeSplitAndCarryLabels`, szintén korábbi).
+
+### Biztonsági hibák (2026-12-15; részletek, helyek, javaslatok: `SECURITY.md` 3.)
+- K1–K9: ZIP- és csomagkorlátok, jelszópróba-keret, MCP `tasks` idegen szövege, élő jelzések olvasótól, korlátlan névtelen munkamenet, lassú leírásfeldolgozás.
+- A4–A19: alacsony súlyosságú tételek.
+- A linkelőnézet új fejlécolvasója valódi külső oldalakkal nincs kipróbálva (csak tesztekkel).
+- `Tests/Perf/chrome-web-images.mjs` nem indul: a `test/web-live/js-jelzes.thnode` próbalap hiányzik.
+* A2 (olvasó indíthat kötelező előadást) és A3 (a projekt zárolását bármely szerkesztő feloldhatja): szándékos-e.
++ Az éles szerver biztonsági ellenőrzőlistája: `SECURITY.md` 7.
+
+### Projekt beállításai (2026-12-15)
+- Az „AI-hozzáférés kikapcsolása” és a „Szerveres kép engedélyezése” gomb szélesebb az oszlopánál, és rálóg a mellette álló szövegre (Chrome, `.setting-control .button`).
+
 ### Beakadások közös munkánál (2026-12-15; a kódból, böngészőben nem mérve: `server/docs/kozos-munka-akadas-plan.md`)
 - Struktúra-konténer egy belső módosítása két mentést és két visszavonási lépést ad.
 - A négy javítás (gyors összefésülés konténeres lapon, `.web` belső munka jelzése, más oldalváltásának várakoztatása, régi szövegből épülő konténer) böngészőben két felhasználóval nincs kipróbálva; a konténeresek ál-böngészős próbán átmentek.

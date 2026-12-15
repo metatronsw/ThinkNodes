@@ -1168,6 +1168,30 @@ func polygonBoxesRoundTrip(shape: Shape, corners: Int, borderX: String) throws {
     let mixed = githubMarkdownHTML("Szöveg ![kép](a.png) után")
     #expect(!mixed.contains("md-images"))
     #expect(mixed.contains("<img src=\"a.png\""))
+    let breaks = githubMarkdownHTML("![egy](a.png)  \n[![b](b.png)](x) ![c](c.png)")
+    #expect(breaks.contains("<p class=\"md-images\">") && breaks.contains("<br />"))
+}
+
+/// Támadó szándékú forrás: a feldolgozás ideje és a kimenet mérete a forráséval arányos marad (SECURITY.md H1, H2, A1).
+@Test(.timeLimit(.minutes(1))) func githubMarkdownStaysBounded() {
+    // Sok kép egy bekezdésben, a végén szöveg: a képbekezdés mintája nem próbálgathatja végig a közök felosztásait.
+    let images = githubMarkdownHTML(String(repeating: "![a](b) ", count: 5_000) + "vége")
+    #expect(!images.contains("md-images") && images.components(separatedBy: "<img ").count == 5_001)
+    #expect(githubMarkdownHTML(String(repeating: "![a](b) ", count: 5_000)).contains("md-images"))
+    // A szövegbe írt jelölő szöveg marad: nem sokszorozza a kódot, és attribútumba sem ültet HTML-t.
+    let block = "```md\n\" class=\"beszurt\" onmouseover=\"x\n```\n\n"
+    let forged = githubMarkdownHTML(block + "[x](https://a.b \"&#xE000;0&#xE001;\") " + String(repeating: "&#xE000;0&#xE001; \u{E000}0\u{E001} ", count: 200))
+    #expect(forged.components(separatedBy: "beszurt").count == 2 && forged.components(separatedBy: "<pre>").count == 2)
+    #expect(!forged.contains("title=\"\" class"))
+    // Sok kis kódblokk: mindegyik a saját helyén, színezve.
+    let blocks = githubMarkdownHTML((0..<5_000).map { "```js\nlet a\($0)\n```\n" }.joined())
+    #expect(blocks.components(separatedBy: "class=\"hl-k\">let</span>").count == 5_001)
+    #expect(blocks.contains(" a0\n</code>") && blocks.contains(" a4999\n</code>"))
+    // A színezés az egész dokumentumra korlátos: a kimaradó blokk színezés nélkül, de hiánytalanul jelenik meg.
+    let large = "```js\n" + String(repeating: "a(1);\n", count: 15_000) + "```\n"
+    let document = githubMarkdownHTML(String(repeating: large, count: 14))
+    #expect(document.components(separatedBy: "<pre>").count == 15 && document.utf8.count < 60_000_000)
+    _ = githubMarkdownHTML("```jsx\n" + String(repeating: "<a {", count: 4_000) + "\n```")
 }
 
 /// Az új dobozalakok (letört sarkú, levágott sarkú, trapéz, kapszula) és a hullámos vonal rajza (geometry.js párja).

@@ -153,7 +153,7 @@ package struct AdminMessage: Sendable, Equatable {
     package enum Kind: String, Sendable {
         /// Elbírálásra váró hozzáférés-kérelmek (Google-fiókkal).
         case accessRequests
-        /// Jóváhagyásra váró .web oldalak: JavaScript vagy külső elérés (`WebScripts`).
+        /// .web oldalak olyan projektben, amelynek az engedélyéről még nincs döntés (`WebScripts`).
         case webScripts
         /// Kevés a szabad hely az adatmappa lemezén (SystemAlerts).
         case lowDisk
@@ -291,9 +291,16 @@ package struct DocumentPolicy: Codable, Sendable, Equatable {
     /// Csak a projekt beállításában: a projekt .web képei a szerveren készülnek (HeadlessChrome, docs/szerver-raszter-plan.md).
     /// Csak az Admin állítja; a szerverszintű kapcsoló (`SiteSettings.serverRaster`) nélkül hatástalan.
     package var serverRaster: Bool?
-    /// Csak a projekt beállításában: a projekt minden .web oldala futtathat JavaScriptet és elérhet külső címet,
-    /// oldalankénti jóváhagyás nélkül (`WebScripts`). Csak az Admin állítja; projektcsomaggal nem jön át.
-    package var webScripts: Bool?
+    /// Csak a projekt beállításában: mit tehet a projekt minden .web oldala (`WebPermission` nevek). nil: még nincs döntés –
+    /// semmi nem megengedett, és az Admin teendői közt látszik, ha volna mit. Csak az Admin állítja; projektcsomaggal nem jön át.
+    var webAllow: [String]?
+    /// A korábbi (1.96) egyetlen kapcsoló; olvasáskor még számít, íráskor a `webAllow` váltja le.
+    var webScripts: Bool?
+    /// A fenti kettő együtt.
+    package var webPermissions: WebPermission.Set? {
+        get { WebScripts.allowed(names: webAllow, legacy: webScripts) }
+        set { webAllow = newValue.map(WebPermission.names); webScripts = nil }
+    }
     /// Csak a projekt beállításában: a külső AI (MCP, docs/mcp-kozponti-vegpont-plan.md) nem érheti el a projektet.
     /// nil: elérheti (alapból be); a projekt létrehozója és az admin kapcsolja (`ai` művelet).
     package var mcpOff: Bool?
@@ -2847,10 +2854,12 @@ package final class WorksheetStore: @unchecked Sendable {
                 guard user.role == .admin else { throw Abort(.forbidden, reason: "A szerveres raszterezést csak az Admin engedélyezheti.") }
                 next.rules[ctx.project]?.serverRaster = ctx.rules[ctx.project]?.serverRaster == true ? nil : true
             case "scripts":
-                // A projekt minden .web oldalának JavaScriptje és külső elérése (WebScripts): csak az Admin engedélyezheti.
+                // Mit tehetnek a projekt .web oldalai (`WebPermission` nevek vesszővel; üres: semmit): csak az Admin engedélyezheti.
                 guard operation.scope == "project", path.parts.count == 1 else { throw Abort(.badRequest) }
                 guard user.role == .admin else { throw Abort(.forbidden, reason: "A JavaScript használatát csak az Admin engedélyezheti.") }
-                next.rules[ctx.project]?.webScripts = ctx.rules[ctx.project]?.webScripts == true ? nil : true
+                guard let names = operation.value?.split(separator: ",").map(String.init),
+                      names.allSatisfy({ WebPermission(rawValue: $0) != nil }) else { throw Abort(.badRequest) }
+                next.rules[ctx.project]?.webPermissions = WebPermission.parse(names)
             case "ai":
                 // Külső AI (MCP) hozzáférése a projekthez: a projekt létrehozója és az admin kapcsolja (döntés 2026-12-10).
                 guard operation.scope == "project", path.parts.count == 1 else { throw Abort(.badRequest) }
@@ -3332,8 +3341,7 @@ package final class WorksheetStore: @unchecked Sendable {
     }
 
     /// Weboldal-csomag (.zip) feltöltése a munkalap mappájába `név.web` néven; a hivatkozást adja vissza.
-    package func importWebArchive(_ bytes: Data, named filename: String, at path: WorksheetPath, user: User?, unlocks: Set<String>,
-                                  approve: Bool = true) throws -> WebPresentationInfo {
+    package func importWebArchive(_ bytes: Data, named filename: String, at path: WorksheetPath, user: User?, unlocks: Set<String>) throws -> WebPresentationInfo {
         guard bytes.count <= WebArchive.maximumArchive else { throw Abort(.payloadTooLarge, reason: "A ZIP legfeljebb 100 MiB lehet.") }
         guard bytes.starts(with: [0x50, 0x4b, 0x03, 0x04]) else { throw Abort(.unsupportedMediaType, reason: "A fájl nem ZIP.") }
         let directory: URL = try lock.withLock {
@@ -3362,11 +3370,6 @@ package final class WorksheetStore: @unchecked Sendable {
                 try rejectLink(target)
                 if files.fileExists(atPath: target.path) { continue }
                 try files.moveItem(at: site, to: target)
-                // Adminisztrátor feltöltése eleve jóváhagyott (a szkriptjei futnak); `approve: false` (MCP): az AI által
-                // feltöltött oldal szkriptje mindig jóváhagyásra vár.
-                if approve, let user, user.role == .admin {
-                    _ = try? webScripts.approve(target, path: webPath(path.parts[0], reference), by: user.name)
-                }
                 let url = reference.url(in: path.parts[0])
                 return WebPresentationInfo(reference: reference.relativePath, title: reference.name, url: url, preview: url + "_tn-preview",
                     manageable: true, publicWeb: false)
@@ -4512,7 +4515,7 @@ package final class WorksheetStore: @unchecked Sendable {
         let scripts = webScripts.pending().filter { $0.date > seen }.count
         if scripts > 0 {
             messages.append(AdminMessage(kind: .webScripts, count: scripts,
-                                         text: "\(scripts) weboldal vár jóváhagyásra (JavaScript, külső elérés)", link: "/admin#project-permissions"))
+                                         text: "\(scripts) weboldal projektjének engedélye nincs beállítva (JavaScript, külső elérés)", link: "/admin#project-permissions"))
         }
         if let disk = alerts.disk(now: now), SystemAlerts.isLow(disk) {
             messages.append(AdminMessage(kind: .lowDisk, count: 1, text: "Kevés a szabad lemezterület: \(SystemAlerts.describe(disk))", link: "/admin#system"))
@@ -4736,7 +4739,7 @@ package final class WorksheetStore: @unchecked Sendable {
     }
 
     /// Az Admin panel listája: minden projekt (fizikai név, megjelenített név) és az engedélyei (szerveres kép, JavaScript).
-    package func rasterProjects() -> [(name: String, title: String, allowed: Bool, scripts: Bool)] {
+    package func rasterProjects() -> [(name: String, title: String, allowed: Bool, web: WebPermission.Set?)] {
         lock.withLock {
             let names = ((try? files.contentsOfDirectory(atPath: root.path)) ?? []).filter { name in
                 guard !name.hasPrefix("."), !name.hasPrefix("_") else { return false }
@@ -4746,7 +4749,7 @@ package final class WorksheetStore: @unchecked Sendable {
             return names.map { name in
                 let url = root.appendingPathComponent(name).appendingPathComponent(".settings.json")
                 let rule = files.fileExists(atPath: url.path) ? try? readPolicy(url) : nil
-                return (name, rule?.title ?? name, rule?.serverRaster == true, rule?.webScripts == true)
+                return (name, rule?.title ?? name, rule?.serverRaster == true, rule?.webPermissions)
             }.sorted { $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending }
         }
     }
@@ -5331,33 +5334,12 @@ extension WorksheetStore {
         return (found.asset, found.directory, found.publicRead, scripts)
     }
 
-    /// Szkriptes .web jóváhagyása (csak adminisztrátor). `expected`: a látott ujjlenyomat (ha közben változott: 409).
-    @discardableResult
-    package func approveWeb(project: String, reference: WebPresentationReference, user: User, unlocks: Set<String>,
-                            expected: String? = nil) throws -> WebScripts.Status {
-        guard user.role == .admin else { throw Abort(.forbidden) }
-        let directory: URL = try lock.withLock {
-            guard let context = try webContext(project: project, reference: reference, user: user, unlocks: unlocks) else { throw Abort(.notFound) }
-            return context.directory
-        }
-        return try webScripts.approve(directory, path: webPath(project, reference), by: user.name, expected: expected)
-    }
-
-    /// Jóváhagyás az adatkönyvtárhoz képesti útvonal szerint (adminoldal: `projekt/mappa/név.web`).
-    @discardableResult
-    package func approveWeb(path: String, user: User, expected: String?) throws -> WebScripts.Status {
-        let parts = path.split(separator: "/").map(String.init)
-        guard parts.count >= 2, let reference = try? WebPresentationReference(parts.dropFirst().joined(separator: "/")) else { throw Abort(.badRequest) }
-        return try approveWeb(project: parts[0], reference: reference, user: user, unlocks: [], expected: expected)
-    }
-
-    /// Jóváhagyott .web oldal, amely külső címről tölt be erőforrást (CDN, betű, kép): a szerveres kép (HeadlessChrome,
+    /// .web oldal, amely ténylegesen külső címről tölt be erőforrást (a projekt engedi): a szerveres kép (HeadlessChrome,
     /// csak a saját szerver felé kapcsolódhat) nem adná vissza hűen, ezért a képet a böngésző készíti. A hívó a jogot már
     /// ellenőrizte.
     package func webNeedsNetwork(project: String, reference: WebPresentationReference) -> Bool {
         let directory = root.appendingPathComponent(project).appendingPathComponent(reference.relativePath)
-        let status = webScripts.status(of: directory, path: webPath(project, reference))
-        return status.approved && status.external
+        return webScripts.status(of: directory, path: webPath(project, reference)).external
     }
 
     /// A .web mappa útvonala az adatkönyvtárhoz képest (`WebScripts` kulcsa).

@@ -8,11 +8,13 @@
 // fel, csak a Safari-hibát kerüli meg: `allow-same-origin` nélküli homokozós iframe-ben a Safari (18.6) a CSP-t nem
 // érvényesíti – az oldal külső címeket is elérne (docs/web-plan.md). Védőkorlát: saját lap nem tölthető be iframe-be
 // (a szerver minden más válaszára `frame-ancestors 'none'`), és ha mégis saját originű dokumentum kerülne az ablakba,
-// a betöltésfigyelő (`escaped`) azonnal kiüríti. Felugró ablak, űrlapküldés és a felső ablak navigálása sincs. A `name` (az oldalban
+// a betöltésfigyelő (`escaped`) azonnal kiüríti. A felső ablak navigálása soha nincs. Az űrlap, a
+// párbeszédablak, az új lap és a letöltés itt át van engedve, de csak akkor működik, ha a projekt beállítása szerint a
+// szerver fejléce is engedi (WebPermission; a kettő közül a szigorúbb számít). A teljes képernyőt az `allow` adja (editor.js). A `name` (az oldalban
 // `window.name`, aloldalra lépve is megmarad) jelzi a hídnak már betöltéskor, hogy a szerkesztőben fut: a natív
 // görgetősávot rögtön elrejti (web-bridge.js hideScrollbars), mielőtt a böngésző létrehozná.
 export const frameName = "tn-live";
-export const frameAttributes = {sandbox: "allow-scripts allow-same-origin", allow: "", referrerpolicy: "no-referrer", loading: "eager", name: frameName};
+export const frameAttributes = {sandbox: "allow-scripts allow-same-origin allow-forms allow-modals allow-popups allow-popups-to-escape-sandbox allow-downloads", allow: "", referrerpolicy: "no-referrer", loading: "eager", name: frameName};
 
 // --- A doboz méretkorlátja (a szerver párja: DrawingModel.swift `Idea.sizeFits`). Általában 64–4096 × 40–4096; a .web
 // doboz hosszú, keskeny oldalhoz tovább nyúlhat: a hosszabb oldala legfeljebb 16 000 (a WebP-kép oldala legfeljebb 16 383),

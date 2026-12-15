@@ -1,5 +1,5 @@
-import {code, isDigit, isLetter, isSpace, isWord} from "./scanner.js?v=2";
-import {number} from "./javascript.js?v=2";
+import {code, isDigit, isLetter, isSpace, isWord} from "./scanner.js?v=3";
+import {number} from "./javascript.js?v=3";
 
 // Swift (SwiftLanguage.swift). A `/` érték után osztás, egyébként reguláris kifejezés kezdete lehet (`/…/`, `#/…/#`).
 const keywords = new Set(["Any", "Self", "any", "as", "associatedtype", "async", "await", "borrowing", "break", "case", "catch", "class", "consuming",
@@ -39,7 +39,8 @@ function scanCode(scanner, depth) {
     else if (unit === SLASH && !wasValue && regularExpression(scanner, 0)) { /* /…/ */ }
     else if (unit === HASH) {
       let hashes = 0;
-      while (scanner.peek(hashes) === HASH) hashes++;
+      if (scanner.mayTry) while (scanner.peek(hashes) === HASH) hashes++;
+      if (hashes > 1) scanner.spend(hashes);
       if (scanner.peek(hashes) === DQ) {
         string(scanner, hashes, depth);
       } else if (scanner.peek(hashes) === SLASH && regularExpression(scanner, hashes)) {
@@ -94,12 +95,13 @@ function scanCode(scanner, depth) {
 /// Reguláris kifejezés: `/…/` (a `/` után nem állhat szóköz, egy soros) vagy `#/…/#` (`hashes` darab `#`, több soros is
 /// lehet). Ha nincs lezárva, nem reguláris kifejezés (`false`, a pozíció változatlan).
 function regularExpression(scanner, hashes) {
+  if (!scanner.mayTry) return false;
   const start = scanner.position, open = start + hashes + 1;
   if (hashes === 0 && (open >= scanner.end || isSpace(scanner.unit(open)))) return false;
   let index = open, inClass = false;
   while (index < scanner.end) {
     const unit = scanner.unit(index);
-    if (unit === NEWLINE && hashes === 0) return false;
+    if (unit === NEWLINE && hashes === 0) break;
     if (unit === BACKSLASH) { index += 2; continue; }
     if (unit === LBRACKET) inClass = true;
     else if (unit === RBRACKET) inClass = false;
@@ -107,7 +109,7 @@ function regularExpression(scanner, hashes) {
       let closing = 0;
       while (closing < hashes && scanner.unit(index + 1 + closing) === HASH) closing++;
       if (closing === hashes) {
-        if (hashes === 0 && isSpace(scanner.unit(index - 1))) return false;
+        if (hashes === 0 && isSpace(scanner.unit(index - 1))) break;
         scanner.position = Math.min(index + 1 + hashes, scanner.end);
         scanner.mark("s", start);
         return true;
@@ -115,6 +117,7 @@ function regularExpression(scanner, hashes) {
     }
     index++;
   }
+  scanner.spend(index - start);
   return false;
 }
 

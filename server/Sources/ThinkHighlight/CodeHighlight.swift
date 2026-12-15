@@ -46,10 +46,20 @@ package struct CodeScanner {
     /// Az olvasás vége: a forrás vége, beágyazott nyelvnél (HTML-ben `<script>`, `<style>`) a beágyazott rész vége.
     package private(set) var end: Int
 
-    package init(_ text: String) {
+    /// Ennyi bájt olvasható még újra sikertelen próba után (le nem zárt JSX-címke, reguláris kifejezés, kiemelés, link).
+    /// Ha elfogyott, a próbák azonnal sikertelenek: a színezés ideje így a forrás hosszával arányos (SECURITY.md H3).
+    package private(set) var steps: Int
+
+    package init(_ text: String, steps: Int? = nil) {
         bytes = Array(text.utf8)
         end = bytes.count
+        self.steps = steps ?? CodeHighlight.stepLimit(bytes.count)
     }
+
+    /// Van-e még keret előreolvasó próbára.
+    package var mayTry: Bool { steps > 0 }
+    /// Sikertelen próba: `count` bájtot újra kell olvasni.
+    package mutating func spend(_ count: Int) { steps -= max(1, count) }
 
     /// Beágyazott nyelv: a `limit` pozícióig a másik nyelv elemzője olvas, utána az olvasó ott folytatja.
     package mutating func scan(_ language: any CodeLanguage, until limit: Int) {
@@ -182,6 +192,9 @@ package enum CodeHighlight {
     /// E fölött (bájt) a szakaszok már nem kapnak színt: a vásznon a sok ezer `<span>` lassítja a nagyítást.
     package static let colouredLimit = 100_000
 
+    /// Az újraolvasás kerete (CodeScanner.steps) egy `length` bájtos forráshoz; valódi kód ennek töredékét használja.
+    package static func stepLimit(_ length: Int) -> Int { 65_536 + 16 * length }
+
     package static func supports(_ ext: String) -> Bool { byExtension[ext.lowercased()] != nil }
 
     package static func tokens(_ text: String, ext: String) -> [CodeToken]? {
@@ -193,9 +206,16 @@ package enum CodeHighlight {
 
     /// A forrás HTML-ként, a szakaszok `<span class="hl-…">` elemekben; `nil`, ha a kiterjesztéshez nincs nyelv.
     package static func html(_ text: String, ext: String) -> String? {
+        var steps = stepLimit(text.utf8.count)
+        return html(text, ext: ext, steps: &steps)
+    }
+
+    /// Több blokk közös újraolvasási keretével (`steps`: a maradék).
+    package static func html(_ text: String, ext: String, steps: inout Int) -> String? {
         guard let language = byExtension[ext.lowercased()] else { return nil }
-        var scanner = CodeScanner(text)
+        var scanner = CodeScanner(text, steps: steps)
         language.scan(&scanner)
+        steps = scanner.steps
         let bytes = scanner.bytes
         var output = [UInt8]()
         output.reserveCapacity(bytes.count + bytes.count / 2)

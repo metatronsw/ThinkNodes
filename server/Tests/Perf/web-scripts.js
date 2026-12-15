@@ -1,7 +1,7 @@
-// Szkriptes .web jóváhagyás-próba a szerkesztő oldalán (chrome-web-scripts.mjs; docs/web-plan.md C) rész). Kifejezés,
-// amely ígéretet ad: {before, after}. A `web-live` projekt `js-proba.web` oldala jóváhagyás előtt (csak a híd fut), majd
-// a szerkesztő API-ján át jóváhagyva (a .web saját szkriptjei futnak, a `../` szkript nem). Tesztmódú szerver kell
-// (minden munkamenet adminisztrátor-tesztelő).
+// Szkriptes .web engedély-próba a szerkesztő oldalán (chrome-web-scripts.mjs; docs/web-plan.md). Kifejezés, amely ígéretet
+// ad: {before, allowed, after}. A `test` projekt `web-live/js-proba.web` oldala letiltott projektben (csak a híd fut), majd a
+// projekt beállításával engedélyezve (a .web saját szkriptjei futnak, a `../` szkript nem). Tesztmódú szerver kell
+// (minden munkamenet adminisztrátor-tesztelő); a végén a Test projektben minden engedélyezve marad, mint a make-demo.py után.
 (async () => {
   const live = await import("/web-live.js");
   const states = {};
@@ -24,11 +24,12 @@
     return {state: readyState, bridge: !!captured, static: markup.includes("static-ok"),
             ran: markers.filter(marker => markup.includes(marker))};
   };
-  const before = await run("before");
   const csrf = document.querySelector("#editor").dataset.csrf;
-  const response = await fetch("/api/web-approve/test/web-live/web-live", {method: "POST",
-    headers: {"Content-Type": "application/json", "X-CSRF-Token": csrf}, body: JSON.stringify({reference: "web-live/js-proba.web"})});
-  const approval = {status: response.status, body: await response.text()};
+  const allow = value => fetch("/api/document-form/test", {method: "POST", body: new URLSearchParams({action: "scripts", value, csrf})})
+    .then(response => ({status: response.status, failed: response.url.includes("err=")}));
+  await allow("");
+  const before = await run("before");
+  const allowed = await allow("scripts,assets,libraries,data,frames,forms,modals,popups,downloads,fullscreen");
   const after = await run("after");
-  return {before, approval, after};
+  return {before, allowed, after};
 })()

@@ -63,8 +63,15 @@ const cases = [];
 for (const [ext, list] of Object.entries(sources)) for (const source of [...list, ...broken]) cases.push({ext, source});
 const samples = ["sample.json", "sample.css", "sample.js", "sample.swift", "sample.html", "sample.md"];
 
+// Ismétlődő, le nem zárt jelek: az újraolvasás kerete (CodeScanner steps) nélkül exponenciális vagy négyzetes idejűek
+// (SECURITY.md H3). A keret elfogyása után is egyezik a két oldal.
+const floods = [["jsx", "<a {", 3000], ["jsx", "<a b={<c>{", 3000], ["jsx", "<a {<b/>", 3000], ["js", "/[", 40000], ["js", "`${", 20000], ["swift", "/a[", 30000], ["swift", "#/[", 30000],
+  ["swift", "#", 60000], ["swift", '"\\(', 20000], ["md", "[", 60000], ["md", "[a](", 30000], ["md", "*a ", 30000], ["md", "~~a ", 30000], ["md", "<!--", 20000], ["md", "`a``b```c````d", 8000],
+  ["md", "http://a" + ")".repeat(5000) + " ", 12], ["html", "<a b='", 20000], ["css", "a{b:c(", 20000]];
+
 function measure() {
   return {
+    floods: floods.map(item => { const list = marks(item[1].repeat(item[2]), item[0]); return {ext: item[0], source: item[1], count: item[2], marks: list.length, checksum: checksum(list)}; }),
     cases: cases.map(({ext, source}) => ({ext, source, marks: marks(source, ext)})),
     samples: samples.map(file => {
       const list = marks(readFileSync(new URL("../Fixtures/highlight/" + file, import.meta.url), "utf8"), file.split(".").pop());
@@ -94,5 +101,6 @@ if (process.argv.includes("--write")) {
   assert.equal(measured.cases.length, expected.cases.length, "Az esetek száma eltér: --write, majd a Swift-teszt");
   measured.cases.forEach((item, index) => assert.deepEqual(item, expected.cases[index], item.ext + ": " + JSON.stringify(item.source.slice(0, 60))));
   assert.deepEqual(measured.samples, expected.samples);
+  assert.deepEqual(measured.floods, expected.floods);
   passed("Passed highlight parity (" + measured.cases.length + " cases, " + measured.samples.length + " sample files).");
 }

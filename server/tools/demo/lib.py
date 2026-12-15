@@ -2,7 +2,7 @@
 
 A munkalap formátuma: docs/node-types.md, Sources/ThinkRender/DrawingModel.swift. A doboz `pos` mezője a doboz KÖZEPE.
 """
-import hashlib, json, math, os, shutil, uuid
+import json, math, os, shutil, uuid
 
 NS = uuid.UUID("6f1f5c1e-7d1a-4c35-9a3e-2f4f0c0de001")
 CREATED = 818000000.0
@@ -238,67 +238,18 @@ class Project:
             json.dump(settings, h, ensure_ascii=False, indent=1)
 
 
-# --- .web jóváhagyás (Sources/ThinkCore/WebScripts.swift ujjlenyomata) ---
+# --- .web engedély: a projekt beállítása (Sources/ThinkCore/WebScripts.swift, WebPermission) ---
 
-def web_fingerprint(directory):
-    entries = []
-    for base, dirs, files in os.walk(directory):
-        dirs[:] = [d for d in dirs if not d.startswith(".")]
-        for name in files:
-            if name.startswith("."): continue
-            full = os.path.join(base, name)
-            entries.append((os.path.relpath(full, directory).replace(os.sep, "/"), full))
-    entries.sort()
-    digest = hashlib.sha256()
-    for rel, full in entries:
-        digest.update((rel + "\0" + hashlib.sha256(open(full, "rb").read()).hexdigest() + "\n").encode("utf-8"))
-    return digest.hexdigest()
+WEB_PERMISSIONS = ["scripts", "assets", "libraries", "data", "frames", "forms", "modals", "popups", "downloads", "fullscreen"]
 
 
-def approve_webs(data_root, paths, by="admin", date=1796400000.0):
-    """A .web mappák jóváhagyása (a szerver leállított állapotában írandó: a szerver memóriában tartja)."""
-    file = os.path.join(data_root, ".web-approvals.json")
-    try:
-        saved = json.load(open(file))
-    except Exception:
-        saved = {"approved": [], "pending": []}
-    # A már nem létező mappák jóváhagyása kikerül (törölt projektek).
-    saved["approved"] = [a for a in saved["approved"] if os.path.isdir(os.path.join(data_root, a["path"]))]
-    saved["pending"] = [p for p in saved["pending"] if os.path.isdir(os.path.join(data_root, p["path"]))]
-    for path in paths:
-        fp = web_fingerprint(os.path.join(data_root, path))
-        saved["approved"] = [a for a in saved["approved"] if a["path"] != path and a["fingerprint"] != fp]
-        saved["approved"].append({"by": by, "date": date, "fingerprint": fp, "path": path})
-        saved["pending"] = [p for p in saved["pending"] if p["path"] != path]
-    with open(file, "w") as h:
-        json.dump(saved, h, indent=2, sort_keys=True)
-
-
-# --- táblázat ---
-
-def col_name(c):
-    s = ""
-    n = c + 1
-    while n > 0:
-        n, r = divmod(n - 1, 26)
-        s = chr(65 + r) + s
-    return s
-
-
-def table(id, name, rows, styles=None, widths=None, header_rows=1, cells_extra=None):
-    """rows: soronként a cellák listája; cella: érték, vagy {"v":..,"f":..,"s":..}."""
-    cells = {}
-    for r, row in enumerate(rows):
-        for c, value in enumerate(row):
-            if value is None or value == "": continue
-            key = col_name(c) + str(r + 1)
-            cells[key] = value if isinstance(value, dict) else {"v": value}
-    if cells_extra: cells.update(cells_extra)
-    doc = {"format": "thinknodes-table", "version": 1, "id": id, "name": name,
-           "size": {"rows": len(rows), "cols": max(len(r) for r in rows)}, "grid": True,
-           "header": {"rows": header_rows, "cols": 0}, "styles": styles or [{}], "cells": cells}
-    if widths: doc["cols"] = {col_name(i): {"w": w} for i, w in enumerate(widths) if w}
-    return json.dumps(doc, ensure_ascii=False, indent=1)
+def allow_webs(project_directory, permissions=WEB_PERMISSIONS):
+    """Mit tehetnek a projekt .web oldalai (a projekt .settings.json fájljában)."""
+    file = os.path.join(project_directory, ".settings.json")
+    with open(file, encoding="utf-8") as h: settings = json.load(h)
+    settings.pop("webScripts", None)
+    settings["webAllow"] = permissions
+    with open(file, "w", encoding="utf-8") as h: json.dump(settings, h, ensure_ascii=False, indent=1)
 
 
 def prune_web_state(data_root):

@@ -34,14 +34,14 @@ const main = "w-reszponziv";
 const A = await launch(), B = await launch(), io = input(A);
 try {
   console.log("== 1. Megnyitás: minden betölt, a kép magától elkészül");
-  // A próbaoldalak saját szkriptjei (számláló, jelzés a próbának) csak jóváhagyva futnak (tesztmódú szerveren a
-  // szerkesztő API-ján át); a jóváhagyás újratölti az oldalakat, ezért utána a lap újra megnyílik.
+  // A próbaoldalak saját szkriptjei (számláló, jelzés a próbának) csak a projekt engedélyével futnak (tesztmódú
+  // szerveren állítható); a beállítás újratölti az oldalakat, ezért utána a lap újra megnyílik.
   await open(A);
-  const approved = await A.js(`(async () => { const csrf = document.querySelector("#editor").dataset.csrf, out = [];
-    for (const reference of ["web-live/statikus.web", "web-live/animalt.web", "web-live/reszponziv.web"]) out.push((await fetch("/api/web-approve/test/web-live/web-live", {method: "POST",
-      headers: {"Content-Type": "application/json", "X-CSRF-Token": csrf}, body: JSON.stringify({reference})})).status);
-    return out.join(); })()`);
-  check("a próbaoldalak szkriptjei jóváhagyva", approved === "200,200,200", approved);
+  const approved = await A.js(`(async () => { const csrf = document.querySelector("#editor").dataset.csrf;
+    const response = await fetch("/api/document-form/test", {method: "POST", body: new URLSearchParams({action: "scripts", csrf,
+      value: "scripts,assets,libraries,data,frames,forms,modals,popups,downloads,fullscreen"})});
+    return response.ok && !response.url.includes("err="); })()`);
+  check("a próbaoldalak szkriptjei engedélyezve", approved === true, approved);
   await open(A); await io.move(30, 600);
   let now;
   const ready = await until(async () => { now = await state(A); const all = Object.values(now.states); return all.length === 4 && all.every(entry => entry.state === "ready"); });

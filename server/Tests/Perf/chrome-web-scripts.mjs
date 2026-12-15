@@ -1,7 +1,6 @@
-// Szkriptes .web jóváhagyás Chrome-ban (docs/web-plan.md C) rész), CSP bekapcsolva (chrome.mjs alapból kikapcsolja).
+// Szkriptes .web: a projekt engedélye Chrome-ban (docs/web-plan.md C) rész), CSP bekapcsolva (chrome.mjs alapból kikapcsolja).
 //   node Tests/Perf/chrome-web-scripts.mjs      (tesztmódú szerver a 8888-on: thinknodes-debug-test, `web-live` projekt)
-// A próbaoldalt (projects/test/web-live/js-proba.web) minden futás újraírja egyedi tartalommal, így jóváhagyás előtt
-// mindig jóváhagyásra vár.
+// A próbaoldalt (projects/test/web-live/js-proba.web) minden futás újraírja egyedi tartalommal.
 import {mkdirSync, readFileSync, writeFileSync} from "node:fs";
 import {launch, sleep, editorURL} from "./chrome.mjs";
 
@@ -29,12 +28,12 @@ try {
   const result = await chrome.js(readFileSync(new URL("./web-scripts.js", import.meta.url), "utf8"));
   console.log(JSON.stringify(result, null, 2));
   const checks = [
-    ["jóváhagyás előtt a híd él", result.before.bridge && result.before.static],
-    ["jóváhagyás előtt semmi nem fut (beágyazott, fájl, kezelő, eval, ../)", result.before.ran.length === 0],
-    ["a jóváhagyás sikerül", result.approval.status === 200 && result.approval.body.includes("approved")],
-    ["jóváhagyás után a híd él", result.after.bridge && result.after.static],
-    ["jóváhagyás után fut: beágyazott, fájl, kezelő, eval", ["inline-ran", "file-ran", "handler-ran", "eval-ran"].every(m => result.after.ran.includes(m))],
-    ["jóváhagyás után sem fut a .web mappán kívüli (../) szkript", !result.after.ran.includes("outside-ran")],
+    ["letiltva a híd él", result.before.bridge && result.before.static],
+    ["letiltva semmi nem fut (beágyazott, fájl, kezelő, eval, ../)", result.before.ran.length === 0],
+    ["a projekt beállítása sikerül", result.allowed.status === 200 && !result.allowed.failed],
+    ["engedélyezve a híd él", result.after.bridge && result.after.static],
+    ["engedélyezve fut: beágyazott, fájl, kezelő, eval", ["inline-ran", "file-ran", "handler-ran", "eval-ran"].every(m => result.after.ran.includes(m))],
+    ["engedélyezve sem fut a .web mappán kívüli (../) szkript", !result.after.ran.includes("outside-ran")],
   ];
   for (const [name, ok] of checks) console.log((ok ? "ok    " : "HIBA  ") + name);
   process.exitCode = checks.every(([, ok]) => ok) ? 0 : 1;

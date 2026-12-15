@@ -1,3 +1,12 @@
+- 2026-12-16 · Biztonság: a szövegfeldolgozó, a kódszínező és a linkelőnézet rosszindulatú tartalommal sem akasztható meg (`SECURITY.md` H1–H4, A1).
+- 2026-12-16 · Biztonság: a böngészőben készülő `.web`-képbe más projekt képe nem kerülhet (`SECURITY.md` H5).
+- 2026-12-15 · Biztonsági átvizsgálás: `SECURITY.md` (a `.web`-engedélyek pontos kockázata, talált hibák, ellenőrzött védelmek, éles ellenőrzőlista).
+- 2026-12-15 · A `.web` oldal szkriptje a projekt többi fájljának tartalmát nem olvashatja ki, csak a saját mappájáét.
+- 2026-12-15 · `.web` oldalon a saját fájlra mutató letöltés (`<a download>`) letölti a fájlt, ha a projekt engedi.
+- 2026-12-15 · A weboldalak engedélyei kipróbálva Chrome-ban és Safariban (letiltva, belső, minden, egyedi; Admin és projektbeállítás).
+- 2026-12-15 · A részletes engedélyek jelölőnégyzetei a kétsoros feliratnál sem mennek össze.
+- 2026-12-15 · A weboldalak engedélye projektenként egy részletes beállítás (JavaScript, űrlap, párbeszédablak, új lap, letöltés, teljes képernyő, négyféle külső elérés); az oldalankénti jóváhagyás megszűnt.
+- 2026-12-15 · A `.web` mappába tett betűk és JS-modulok kiszolgálása az elkülönített oldalnak (CORS).
 - 2026-12-15 · Élő `.web` doboz: ha a vezető Esc-kel zár be egy felugró ablakot vagy menüt, a követőknél is bezárul.
 - 2026-12-15 · Élő `.web` közös használata kipróbálva két felhasználóval Chrome-ban, vendéggel, valamint Safariban vezetőként és követőként.
 - 2026-12-15 · Admin → Projekt engedélyek: jóváhagyásra váró (magasabb) sorokkal is öt teljes projekt fér ki.

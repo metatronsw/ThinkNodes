@@ -27,11 +27,13 @@ function page({scripts = []} = {}) {
     contains(other) { return other === this; }
     appendChild() {}
     getBoundingClientRect() { return {left: 0, top: 0, width: 100, height: 100}; }
-    dispatchEvent(event) { event.target = this; log.push([this.id, event.type, event.key ?? event.value ?? ""]); windowTarget.emit(event); this.emit(event); return !event.defaultPrevented; }
+    dispatchEvent(event) { event.target = this; event.composedPath = () => [this]; log.push([this.id, event.type, event.key ?? event.value ?? ""]); windowTarget.emit(event); this.emit(event); return !event.defaultPrevented; }
   }
-  class HTMLElement extends Element { focus() { log.push([this.id, "nativefocus", ""]); } }
+  class HTMLElement extends Element { focus() { log.push([this.id, "nativefocus", ""]); } click() { this.dispatchEvent(new MouseEvent("click", {bubbles: true})); } }
   class HTMLInputElement extends HTMLElement { #value = ""; type = "text"; get value() { return this.#value; } set value(next) { this.#value = next; } }
   class HTMLDialogElement extends HTMLElement { open = false; showModal() { this.open = true; } close() { this.open = false; } }
+  class HTMLAnchorElement extends HTMLElement { hasAttribute(key) { return key in this.attributes; } }
+  class HTMLFormElement extends HTMLElement { submit() { requests.push("submit " + this.id); } }
   class HTMLTextAreaElement extends HTMLElement {} class HTMLSelectElement extends HTMLElement {} class HTMLMediaElement extends HTMLElement {} class SVGElement extends Element {}
   const elements = new Map();
   const add = (Kind, id, name, fields, attributes = {}) => { const element = new Kind(id, name, fields); if (fields) Object.assign(element, fields); element.attributes = attributes; elements.set(id, element); return element; };
@@ -47,11 +49,12 @@ function page({scripts = []} = {}) {
   const location = {pathname: "/p/a.web/", search: "", host: "localhost:8888", reload() {}, assign() {}};
   class Request {}
   const navigator = {sendBeacon: () => { requests.push("beacon"); return true; }};
-  const context = {console, performance, URL, WeakMap, Event, MouseEvent, KeyboardEvent, FocusEvent, PointerEvent, Element, HTMLElement, HTMLInputElement, HTMLTextAreaElement, HTMLDialogElement,
+  const context = {console, performance, URL, WeakMap, Event, MouseEvent, KeyboardEvent, FocusEvent, PointerEvent, Element, HTMLElement, HTMLInputElement, HTMLTextAreaElement, HTMLDialogElement, HTMLAnchorElement, HTMLFormElement,
     HTMLSelectElement, HTMLMediaElement, SVGElement, XMLHttpRequest, WebSocket, Request, navigator, document, location, parent, name: "", innerWidth: 100, innerHeight: 100, scrollX: 0, scrollY: 0,
     ResizeObserver: class { observe() {} disconnect() {} }, MutationObserver: class { observe() {} disconnect() {} },
     setTimeout, clearTimeout, setInterval, clearInterval, requestAnimationFrame: run => setTimeout(() => run(performance.now()), 16), cancelAnimationFrame: clearTimeout, getComputedStyle: () => ({}),
     fetch: (address, options) => { requests.push("fetch " + (options?.method ?? "GET")); return Promise.resolve({}); },
+    confirm: () => { requests.push("confirm"); return true; }, open: address => { requests.push("open " + address); return {}; },
     addEventListener: (type, run) => windowTarget.addEventListener(type, run), removeEventListener() {}, scrollTo() {}};
   context.window = context;
   vm.runInContext(source, vm.createContext(context));
@@ -59,7 +62,7 @@ function page({scripts = []} = {}) {
   tell({type: "hello"});
   return {context, add, log, sent, requests, tell, HTMLInputElement, HTMLElement,
     acts: () => sent.filter(message => message.type === "act"),
-    user(type, target, fields = {}) { const event = {type, target, isTrusted: true, defaultPrevented: false, detail: 1, clientX: 50, clientY: 50, preventDefault() { this.defaultPrevented = true; }, stopImmediatePropagation() {}, ...fields}; windowTarget.emit(event); return event; }};
+    user(type, target, fields = {}) { const event = {type, target, isTrusted: true, defaultPrevented: false, detail: 1, clientX: 50, clientY: 50, preventDefault() { this.defaultPrevented = true; }, stopImmediatePropagation() {}, composedPath: () => [target], ...fields}; windowTarget.emit(event); return event; }};
 }
 
 {
@@ -174,9 +177,37 @@ function page({scripts = []} = {}) {
   follow.tell(escape); await pause(20);
   assert.equal(dialog.open, false, "lejátszott Esc bezárja a felugró ablakot");
   assert.equal(follow.sent.some(message => message.type === "escape"), false, "lejátszott Esc nem lépteti ki a követőt");
+  // Párbeszédablak, új lap, letöltés, űrlap: a lejátszás után a követőnél nem indul el; saját művelet után igen.
+  const form = follow.add(follow.context.HTMLFormElement, "urlap", "form");
+  const link = follow.add(follow.context.HTMLAnchorElement, "uj", "a", {target: "_blank"});
+  const file = follow.add(follow.context.HTMLAnchorElement, "fajl", "a", {target: "", isConnected: false}, {download: ""});
+  const submitEvent = () => new follow.context.Event("submit", {bubbles: true, cancelable: true});
+  const quiet = follow.requests.length, linkEvent = new follow.context.MouseEvent("click");
+  assert.deepStrictEqual([follow.context.confirm("Mehet?"), follow.context.open("/x")], [false, null], "lejátszás után nincs párbeszédablak és új lap");
+  form.submit(); link.dispatchEvent(linkEvent);
+  const logged = follow.log.length;
+  file.click();
+  assert.deepStrictEqual([follow.requests.length - quiet, form.dispatchEvent(submitEvent()), linkEvent.defaultPrevented, follow.log.slice(logged).some(([id]) => id === "fajl")],
+    [0, false, true, false], "lejátszás után nincs űrlapküldés, új lapos link és letöltés");
   follow.user("pointerdown", button);
+  form.submit();
+  assert.deepStrictEqual([follow.context.confirm("Mehet?"), form.dispatchEvent(submitEvent()), follow.requests.at(-1), follow.requests.includes("submit urlap")], [true, true, "confirm", true], "saját művelet után minden megy");
   follow.context.fetch("/kuld", {method: "POST"});
   assert.equal(follow.requests.at(-1), "fetch POST", "saját művelet után a kérések mennek");
+  // Saját fájl letöltése: a cím a kattintás idejére letöltési jelet kap, utána visszaáll; külső cím és sima link nem változik.
+  const anchor = (id, href, attributes = {}) => {
+    const one = follow.add(follow.context.HTMLAnchorElement, id, "a", {target: ""}, {href, ...attributes});
+    let full = new URL(href, "http://localhost:8888/p/a.web/_tn-assets/public/a.web/").href;
+    Object.defineProperty(one, "href", {get: () => full, set: value => { full = value; }});
+    one.setAttribute = (key, value) => { one.attributes[key] = value; if (key === "href") full = new URL(value, "http://localhost:8888/p/a.web/_tn-assets/public/a.web/").href; };
+    return one;
+  };
+  const own = anchor("sajat", "adat.csv", {download: "lista.csv"}), outer = anchor("kulso", "https://example.com/a.csv", {download: ""}), plain = anchor("sima", "adat.csv");
+  for (const one of [own, outer, plain]) one.dispatchEvent(new follow.context.MouseEvent("click", {isTrusted: true}));
+  assert.deepStrictEqual([own.href, outer.href, plain.href], ["http://localhost:8888/p/a.web/_tn-assets/public/a.web/adat.csv?_tn-download=lista.csv",
+    "https://example.com/a.csv", "http://localhost:8888/p/a.web/_tn-assets/public/a.web/adat.csv"], "csak a saját fájl letöltése kap jelet");
+  await pause(5);
+  assert.equal(own.attributes.href, "adat.csv", "a kattintás után a cím visszaáll");
   // Belső görgetés: simítva a helyére áll, nagy ugrás azonnal.
   const list = follow.add(follow.HTMLElement, "lista", "div", {scrollLeft: 0, scrollTop: 0, clientWidth: 100, clientHeight: 100});
   list.scrollTo = ({left, top}) => { list.scrollLeft = left; list.scrollTop = top; };

@@ -240,12 +240,13 @@ struct MarkdownLanguage: CodeLanguage {
 
     /// Link vagy kép a `[` (képnél a `!`) helyén: a feldolgozott rész vége.
     private static func link(_ scanner: inout CodeScanner, _ start: Int, _ open: Int, _ stop: Int) -> Int {
+        guard scanner.mayTry else { return open + 1 }
         let close = bracketEnd(scanner, open, stop)
-        guard close >= 0 else { return open + 1 }
+        guard close >= 0 else { scanner.spend(stop - open); return open + 1 }
         let after = close + 1
         if unit(scanner, after) == lparen {
             let end = parenEnd(scanner, after, stop)
-            guard end >= 0 else { return open + 1 }
+            guard end >= 0 else { scanner.spend(stop - open); return open + 1 }
             put(&scanner, .punctuation, start, open + 1)
             put(&scanner, .name, open + 1, close)
             put(&scanner, .punctuation, close, after + 1)
@@ -263,7 +264,7 @@ struct MarkdownLanguage: CodeLanguage {
         }
         if unit(scanner, after) == lbracket {
             let reference = bracketEnd(scanner, after, stop)
-            guard reference >= 0 else { return open + 1 }
+            guard reference >= 0 else { scanner.spend(stop - open); return open + 1 }
             put(&scanner, .punctuation, start, open + 1)
             put(&scanner, .name, open + 1, close)
             put(&scanner, .punctuation, close, after + 1)
@@ -271,6 +272,7 @@ struct MarkdownLanguage: CodeLanguage {
             put(&scanner, .punctuation, reference, reference + 1)
             return reference + 1
         }
+        scanner.spend(close - open)
         return open + 1
     }
 
@@ -281,6 +283,7 @@ struct MarkdownLanguage: CodeLanguage {
         // Nyitó jel: utána nem szóköz; `_` szó belsejében nem nyit.
         if open >= stop || isBlank(unit(scanner, open)) { return open }
         if byte == underscore, start > 0, unit(scanner, start - 1).isWord { return open }
+        guard scanner.mayTry else { return open }
         var index = open + 1
         while index < stop {
             let next = unit(scanner, index)
@@ -296,17 +299,20 @@ struct MarkdownLanguage: CodeLanguage {
             }
             index += closeLength
         }
+        scanner.spend(stop - open)
         return open
     }
 
     /// `<` helyén: autolink (`<https://…>`, `<név@hely>`), HTML-megjegyzés vagy -címke. A feldolgozott rész vége.
     private static func angle(_ scanner: inout CodeScanner, _ start: Int, _ stop: Int) -> Int {
         if scanner.starts(with: "<!--", at: start) {
+            guard scanner.mayTry else { return start + 1 }
             var index = start + 4
             while index + 3 <= stop {
                 if scanner.starts(with: "-->", at: index) { put(&scanner, .comment, start, index + 3); return index + 3 }
                 index += 1
             }
+            scanner.spend(stop - start)
             return start + 1
         }
         var end = start + 1
@@ -342,13 +348,15 @@ struct MarkdownLanguage: CodeLanguage {
     private static func bareURL(_ scanner: inout CodeScanner, _ start: Int, _ stop: Int) -> Int {
         var end = start
         while end < stop, !isBlank(unit(scanner, end)), unit(scanner, end) != lt { end += 1 }
+        // A nyitó és záró zárójelek különbsége a [start, end) részen; a levágott írásjelek közt csak `)` változtat rajta.
+        var balance = 0
+        for index in start..<end { balance += unit(scanner, index) == lparen ? 1 : unit(scanner, index) == rparen ? -1 : 0 }
         while end > start {
             let last = unit(scanner, end - 1)
             if last == rparen {
                 // A záró zárójel csak akkor marad, ha a címben van nyitó párja.
-                var balance = 0
-                for index in start..<end { balance += unit(scanner, index) == lparen ? 1 : unit(scanner, index) == rparen ? -1 : 0 }
                 if balance >= 0 { break }
+                balance += 1
             } else if !trailing.contains(last) { break }
             end -= 1
         }
@@ -367,14 +375,14 @@ struct MarkdownLanguage: CodeLanguage {
             } else if byte == backtick {
                 // Beágyazott kód: a nyitó jelsorral pontosan egyező hosszú záró jelsorig, ugyanabban a sorban.
                 let length = run(scanner, index, stop, backtick)
-                var close = -1, next = index + length
+                var close = -1, next = scanner.mayTry ? index + length : stop
                 while next < stop {
                     guard unit(scanner, next) == backtick else { next += 1; continue }
                     let closeLength = run(scanner, next, stop, backtick)
                     if closeLength == length { close = next; break }
                     next += closeLength
                 }
-                guard close >= 0 else { index += length; continue }
+                guard close >= 0 else { scanner.spend(stop - index); index += length; continue }
                 put(&scanner, .punctuation, index, index + length)
                 put(&scanner, .string, index + length, close)
                 put(&scanner, .punctuation, close, close + length)

@@ -7,64 +7,97 @@ import Darwin
 import Glibc
 #endif
 
-/// .web oldalak adminisztrátori jóváhagyása: JavaScript és külső elérés (egy beállítás, 2026-12-12).
+/// Mit tehetnek egy projekt .web oldalai (2026-12-15): **egy projekt, egy beállítás** – minden mostani, későbbi és módosított
+/// oldalra, minden munkalapon. Oldalankénti jóváhagyás nincs. Az adminisztrátor állítja (`DocumentPolicy.webAllow`).
+/// A nyers érték a beállításfájlba és az űrlapokba kerül, ne változzon.
+package enum WebPermission: String, CaseIterable, Sendable {
+    /// Az oldal saját JavaScriptje (a .web mappából, beágyazva, eseménykezelőben).
+    case scripts
+    /// Külső stíluslap, betű, kép, média.
+    case assets
+    /// Külső szkript (CDN, pl. Tailwind); JavaScript nélkül nincs értelme.
+    case libraries
+    /// Kérés külső címre (API, WebSocket, űrlap küldése kifelé); JavaScript nélkül nincs értelme.
+    case data
+    /// Beágyazott külső oldal (iframe).
+    case frames
+    /// Űrlap küldése.
+    case forms
+    /// `alert`, `confirm`, `prompt`; JavaScript nélkül nincs értelme.
+    case modals
+    /// Új lap nyitása (`target="_blank"`, `window.open`).
+    case popups
+    /// Letöltés.
+    case downloads
+    /// Teljes képernyő.
+    case fullscreen
+
+    package typealias Set = Swift.Set<WebPermission>
+    /// Belső: JavaScript, űrlap, párbeszédablak; külső forrás nélkül (saját lapon megnyitva az oldal átléphet külső címre).
+    package static let own: Set = [.scripts, .forms, .modals]
+    package static let all = Set(allCases)
+    /// A korábbi, egyetlen kapcsolós projektengedély (`webScripts: true`) tartalma.
+    static let legacy: Set = [.scripts, .assets, .libraries, .data, .frames]
+
+    /// A tárolt nevekből; az ismeretlen név kimarad. JavaScript nélkül a csak vele értelmes engedélyek is.
+    package static func parse(_ names: [String]) -> Set {
+        let set = Set(names.compactMap(WebPermission.init(rawValue:)))
+        return set.contains(.scripts) ? set : set.subtracting([.libraries, .data, .modals])
+    }
+    /// Állandó sorrendű nevek a beállításfájlba.
+    package static func names(_ set: Set) -> [String] { allCases.filter(set.contains).map(\.rawValue) }
+}
+
+/// A .web oldalak és a projektjük engedélye: mit használ egy oldal, és ebből mi nincs megengedve.
 ///
-/// - Jóváhagyásra vár minden .web oldal, amelyben szkript van, vagy amely külső címről tölt be erőforrást (CDN-szkript,
-///   pl. Tailwind; külső stíluslap, betű, kép, `@import`, `url(https://…)`). A jóváhagyott oldal a saját szkriptjein túl
-///   külső (`https:`) szkriptet, stíluslapot, betűt, képet, médiát, keretet is betölthet, és külső címre kérést küldhet
-///   (`WebAsset.response`, `external`). Nem jóváhagyott oldalon minden külső forrás tilos.
-///
-/// - A jóváhagyás kulcsa a .web mappa **tartalmi ujjlenyomata**: a rejtett fájlokon kívül minden közönséges fájl
-///   relatív útvonala és SHA-256-ja. Ha bármelyik fájl változik (új, törölt, módosított), az oldal újra jóváhagyásra vár.
-///   Átnevezés és áthelyezés nem változtat rajta (az útvonalak a .web mappán belüliek).
-/// - **Projektszintű engedély** (2026-12-15, `DocumentPolicy.webScripts`): az adminisztrátor egy projekt minden .web
-///   oldalának egyszerre adhat engedélyt – a mostaniaknak, a későbbieknek és a módosítottaknak is, oldalankénti
-///   jóváhagyás nélkül. Visszavonva újra az oldalankénti jóváhagyások számítanak.
-/// - A jóváhagyások az adatkönyvtár gyökerében vannak (`.web-approvals.json`), ahová a projektek szerkesztői nem írhatnak.
-/// - Jóváhagyott oldalon a saját .web mappájából futhat szkript; minden más .web oldalon csak a szerkesztő hídja
-///   (`WebAsset.response`, `scripts` paraméter).
-/// - A felismerés (`scripts`) csak a jelzéshez kell (doboz ikonja, adminisztrátori teendő); a tiltást a CSP adja,
-///   felismeréstől függetlenül minden nem jóváhagyott oldalon.
+/// - A tiltást a CSP adja (`WebAsset.response`), a felismeréstől függetlenül: engedély nélkül csak a szerkesztő hídja fut,
+///   külső forrás nincs. Megengedve is csak a saját .web mappa szkriptjei futnak, a `../` fájlok nem.
+/// - A felismerés (`Status.needs`) csak a jelzéshez kell: a doboz ikonja, és az Admin listája azokról a projektekről,
+///   amelyekről még nincs döntés, de van mit engedélyezni bennük.
+/// - Az oldal **tartalmi ujjlenyomata** (a rejtett fájlokon kívül minden közönséges fájl útvonala és SHA-256-ja) a változás
+///   jelzéséhez kell (képek, gyorsítótár).
+/// - A váró lista az adatkönyvtár gyökerében van (`.web-pending.json`), ahová a projektek szerkesztői nem írhatnak. A korábbi,
+///   oldalankénti jóváhagyások fájlja (`.web-approvals.json`) nem számít többé; a szerver nem nyúl hozzá.
 package final class WebScripts: @unchecked Sendable {
+    /// A doboz jelzése: minden megengedett, amit az oldal használ / a projekt beállítása valamit nem enged.
     package enum State: String, Codable, Sendable { case approved, pending }
 
     package struct Status: Sendable, Equatable {
         package let fingerprint: String
-        /// Jóváhagyást igénylő fájlok – szkript vagy külső hivatkozás – (a .web mappán belüli útvonal), legfeljebb
+        /// Engedélyt igénylő fájlok – szkript vagy külső hivatkozás – (a .web mappán belüli útvonal), legfeljebb
         /// `listLimit` darab.
         package let scripts: [String]
-        /// Az összes jóváhagyást igénylő fájl száma.
+        /// Az összes engedélyt igénylő fájl száma.
         package let scriptCount: Int
-        package let approved: Bool
-        /// Van-e a jelölőnyelvű / CSS fájlokban külső címről betöltött erőforrás (a szerveres kép ezt nem éri el).
-        package var external: Bool = false
-        package var scripted: Bool { scriptCount > 0 }
-        /// A doboz jelzése: nincs szkript → nil.
-        package var state: State? { scripted ? (approved ? .approved : .pending) : nil }
+        /// Amit az oldal fájljai láthatóan használnak (`scripts`, `assets`, `libraries`, `frames`).
+        package let needs: WebPermission.Set
+        /// A projekt beállítása.
+        package let allowed: WebPermission.Set
+        /// Amit az oldal használna, de a projekt nem enged.
+        package var missing: WebPermission.Set { needs.subtracting(allowed) }
+        /// Tölt-e be ténylegesen külső címről (a szerveres kép ezt nem éri el).
+        package var external: Bool { !needs.intersection(allowed).isDisjoint(with: [.assets, .libraries, .frames]) }
+        /// A doboz jelzése: nincs mit engedélyezni → nil.
+        package var state: State? { needs.isEmpty ? nil : missing.isEmpty ? .approved : .pending }
     }
 
-    package struct Approval: Codable, Sendable, Equatable {
-        package var fingerprint: String
-        /// Az adatkönyvtárhoz képesti útvonal a jóváhagyáskor (`projekt/mappa/név.web`), tájékoztató.
-        package var path: String
-        package var by: String
-        package var date: Double
-    }
-
-    /// Jóváhagyásra váró, szkriptes .web mappa (az adminisztrátori teendőkhöz).
+    /// Oldal, amely a projekt beállítása szerint nem engedett dolgot használ.
     package struct Pending: Codable, Sendable, Equatable {
         package var path: String
         package var fingerprint: String
         package var scripts: [String]
         package var scriptCount: Int
         package var date: Double
-        /// Külső hivatkozás is van benne (nil: nincs; régi bejegyzésben sincs).
-        package var external: Bool?
+        /// Ami hiányzik neki (`WebPermission` nevek; régi bejegyzésben nincs).
+        package var missing: [String]?
     }
 
     private struct Saved: Codable {
-        var approved: [Approval] = []
         var pending: [Pending] = []
+        init() {}
+        init(from decoder: any Decoder) throws {
+            pending = (try? decoder.container(keyedBy: CodingKeys.self).decode([Pending].self, forKey: .pending)) ?? []
+        }
     }
 
     static let listLimit = 20
@@ -83,25 +116,15 @@ package final class WebScripts: @unchecked Sendable {
     private let root: URL
     private let lock = NSLock()
     private var saved: Saved
-    private var approvedSet: Set<String>
-    private var projectCache: [String: (key: FileKey, allowed: Bool)] = [:]
+    private var projectCache: [String: (key: FileKey, allowed: WebPermission.Set?)] = [:]
     private struct FileKey: Equatable { let size: Int64; let modified: Int64; let inode: UInt64 }
-    private var fileCache: [String: (key: FileKey, hash: String, scripted: Bool, external: Bool)] = [:]
-    private var folderCache: [String: (checked: Date, fingerprint: String, scripts: [String], count: Int, external: Bool)] = [:]
-    /// Az első indításkor (a jóváhagyások fájlja még nincs) a meglévő szkriptes .web mappák egyszer jóváhagyódnak.
-    package private(set) var needsMigration: Bool
+    private var fileCache: [String: (key: FileKey, hash: String, needs: WebPermission.Set)] = [:]
+    private var folderCache: [String: (checked: Date, fingerprint: String, scripts: [String], count: Int, needs: WebPermission.Set)] = [:]
 
     package init(root: URL) {
         self.root = root
-        file = root.appendingPathComponent(".web-approvals.json")
-        if let data = try? Data(contentsOf: file), let decoded = try? JSONDecoder().decode(Saved.self, from: data) {
-            saved = decoded
-            needsMigration = false
-        } else {
-            saved = Saved()
-            needsMigration = !FileManager.default.fileExists(atPath: file.path)
-        }
-        approvedSet = Set(saved.approved.map(\.fingerprint))
+        file = root.appendingPathComponent(".web-pending.json")
+        saved = (try? JSONDecoder().decode(Saved.self, from: Data(contentsOf: file))) ?? Saved()
     }
 
     /// A .web mappa állapota. `path`: az adatkönyvtárhoz képesti útvonal (`projekt/mappa/név.web`); `maxAge`: ennél
@@ -110,30 +133,8 @@ package final class WebScripts: @unchecked Sendable {
         lock.withLock { statusLocked(directory, path: path, maxAge: maxAge) }
     }
 
-    /// Jóváhagyás. `expected`: az adminisztrátor által látott ujjlenyomat; ha közben változott a tartalom, hiba.
-    @discardableResult
-    package func approve(_ directory: URL, path: String, by user: String, expected: String? = nil, now: Date = Date()) throws -> Status {
-        try lock.withLock {
-            let current = statusLocked(directory, path: path, maxAge: 0)
-            if let expected, expected != current.fingerprint {
-                throw WebScriptsError.changed
-            }
-            saved.approved.removeAll { $0.path == path || $0.fingerprint == current.fingerprint }
-            saved.approved.append(Approval(fingerprint: current.fingerprint, path: path, by: user, date: now.timeIntervalSince1970))
-            approvedSet = Set(saved.approved.map(\.fingerprint))
-            saved.pending.removeAll { $0.path == path }
-            try persist()
-            return Status(fingerprint: current.fingerprint, scripts: current.scripts, scriptCount: current.scriptCount, approved: true,
-                          external: current.external)
-        }
-    }
-
-    /// Az ujjlenyomat jóváhagyója (nil: nincs jóváhagyva).
-    package func approver(of fingerprint: String) -> String? {
-        lock.withLock { saved.approved.last { $0.fingerprint == fingerprint }?.by }
-    }
-
-    /// A jóváhagyásra váró mappák; a közben eltűnt (átnevezett, törölt) mappák kikerülnek.
+    /// A még el nem döntött projektek (nincs `webAllow`) oldalai, amelyeknek engedély kellene; a közben eltűnt (átnevezett,
+    /// törölt) mappák kikerülnek. Ha az adminisztrátor már döntött a projektről, az oldalai nem várnak semmire.
     package func pending() -> [Pending] {
         lock.withLock {
             let files = FileManager.default
@@ -143,68 +144,49 @@ package final class WebScripts: @unchecked Sendable {
                 return !files.fileExists(atPath: root.appendingPathComponent(entry.path).path, isDirectory: &isDirectory) || !isDirectory.boolValue
             }
             if saved.pending.count != before { try? persist() }
-            return saved.pending.filter { !projectAllowedLocked($0.path) }
+            return saved.pending.filter { projectLocked($0.path) == nil }
         }
     }
 
-    /// A projekt minden .web oldala engedélyezett-e (`path`: a projekt neve, vagy egy azon belüli útvonal).
-    package func projectAllowed(_ path: String) -> Bool { lock.withLock { projectAllowedLocked(path) } }
+    /// A projekt beállítása (`path`: a projekt neve, vagy egy azon belüli útvonal); nil: még nincs döntés (semmi nem megengedett).
+    package func project(_ path: String) -> WebPermission.Set? { lock.withLock { projectLocked(path) } }
 
-    /// A projekt engedélye megváltozott: a .web mappái újra bejárva, a váró lista ehhez igazodik.
-    package func rescan(project: String) {
+    /// A projekt .web mappái újra bejárva (a beállítása megváltozott), a váró lista ehhez igazodik. Eredmény: az oldalak
+    /// útvonala (`projekt/mappa/név.web`) és állapota.
+    @discardableResult
+    package func rescan(project: String) -> [(path: String, state: State?)] {
         lock.withLock {
-            for (directory, path) in Self.webFolders(in: root.appendingPathComponent(project, isDirectory: true), prefix: [project]) {
-                _ = statusLocked(directory, path: path, maxAge: 0)
+            Self.webFolders(in: root.appendingPathComponent(project, isDirectory: true), prefix: [project]).map { directory, path in
+                (path, statusLocked(directory, path: path, maxAge: 0).state)
             }
         }
+    }
+
+    /// Induláskor, háttérben: minden .web bejárása, hogy az Admin listája olyan projektet is mutasson, amelynek a lapját még
+    /// senki nem nyitotta meg. Mappánként külön zárral: közben az oldalak kiszolgálása megy.
+    package func scanAll() {
+        for (directory, path) in Self.webFolders(in: root, prefix: []) { _ = status(of: directory, path: path) }
     }
 
     /// A projekt beállításfájljából (`.settings.json`), a fájl mérete / ideje / inode-ja szerint gyorsítótárazva. Nem a
     /// `WorksheetStore` zárján át: az állapotot záron belül és kívül is kérik.
-    private func projectAllowedLocked(_ path: String) -> Bool {
-        guard let project = path.split(separator: "/").first.map(String.init), !project.hasPrefix("."), !project.contains("\\") else { return false }
+    private func projectLocked(_ path: String) -> WebPermission.Set? {
+        guard let project = path.split(separator: "/").first.map(String.init), !project.hasPrefix("."), !project.contains("\\") else { return nil }
         let url = root.appendingPathComponent(project, isDirectory: true).appendingPathComponent(".settings.json", isDirectory: false)
         var info = stat()
-        guard lstat(url.path, &info) == 0, (info.st_mode & S_IFMT) == S_IFREG else { projectCache[project] = nil; return false }
+        guard lstat(url.path, &info) == 0, (info.st_mode & S_IFMT) == S_IFREG else { projectCache[project] = nil; return nil }
         let key = Self.key(info)
         if let hit = projectCache[project], hit.key == key { return hit.allowed }
-        struct Rule: Decodable { var webScripts: Bool? }
-        let allowed = (try? JSONDecoder().decode(Rule.self, from: Data(contentsOf: url)))?.webScripts == true
+        struct Rule: Decodable { var webAllow: [String]?; var webScripts: Bool? }
+        let rule = try? JSONDecoder().decode(Rule.self, from: Data(contentsOf: url))
+        let allowed = Self.allowed(names: rule?.webAllow, legacy: rule?.webScripts)
         projectCache[project] = (key, allowed)
         return allowed
     }
 
-    /// Egyszeri átállás: az adatkönyvtár minden szkriptes .web mappája jóváhagyott lesz (a funkció előtt feltöltött
-    /// oldalak tovább működnek). A fájl ezután létezik, így többé nem fut.
-    package func migrate(by user: String = "átállás", now: Date = Date()) {
-        lock.withLock {
-            guard needsMigration else { return }
-            for (directory, path) in Self.webFolders(in: root, prefix: []) {
-                let current = statusLocked(directory, path: path, maxAge: 0)
-                guard current.scripted, !approvedSet.contains(current.fingerprint) else { continue }
-                saved.approved.append(Approval(fingerprint: current.fingerprint, path: path, by: user, date: now.timeIntervalSince1970))
-                approvedSet.insert(current.fingerprint)
-                saved.pending.removeAll { $0.path == path }
-            }
-            needsMigration = false
-            try? persist()
-        }
-    }
-
-    /// Adminisztrátor által feltöltött tartalom (pl. projektcsomag): a benne lévő minden szkriptes .web jóváhagyott.
-    /// `prefix`: a mappa útvonala az adatkönyvtárhoz képest.
-    package func approveAll(in folder: URL, prefix: [String], by user: String, now: Date = Date()) {
-        lock.withLock {
-            for (directory, path) in Self.webFolders(in: folder, prefix: prefix) {
-                let current = statusLocked(directory, path: path, maxAge: 0)
-                guard current.scripted, !approvedSet.contains(current.fingerprint) else { continue }
-                saved.approved.removeAll { $0.path == path }
-                saved.approved.append(Approval(fingerprint: current.fingerprint, path: path, by: user, date: now.timeIntervalSince1970))
-                approvedSet = Set(saved.approved.map(\.fingerprint))
-                saved.pending.removeAll { $0.path == path }
-            }
-            try? persist()
-        }
+    /// A tárolt beállítás: az új lista, vagy a korábbi egyetlen kapcsoló (`webScripts`).
+    static func allowed(names: [String]?, legacy: Bool?) -> WebPermission.Set? {
+        names.map(WebPermission.parse) ?? (legacy == true ? WebPermission.legacy : nil)
     }
 
     /// A mappa .web mappái (rejtett mappák – lomtár, gyorsítótár – nélkül), az adatkönyvtárhoz képesti útvonallal
@@ -232,22 +214,23 @@ package final class WebScripts: @unchecked Sendable {
 
     private func statusLocked(_ directory: URL, path: String, maxAge: TimeInterval) -> Status {
         let now = Date()
-        let scan: (fingerprint: String, scripts: [String], count: Int, external: Bool)
+        let scan: (fingerprint: String, scripts: [String], count: Int, needs: WebPermission.Set)
         if maxAge > 0, let hit = folderCache[path], now.timeIntervalSince(hit.checked) < maxAge {
-            scan = (hit.fingerprint, hit.scripts, hit.count, hit.external)
+            scan = (hit.fingerprint, hit.scripts, hit.count, hit.needs)
         } else {
             scan = walk(directory)
             if folderCache.count > 2_000 { folderCache.removeAll() }
-            folderCache[path] = (now, scan.fingerprint, scan.scripts, scan.count, scan.external)
+            folderCache[path] = (now, scan.fingerprint, scan.scripts, scan.count, scan.needs)
         }
-        let approved = approvedSet.contains(scan.fingerprint) || projectAllowedLocked(path)
-        // A jóváhagyásra váró lista követi az állapotot.
-        let waiting = scan.count > 0 && !approved
+        let status = Status(fingerprint: scan.fingerprint, scripts: scan.scripts, scriptCount: scan.count, needs: scan.needs,
+                            allowed: projectLocked(path) ?? [])
+        // A váró lista követi az állapotot.
+        let waiting = status.state == .pending
         let index = saved.pending.firstIndex { $0.path == path }
         if waiting {
             let entry = Pending(path: path, fingerprint: scan.fingerprint, scripts: scan.scripts, scriptCount: scan.count,
                                 date: index.map { saved.pending[$0].fingerprint == scan.fingerprint ? saved.pending[$0].date : now.timeIntervalSince1970 }
-                                    ?? now.timeIntervalSince1970, external: scan.external ? true : nil)
+                                    ?? now.timeIntervalSince1970, missing: WebPermission.names(status.missing))
             if let index {
                 if saved.pending[index] != entry { saved.pending[index] = entry; try? persist() }
             } else {
@@ -258,10 +241,10 @@ package final class WebScripts: @unchecked Sendable {
             saved.pending.remove(at: index)
             try? persist()
         }
-        return Status(fingerprint: scan.fingerprint, scripts: scan.scripts, scriptCount: scan.count, approved: approved, external: scan.external)
+        return status
     }
 
-    private func walk(_ directory: URL) -> (fingerprint: String, scripts: [String], count: Int, external: Bool) {
+    private func walk(_ directory: URL) -> (fingerprint: String, scripts: [String], count: Int, needs: WebPermission.Set) {
         var entries: [(relative: String, url: URL, key: FileKey)] = []
         func visit(_ url: URL, _ relative: [String]) {
             guard relative.count < 32, entries.count < Self.fileLimit else { return }
@@ -273,7 +256,7 @@ package final class WebScripts: @unchecked Sendable {
                 case S_IFDIR: visit(child, relative + [name])
                 case S_IFREG:
                     // A dobozok képei (`_kepek/*.webp|png`, WorksheetStore.webSnapshotFolder) nem a weboldal tartalma: új kép
-                    // nem ad új változatot (nincs újratöltés, a szkript-jóváhagyás marad). Más fájl ott is számít.
+                    // nem ad új változatot (nincs újratöltés). Más fájl ott is számít.
                     if relative == [WorksheetStore.webSnapshotFolder], ["webp", "png"].contains((name as NSString).pathExtension.lowercased()) { continue }
                     guard entries.count < Self.fileLimit else { return }
                     entries.append(((relative + [name]).joined(separator: "/"), child, Self.key(info)))
@@ -286,18 +269,18 @@ package final class WebScripts: @unchecked Sendable {
         var digest = SHA256()
         var scripts: [String] = []
         var count = 0
-        var external = false
+        var needs: WebPermission.Set = []
         for entry in entries {
-            let (hash, scripted, outside) = fileState(entry.url, key: entry.key)
+            let (hash, used) = fileState(entry.url, key: entry.key)
             digest.update(data: Data((entry.relative + "\u{0}" + hash + "\n").utf8))
-            external = external || outside
-            if scripted || outside {
+            needs.formUnion(used)
+            if !used.isEmpty {
                 count += 1
                 if scripts.count < Self.listLimit { scripts.append(entry.relative) }
             }
         }
         if entries.count >= Self.fileLimit { digest.update(data: Data("truncated".utf8)) }
-        return (digest.finalize().map { String(format: "%02x", $0) }.joined(), scripts, count, external)
+        return (digest.finalize().map { String(format: "%02x", $0) }.joined(), scripts, count, needs)
     }
 
     private static func key(_ info: stat) -> FileKey {
@@ -309,8 +292,8 @@ package final class WebScripts: @unchecked Sendable {
         return FileKey(size: Int64(info.st_size), modified: seconds * 1_000_000_000 + nanos, inode: UInt64(info.st_ino))
     }
 
-    private func fileState(_ url: URL, key: FileKey) -> (hash: String, scripted: Bool, external: Bool) {
-        if let hit = fileCache[url.path], hit.key == key { return (hit.hash, hit.scripted, hit.external) }
+    private func fileState(_ url: URL, key: FileKey) -> (hash: String, needs: WebPermission.Set) {
+        if let hit = fileCache[url.path], hit.key == key { return (hit.hash, hit.needs) }
         let ext = url.pathExtension.lowercased()
         var digest = SHA256()
         var scripted = Self.scriptExtensions.contains(ext)
@@ -326,11 +309,12 @@ package final class WebScripts: @unchecked Sendable {
             digest.update(data: Data("unreadable".utf8))
         }
         if markup { scripted = scripted || key.size > Int64(Self.scanLimit) || Self.containsScript(sample) }
-        let external = (markup || style) && Self.containsExternal(sample)
+        var needs: WebPermission.Set = markup || style ? Self.externalNeeds(in: String(decoding: sample, as: UTF8.self)) : []
+        if scripted { needs.insert(.scripts) }
         let hash = digest.finalize().map { String(format: "%02x", $0) }.joined()
         if fileCache.count > 100_000 { fileCache.removeAll() }
-        fileCache[url.path] = (key, hash, scripted, external)
-        return (hash, scripted, external)
+        fileCache[url.path] = (key, hash, needs)
+        return (hash, needs)
     }
 
     /// Szkript a jelölőnyelvű fájlban: `<script>`, eseménykezelő attribútum (`onclick=` …), `javascript:` cím.
@@ -343,6 +327,29 @@ package final class WebScripts: @unchecked Sendable {
     /// Külső címről betöltött erőforrás a jelölőnyelvű vagy CSS fájlban (`externalReferences`).
     static func containsExternal(_ data: Data) -> Bool {
         !externalReferences(in: String(decoding: data, as: UTF8.self), limit: 1).isEmpty
+    }
+
+    /// Milyen engedély kell a külső hivatkozásokhoz: szkript, beágyazott oldal, vagy egyéb (stílus, betű, kép, média).
+    static func externalNeeds(in text: String) -> WebPermission.Set {
+        let source = text as NSString, whole = NSRange(location: 0, length: source.length)
+        var needs: WebPermission.Set = externalStyle.firstMatch(in: text, range: whole) == nil ? [] : [.assets]
+        for tag in externalTag.matches(in: text, range: whole) {
+            guard externalAddress(of: tag, in: source) != nil else { continue }
+            switch source.substring(with: tag.range(at: 1)).lowercased() {
+            case "script": needs.formUnion([.scripts, .libraries])
+            case "iframe", "frame", "embed", "object": needs.insert(.frames)
+            default: needs.insert(.assets)
+            }
+            if needs.count == 4 { break }
+        }
+        return needs
+    }
+
+    /// A betöltő elem külső címe (nil: nem külső, vagy nem tölt be semmit).
+    private static func externalAddress(of tag: NSTextCheckingResult, in source: NSString) -> String? {
+        let markup = source.substring(with: tag.range), range = NSRange(location: 0, length: (markup as NSString).length)
+        if source.substring(with: tag.range(at: 1)).lowercased() == "link", loadingRel.firstMatch(in: markup, range: range) == nil { return nil }
+        return externalAttribute.firstMatch(in: markup, range: range).map { (markup as NSString).substring(with: $0.range(at: 1)) }
     }
 
     static let externalTag = try! NSRegularExpression(pattern:
@@ -363,12 +370,7 @@ package final class WebScripts: @unchecked Sendable {
         var found: [String] = []
         for tag in externalTag.matches(in: text, range: whole) {
             guard found.count < limit else { return found }
-            let markup = source.substring(with: tag.range)
-            let range = NSRange(location: 0, length: (markup as NSString).length)
-            if source.substring(with: tag.range(at: 1)).lowercased() == "link", loadingRel.firstMatch(in: markup, range: range) == nil { continue }
-            if let attribute = externalAttribute.firstMatch(in: markup, range: range) {
-                found.append((markup as NSString).substring(with: attribute.range(at: 1)))
-            }
+            if let address = externalAddress(of: tag, in: source) { found.append(address) }
         }
         for match in externalStyle.matches(in: text, range: whole) {
             guard found.count < limit else { return found }
@@ -383,10 +385,4 @@ package final class WebScripts: @unchecked Sendable {
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         try encoder.encode(saved).write(to: file, options: .atomic)
     }
-}
-
-package enum WebScriptsError: Error, AbortError {
-    case changed
-    package var status: HTTPResponseStatus { .conflict }
-    package var reason: String { "A weboldal tartalma közben megváltozott; nézd meg újra, mielőtt jóváhagyod." }
 }

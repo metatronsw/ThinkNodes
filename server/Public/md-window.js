@@ -6,7 +6,7 @@
 // Sima doboz szövege (`data-box`, 2026-12-07): a forrás az oldalba ágyazva érkezik, a mentés `/api/box-text`, az ütközést a
 // kiinduló szöveg (`base`) jelzi.
 import {indentLines} from "./text-indent.js?v=1";
-import {sourceEditor} from "./source-editor.js?v=4";
+import {sourceEditor} from "./source-editor.js?v=5";
 import {onNewBuild, watchPageUpdates} from "./page-updates.js";
 
 const root = document.querySelector("#md-window");

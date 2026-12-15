@@ -641,7 +641,7 @@ extension WorksheetStore {
             let settingsFile = try settingsURL(directory)
             var local = files.fileExists(atPath: settingsFile.path) ? try readPolicy(settingsFile) : DocumentPolicy()
             local.passwordHash = nil
-            local.serverRaster = nil; local.webScripts = nil
+            local.serverRaster = nil; local.webPermissions = nil
             if relative.isEmpty {
                 local.owner = projectRule.owner
                 local.editors = projectRule.editors
@@ -1295,7 +1295,7 @@ extension WorksheetStore {
             var policy = try packagePolicy(sheet.folder, label: label)
             policy.passwordHash = nil
             // Az Admin engedélyei (szerveres kép, JavaScript) csomaggal nem jönnek át: a csomag fájlja átírható.
-            policy.serverRaster = nil; policy.webScripts = nil
+            policy.serverRaster = nil; policy.webPermissions = nil
             if sheet.relative.isEmpty {
                 // Laponkénti beállítás és főlap-jelölés: csak a csomagban lévő lapokra.
                 func exists(_ folder: String, _ sheetName: String) -> Bool { stems[folder]?.contains(sheetName) == true }
@@ -1401,10 +1401,6 @@ extension WorksheetStore {
             }
         }
         try? files.removeItem(at: directory)
-        // Adminisztrátor csomagjában a szkriptes .web oldalak eleve jóváhagyottak.
-        if user.role == .admin, let folder = try? folder(destination) {
-            webScripts.approveAll(in: folder, prefix: destination.parts, by: user.name)
-        }
         return destination
     }
 

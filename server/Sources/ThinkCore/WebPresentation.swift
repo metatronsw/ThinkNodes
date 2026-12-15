@@ -8,7 +8,7 @@ import Glibc
 
 /// A szerkesztő hídjának (Public/web-bridge.js) változata a beillesztett címben: a böngésző a régit nem használja
 /// tovább (a fájl gyorsítótárazható). A híd minden változásakor léptetni kell.
-public let webBridgeVersion = 13
+public let webBridgeVersion = 15
 
 /// A .web oldalba injektált `<base>` alatti címek: `{scope}_tn-assets/{lease vagy public}/{a projekten belüli útvonal}`.
 /// Az útvonal a lemezt tükrözi (`mappa/név.web/...`), így a böngésző által feloldott `../` hivatkozás
@@ -218,11 +218,11 @@ package struct WebAsset: Sendable {
 
     package var isHTML: Bool { mime.hasPrefix("text/html") }
 
-    /// `scripts`: jóváhagyott .web oldalnál a .web mappa tükrözött címe (`WebPresentationRequest.baseURL`
-    /// `folders: []`-szal): innen futhat szkript, és az oldal külső (`https:`) forrásokat is elér – CDN-szkript
-    /// (pl. Tailwind), stíluslap, betű, kép, média, keret, kérés. nil: csak a szerkesztő hídja (`/web-bridge.js`) fut,
-    /// beágyazott szkript, eseménykezelő attribútum, `eval` és külső forrás nem (`WebScripts`).
-    package func response(to req: Request, baseURL: String? = nil, scripts: String? = nil) async throws -> Response {
+    /// `allowed`: mit tehet az oldal (a projekt beállítása, `WebPermission`); `scripts`: a .web mappa tükrözött címe
+    /// (`WebPresentationRequest.baseURL` `folders: []`-szal), innen futhat szkript. Engedély nélkül csak a szerkesztő hídja
+    /// (`/web-bridge.js`) fut, beágyazott szkript, eseménykezelő attribútum, `eval` és külső forrás nem.
+    /// `readable`: a .web mappa saját fájlja; az oldal szkriptje a tartalmát is olvashatja (CORS).
+    package func response(to req: Request, baseURL: String? = nil, scripts: String? = nil, allowed: WebPermission.Set = [], readable: Bool = false) async throws -> Response {
         let range = try baseURL == nil ? byteRange(for: req.headers) : nil
         let prefix: Data
         let consumed: Int
@@ -255,27 +255,42 @@ package struct WebAsset: Sendable {
         // `X-Frame-Options` ezért nincs, a `frame-ancestors` a mérvadó. Safari (18.6) a homokozós, átlátszatlan originű
         // iframe-ben a szabálysértést jelzi, de a kérést nem tiltja (fejléccel és `<meta>`-val sem; a `<meta>` a fejléc
         // mellett felső szinten is hatástalanná teszi): ott a .web oldal külső címet is elér (pl. Google-betűk).
-        // Szkript: a nem jóváhagyott oldalon csak a híd (pontos útvonallal), a jóváhagyotton a .web mappa saját
-        // fájljai is (a `../` hivatkozással elért projektfájlok nem: azok a jóváhagyás után is változhatnak). Az útvonalas
-        // forrás csak névvel megadott originnel működik, a homokozó átlátszatlan originje miatt amúgy is az kell.
-        // Külső elérés (ugyanaz a jóváhagyás): a jóváhagyott oldal `https:` címről is tölthet szkriptet (CDN, Tailwind),
-        // stíluslapot, betűt, képet, médiát, keretet, és küldhet kérést (`wss:` is). A homokozó (átlátszatlan origin,
-        // nincs süti, felugró ablak, űrlap) marad; `http:` nem kell (vegyes tartalom).
+        // Szkript: engedély nélkül csak a híd (pontos útvonallal), engedéllyel a .web mappa saját fájljai is (a `../`
+        // hivatkozással elért projektfájlok nem). Az útvonalas forrás csak névvel megadott originnel működik, a homokozó
+        // átlátszatlan originje miatt amúgy is az kell. Külső elérés fajtánként (`https:`; `http:` nem, vegyes tartalom).
+        // A homokozó (átlátszatlan origin, nincs süti) mindig marad; az űrlap, a párbeszédablak, az új lap és a letöltés
+        // engedélyenként nyílik. A szerkesztő iframe-jének attribútuma ezeket mind átengedi (Public/web-live.js,
+        // frameAttributes): a szigorúbb, ez a fejléc dönt.
         let origin = Self.origin(of: req)
         let own = origin.map { "'self' " + $0 } ?? "'self'"
-        let external = scripts != nil && origin != nil
-        let outside = external ? " https:" : ""
+        let may = origin == nil ? [] : allowed
+        func outside(_ permission: WebPermission, _ source: String = " https:") -> String { may.contains(permission) ? source : "" }
+        let code = scripts != nil && may.contains(.scripts)
         let script = origin.map { origin in
-            scripts.map { "\(origin)/web-bridge.js \(origin)\($0) 'unsafe-inline' 'unsafe-eval' https:" } ?? "\(origin)/web-bridge.js"
+            "\(origin)/web-bridge.js" + (code ? " \(origin)\(scripts!) 'unsafe-inline' 'unsafe-eval'" + outside(.libraries) : "")
         } ?? "'none'"
+        let sandbox = "allow-scripts" + outside(.forms, " allow-forms") + outside(.modals, " allow-modals")
+            + outside(.popups, " allow-popups allow-popups-to-escape-sandbox") + outside(.downloads, " allow-downloads")
         headers.replaceOrAdd(name: "Content-Security-Policy", value: """
-            sandbox allow-scripts; default-src 'none'; \
-            script-src \(script); style-src \(own) 'unsafe-inline'\(outside); \
-            img-src \(own) data: blob:\(outside); font-src \(own) data:\(outside); media-src \(own) blob:\(outside); \
-            connect-src \(own)\(external ? " https: wss:" : ""); \(external ? "frame-src https:; worker-src \(own) blob:; " : "")\
+            sandbox \(sandbox); default-src 'none'; \
+            script-src \(script); style-src \(own) 'unsafe-inline'\(outside(.assets)); \
+            img-src \(own) data: blob:\(outside(.assets)); font-src \(own) data:\(outside(.assets)); media-src \(own) blob:\(outside(.assets)); \
+            connect-src \(own)\(outside(.data, " https: wss:")); \(outside(.frames, "frame-src https:; "))\(code ? "worker-src \(own) blob:; " : "")\
             object-src 'none'; base-uri \(baseURL == nil ? "'none'" : own); \
-            form-action 'none'; frame-ancestors \(origin ?? "'self'")
+            form-action \(may.contains(.forms) ? own + outside(.data) : "'none'"); frame-ancestors \(origin ?? "'self'")
             """)
+        // Az oldal átlátszatlan originű: a saját betűit, JS-moduljait és `fetch`-csel kért fájljait CORS-kéréssel (`Origin:
+        // null`) tölti. A `*` süti nélküli választ enged olvasni, tehát csak azt, amit a kérő süti nélkül is megkapna. A `../`
+        // hivatkozással elért projektfájl megjeleníthető (kép, stílus), de a tartalmát a szkript nem olvashatja ki.
+        if baseURL == nil {
+            headers.replaceOrAdd(name: .vary, value: "Origin")
+            if readable, req.headers.first(name: .origin) == "null" { headers.replaceOrAdd(name: .accessControlAllowOrigin, value: "*") }
+        }
+        // Letöltés (`_tn-download`: a kért fájlnév, web-bridge.js): melléklet; engedély nélkül a homokozó megállítja.
+        if baseURL == nil, let name = req.query[String.self, at: "_tn-download"] {
+            let own = (req.url.path as NSString).lastPathComponent
+            headers.replaceOrAdd(name: .contentDisposition, value: attachmentDisposition(name.isEmpty ? own.removingPercentEncoding ?? own : String(name.prefix(150))))
+        }
         if baseURL == nil, let etag, let wanted = req.headers.first(name: .ifNoneMatch),
            wanted.split(separator: ",").contains(where: { $0.trimmingCharacters(in: .whitespaces) == etag || $0.trimmingCharacters(in: .whitespaces) == "*" }) {
             return Response(status: .notModified, headers: headers)
@@ -388,11 +403,20 @@ package final class WebPresentationSessions: @unchecked Sendable {
         return result
     }
 
-    package func session(lease: UUID, scope: String, cookie: String?) -> SessionID? {
+    /// Süti nélkül is kiszolgálható fájl a bérlet címén: betű és szkript. A böngésző ezeket átlátszatlan originből süti nélkül
+    /// kéri (CORS), HTTPS-en ezért soha nem töltődnének be; a bérlet kitalálhatatlan címe elég hozzájuk. Adat (HTML, JSON,
+    /// kép) nem.
+    package static func cookieless(_ request: WebPresentationRequest) -> Bool {
+        guard request.outside == nil, let name = request.asset.last else { return false }
+        return ["woff", "woff2", "ttf", "otf", "js", "mjs"].contains((name as NSString).pathExtension.lowercased())
+    }
+
+    /// `cookieless`: a süti hiánya nem akadály (`cookieless(_:)` szerinti fájl, `Origin: null` kérés).
+    package func session(lease: UUID, scope: String, cookie: String?, cookieless: Bool = false) -> SessionID? {
         lock.withLock {
             let now = Date()
             guard let grant = grants[lease], grant.expires > now, grant.scope == scope,
-                  !requireCookie || grant.secret == cookie else { return nil }
+                  !requireCookie || grant.secret == cookie || (cookieless && cookie == nil) else { return nil }
             touchLocked(lease, grant, now: now)
             return SessionID(string: grant.session)
         }

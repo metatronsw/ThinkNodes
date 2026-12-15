@@ -84,18 +84,21 @@ import VaporTesting
         #expect(panel.contains("id=\"project-permissions\"") && panel.contains("action=\"/admin/raster/project\""))
         #expect(panel.contains("class=\"permission-row\" data-project=\"alma\""))
         #expect(!panel.contains("id=\"server-raster\"") && !panel.contains("name-migration"))
-        // A projekt JavaScript-engedélye az Admin paneljéről (WebScripts): be, majd ki.
-        #expect(panel.contains("action=\"/admin/scripts/project\"") && panel.contains("JavaScript: oldalanként"))
-        struct ProjectForm: Content { var project: String; var csrf: String }
-        func toggleScripts() async throws -> HTTPStatus {
+        // A projekt weboldalainak engedélye az Admin paneljéről (WebPermission): gyorsgombbal és a részletes űrlappal.
+        #expect(panel.contains("action=\"/admin/scripts/project\"") && panel.contains("value=\"scripts,forms,modals\" aria-pressed=\"false\""))
+        func setWeb(_ fields: [String: String]) async throws -> HTTPStatus {
             let csrf = try attribute("name=\"csrf\" value=\"", in: panel)
             return try await browser.sendRequest(.POST, "/admin/scripts/project", headers: ["Cookie": session]) { request in
-                try request.content.encode(ProjectForm(project: "alma", csrf: csrf), as: .urlEncodedForm)
+                try request.content.encode(fields.merging(["project": "alma", "csrf": csrf]) { $1 }, as: .urlEncodedForm)
             }.status
         }
-        #expect(try await toggleScripts() == .seeOther && store.webScripts.projectAllowed("alma"))
-        #expect(try await get(browser, "/admin", headers: ["Cookie": session]).body.string.contains("JavaScript: engedélyezve"))
-        #expect(try await toggleScripts() == .seeOther && !store.webScripts.projectAllowed("alma"))
+        #expect(try await setWeb(["value": "scripts,forms,modals"]) == .seeOther && store.webScripts.project("alma") == WebPermission.own)
+        #expect(try await get(browser, "/admin", headers: ["Cookie": session]).body.string.contains("value=\"scripts,forms,modals\" aria-pressed=\"true\""))
+        #expect(try await setWeb(["value": "minden"]) == .badRequest)
+        #expect(try await setWeb(["may-scripts": "on", "may-assets": "on", "may-fullscreen": "on"]) == .seeOther)
+        #expect(store.webScripts.project("alma") == [.scripts, .assets, .fullscreen])
+        #expect(try await get(browser, "/alma/", headers: ["Cookie": session]).body.string.contains(" data-web-fullscreen"))
+        #expect(try await setWeb([:]) == .seeOther && store.webScripts.project("alma") == [])
         // Bekapcsolva, engedély nélkül: a projekt engedélye hiányzik.
         try store.setServerRaster(true)
         let project = try await browser.sendRequest(.POST, "/api/web-render/alma", headers: ["Cookie": session, "X-CSRF-Token": csrf, "Content-Type": "application/json"],

@@ -52,8 +52,11 @@ Jelölés – minden tétel ezzel kezdődik:
 - A négy gyorsítás elkészült, kapcsolókkal (`tnPerf.cullKeep` / `cullLazy` / `cullSlice`, `worldKStep` / `worldKRule`, `pauseLean`, `idleCommit`), de **a hasznuk külön-külön nincs kimérve** (az új `safari-human.py` / `chrome-human.mjs` bejárás alapbeállításként már velük fut, Safariban is). Működési próba (kézzel is): nagy lapon gyors kicsinyítésnél nem maradnak-e későn megjelenő dobozok (`cullLazy`), a vonalak megfoghatósága és a fogantyúk mérete nagyításkor (`--world-k` hordozó-szabály), az animációk megállása / újraindulása a képernyőn kívül (`pauseLean`).
 - Bélyegkép: a megmaradó szöveg fix ára ~0,4 mp (a librsvg minden konvertáláskor betölti a betűkészletet); állandóan futó rajzolóval eltűnne.
 
-# .web: JavaScript és külső elérés egy jóváhagyással (2026-12-12)
-- Böngészős próba (Chrome): Tailwind CDN-es (`<script src="https://cdn.tailwindcss.com">`) és Google Fonts-os .web oldal jóváhagyás előtt (stílus és betű nélkül, narancs `</>` jel) és után (élő ablakban, a böngészős képben is); egységteszt a CSP-t és a felismerést ellenőrzi.
+# Biztonság (`SECURITY.md`, 2026-12-15)
+* A közepes és alacsony súlyosságú hibák javítása a `SECURITY.md` 6. pontjának sorrendjében (H1–H5 kész).
+
+# .web: a projekt engedélyei (2026-12-15)
+- Böngészős próba közös használatnál, a követőnél: űrlap, `alert` / `confirm`, új lap, letöltés.
 
 # Tesztek (`server/docs/teszt-optimalizalas-plan.md`)
 - A tesztmodul bontása modulonként (rajzoló, mag, MCP, HTTP-szerver), hogy a szerverréteg módosítása után csak a HTTP-tesztek forduljanak újra (Döntés 2026-12-14: jóváhagyva).

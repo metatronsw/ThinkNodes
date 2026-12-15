@@ -3,7 +3,7 @@
 // sütivel), `data:` URL-re cseréljük, SVG `foreignObject`-be csomagoljuk, képként betöltjük és canvasra rajzoljuk.
 // Az SVG képként nem futtat szkriptet, és nem tölt külső erőforrást.
 
-import {boxLimits} from "./web-live.js?v=5";
+import {boxLimits} from "./web-live.js?v=6";
 
 // A kép: a hosszabb oldala legfeljebb 16 000, a területe legfeljebb 4096² képpont (mint a .web doboz, web-live.js boxLimits;
 // a szerver is ennyit fogad el: Model.swift storeWebSnapshot).
@@ -19,11 +19,15 @@ const dataURL = blob => new Promise((resolve, reject) => {
 });
 const escapeXML = value => value.replace(/[&<>"]/g, character => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[character]));
 
-// Csak a saját szerver címei tölthetők le (a .web oldal hamis címet is küldhet).
-function ownURL(value, base) {
+// Csak a doboz projektjének .web-címei tölthetők le: `/projekt/…/név.web/…` (a `../` hivatkozások is ezen a címtéren, a
+// `_tn-assets/…` alatt jönnek, és a szerver a projekten belül tartja őket). A .web oldal hamis címet is küldhet, a letöltés
+// pedig a néző sütijével megy, és a kép a közös dobozba kerül – más cím (`/api/…`, másik projekt) ezért tilos
+// (SECURITY.md H5). `project`: a projekt neve a szerkesztőtől, soha nem az oldaltól; nélküle semmi nem tölthető le.
+export function ownURL(value, base, project) {
   try {
-    const url = new URL(value, base);
-    return url.origin === location.origin ? url.href : null;
+    const url = new URL(value, base), parts = url.pathname.split("/").slice(1).map(decodeURIComponent);
+    return project && url.origin === location.origin && parts[0] === project &&
+      parts.slice(1, -1).some(part => /.\.web$/i.test(part)) ? url.href : null;
   } catch { return null; }
 }
 
@@ -36,19 +40,19 @@ export const transientFailure = response => !response || response.status >= 500 
 // erőforrások száma – ilyen képet nem érdemes eltenni (a következő próbálkozás teljes lehet).
 // Átmeneti hibánál (hálózat, 5xx, lejárt bérlet) a letöltés `retries` alkalommal újrapróbálkozik: egy pillanatnyi
 // kimaradás miatt ne legyen hiányos a kép.
-export async function selfContained(captured, {fetcher = fetch, retries = 2, pause = 400} = {}) {
+export async function selfContained(captured, {project = null, fetcher = fetch, retries = 2, pause = 400} = {}) {
   const loaded = new Map();
   let bytes = 0, missing = 0;
   async function download(url) {
     for (let attempt = 0; ; attempt++) {
       let response = null;
-      try { response = await fetcher(url, {credentials: "same-origin", cache: "no-cache"}); } catch { /* hálózati hiba: átmeneti */ }
+      try { response = await fetcher(url, {credentials: "same-origin", cache: "no-cache", redirect: "manual"}); } catch { /* hálózati hiba: átmeneti */ }
       if (response?.ok || (response && !transientFailure(response)) || attempt >= retries) return response;
       await new Promise(resolve => setTimeout(resolve, pause * (attempt + 1)));
     }
   }
   async function embed(address, base) {
-    const url = address.startsWith("data:") ? null : ownURL(address, base);
+    const url = address.startsWith("data:") ? null : ownURL(address, base, project);
     if (!url) return null;
     if (!loaded.has(url)) loaded.set(url, (async () => {
       if (loaded.size > limits.resources) return null;
@@ -78,7 +82,7 @@ export async function selfContained(captured, {fetcher = fetch, retries = 2, pau
   const faces = [];
   const collect = (css, base) => { for (const match of css.matchAll(/@font-face\s*\{[^}]*\}/g)) faces.push(embedCSS(match[0], base)); };
   await Promise.all(captured.sheets.map(async address => {
-    const url = ownURL(address, captured.base);
+    const url = ownURL(address, captured.base, project);
     if (!url) return;
     try {
       const response = await download(url);
@@ -228,11 +232,11 @@ export function anchorRatios(captured) {
 // Kép egy futó élő ablakból (a látott állapot: aloldal, görgetés). `frames`: a szerkesztő liveFrames kezelője.
 // Eredmény: {blob, type, width, height, missing, anchors} vagy {error}.
 // `full` (kép mód): a teljes oldal képe a tetejétől; az eredmény `targets` mezője a köthető elemek helye arányokban
-// (0–1, a teljes képhez mérve).
-export async function captureFrame(frames, id, {anchors = [], density = 2, full = false} = {}) {
+// (0–1, a teljes képhez mérve). `project`: a doboz projektje (csak onnan tölthető le erőforrás, ownURL).
+export async function captureFrame(frames, id, {anchors = [], density = 2, full = false, project = null} = {}) {
   const captured = await frames.request(id, "capture", "captured", {anchors, full}, full ? 30000 : 15000);
   if (!captured || captured.error) return {error: captured?.error ?? "Az oldal nem válaszolt."};
-  const drawing = await selfContained(captured);
+  const drawing = await selfContained(captured, {project});
   const image = await rasterize(drawing, density, settleTime, full ? tileSide : 0);
   if (image.tainted || !image.blob) return {error: "A böngésző nem engedi kiolvasni a képet."};
   return {...image, missing: drawing.missing + (image.unsettled ? 1 : 0), anchors: anchorRatios(captured),

@@ -1,4 +1,4 @@
-import {code, isDigit, isHexDigit, isLetter, isSpace, isWord} from "./scanner.js?v=2";
+import {code, isDigit, isHexDigit, isLetter, isSpace, isWord} from "./scanner.js?v=3";
 
 // CSS (CSSLanguage.swift): tételek sora; bevezető (szelektor, @-szabály feje), amelyet `{` követ, vagy deklaráció.
 const OPEN = code("{"), CLOSE = code("}"), SEMI = code(";"), AT = code("@"), DQ = code('"'), SQ = code("'"), NEWLINE = 10, BACKSLASH = code("\\"),

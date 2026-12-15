@@ -1,9 +1,9 @@
-import {code, isWord} from "./scanner.js?v=2";
-import {jsonLanguage} from "./json.js";
-import {cssLanguage} from "./css.js";
-import {javaScriptLanguage, jsxLanguage} from "./javascript.js?v=2";
-import {swiftLanguage} from "./swift.js?v=2";
-import {htmlLanguage, xmlLanguage} from "./html.js?v=3";
+import {code, isWord} from "./scanner.js?v=3";
+import {jsonLanguage} from "./json.js?v=2";
+import {cssLanguage} from "./css.js?v=2";
+import {javaScriptLanguage, jsxLanguage} from "./javascript.js?v=3";
+import {swiftLanguage} from "./swift.js?v=3";
+import {htmlLanguage, xmlLanguage} from "./html.js?v=4";
 
 // Markdown (MarkdownLanguage.swift): a szerkesztő forrásnézete. Soronként
 // olvas, nem teljes CommonMark-elemzés: a tévedés legfeljebb rossz szín. A jelek ASCII-k, a döntések csak ASCII
@@ -228,12 +228,13 @@ function parenEnd(scanner, open, stop) {
 
 /// Link vagy kép a `[` (képnél a `!`) helyén: a feldolgozott rész vége.
 function link(scanner, start, open, stop) {
+  if (!scanner.mayTry) return open + 1;
   const close = bracketEnd(scanner, open, stop);
-  if (close < 0) return open + 1;
+  if (close < 0) { scanner.spend(stop - open); return open + 1; }
   const after = close + 1;
   if (scanner.unit(after) === LPAREN) {
     const end = parenEnd(scanner, after, stop);
-    if (end < 0) return open + 1;
+    if (end < 0) { scanner.spend(stop - open); return open + 1; }
     put(scanner, "o", start, open + 1);
     put(scanner, "p", open + 1, close);
     put(scanner, "o", close, after + 1);
@@ -251,7 +252,7 @@ function link(scanner, start, open, stop) {
   }
   if (scanner.unit(after) === LBRACKET) {
     const reference = bracketEnd(scanner, after, stop);
-    if (reference < 0) return open + 1;
+    if (reference < 0) { scanner.spend(stop - open); return open + 1; }
     put(scanner, "o", start, open + 1);
     put(scanner, "p", open + 1, close);
     put(scanner, "o", close, after + 1);
@@ -259,6 +260,7 @@ function link(scanner, start, open, stop) {
     put(scanner, "o", reference, reference + 1);
     return reference + 1;
   }
+  scanner.spend(close - open);
   return open + 1;
 }
 
@@ -270,6 +272,7 @@ function emphasis(scanner, start, stop, unit) {
   // Nyitó jel: utána nem szóköz; `_` szó belsejében nem nyit.
   if (open >= stop || isBlank(scanner.unit(open))) return open;
   if (unit === UNDERSCORE && start > 0 && isWord(scanner.unit(start - 1))) return open;
+  if (!scanner.mayTry) return open;
   for (let index = open + 1; index < stop; index++) {
     const next = scanner.unit(index);
     if (next === BACKSLASH) { index++; continue; }
@@ -284,15 +287,18 @@ function emphasis(scanner, start, stop, unit) {
     }
     index += closeLength - 1;
   }
+  scanner.spend(stop - open);
   return open;
 }
 
 /// `<` helyén: autolink (`<https://…>`, `<név@hely>`), HTML-megjegyzés vagy -címke. A feldolgozott rész vége.
 function angle(scanner, start, stop) {
   if (scanner.startsWith("<!--", start)) {
+    if (!scanner.mayTry) return start + 1;
     for (let index = start + 4; index + 3 <= stop; index++) {
       if (scanner.startsWith("-->", index)) { put(scanner, "c", start, index + 3); return index + 3; }
     }
+    scanner.spend(stop - start);
     return start + 1;
   }
   let end = start + 1;
@@ -328,14 +334,16 @@ function angle(scanner, start, stop) {
 function bareURL(scanner, start, stop) {
   let end = start;
   while (end < stop && !isBlank(scanner.unit(end)) && scanner.unit(end) !== LT) end++;
+  // A nyitó és záró zárójelek különbsége a [start, end) részen; a levágott írásjelek közt csak `)` változtat rajta.
+  let balance = 0;
+  for (let index = start; index < end; index++) balance += scanner.unit(index) === LPAREN ? 1 : scanner.unit(index) === RPAREN ? -1 : 0;
   for (;;) {
     const last = scanner.unit(end - 1);
     if (end <= start) break;
     if (last === RPAREN) {
       // A záró zárójel csak akkor marad, ha a címben van nyitó párja.
-      let balance = 0;
-      for (let index = start; index < end; index++) balance += scanner.unit(index) === LPAREN ? 1 : scanner.unit(index) === RPAREN ? -1 : 0;
       if (balance >= 0) break;
+      balance++;
     } else if (!trailing.has(last)) break;
     end--;
   }
@@ -356,13 +364,13 @@ function inline(scanner, from, stop) {
       // Beágyazott kód: a nyitó jelsorral pontosan egyező hosszú záró jelsorig, ugyanabban a sorban.
       const length = run(scanner, index, stop, BACKTICK);
       let close = -1;
-      for (let next = index + length; next < stop; next++) {
+      for (let next = scanner.mayTry ? index + length : stop; next < stop; next++) {
         if (scanner.unit(next) !== BACKTICK) continue;
         const closeLength = run(scanner, next, stop, BACKTICK);
         if (closeLength === length) { close = next; break; }
         next += closeLength - 1;
       }
-      if (close < 0) { index += length; continue; }
+      if (close < 0) { scanner.spend(stop - index); index += length; continue; }
       put(scanner, "o", index, index + length);
       put(scanner, "s", index + length, close);
       put(scanner, "o", close, close + length);

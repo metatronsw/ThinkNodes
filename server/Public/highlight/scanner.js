@@ -22,7 +22,14 @@ export class CodeScanner {
     this.position = 0;
     this.end = text.length;
     this.tokens = [];
+    // Ennyi egység olvasható még újra sikertelen próba után (le nem zárt JSX-címke, reguláris kifejezés, kiemelés, link).
+    // Ha elfogyott, a próbák azonnal sikertelenek: a színezés ideje a forrás hosszával arányos (CodeHighlight.stepLimit).
+    this.steps = 65536 + 16 * text.length;
   }
+  /// Van-e még keret előreolvasó próbára.
+  get mayTry() { return this.steps > 0; }
+  /// Sikertelen próba: `count` egységet újra kell olvasni.
+  spend(count) { this.steps -= Math.max(1, count); }
   /// Egység a megadott helyen, a szöveg határain kívül 0 (a Swiftben `bytes[index]`).
   unit(index) { return index >= 0 && index < this.text.length ? this.text.charCodeAt(index) : 0; }
   get atEnd() { return this.position >= this.end; }

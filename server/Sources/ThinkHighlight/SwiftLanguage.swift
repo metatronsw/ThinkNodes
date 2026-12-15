@@ -47,7 +47,8 @@ struct SwiftLanguage: CodeLanguage {
                 break
             case UInt8(ascii: "#"):
                 var hashes = 0
-                while scanner.peek(hashes) == UInt8(ascii: "#") { hashes += 1 }
+                if scanner.mayTry { while scanner.peek(hashes) == UInt8(ascii: "#") { hashes += 1 } }
+                if hashes > 1 { scanner.spend(hashes) }
                 if scanner.peek(hashes) == UInt8(ascii: "\"") {
                     string(&scanner, hashes: hashes, depth: depth)
                 } else if scanner.peek(hashes) == UInt8(ascii: "/") && regularExpression(&scanner, hashes: hashes) {
@@ -106,13 +107,14 @@ struct SwiftLanguage: CodeLanguage {
     /// Reguláris kifejezés: `/…/` (a `/` után nem állhat szóköz, egy soros) vagy `#/…/#` (`hashes` darab `#`, több
     /// soros is lehet). Ha nincs lezárva, nem reguláris kifejezés (`false`, a pozíció változatlan).
     private func regularExpression(_ scanner: inout CodeScanner, hashes: Int) -> Bool {
+        guard scanner.mayTry else { return false }
         let start = scanner.position, open = start + hashes + 1
         if hashes == 0 && (open >= scanner.end || scanner.bytes[open].isSpace) { return false }
         var index = open, inClass = false
         func at(_ position: Int) -> UInt8 { position >= 0 && position < scanner.bytes.count ? scanner.bytes[position] : 0 }
         while index < scanner.end {
             let byte = scanner.bytes[index]
-            if byte == UInt8(ascii: "\n") && hashes == 0 { return false }
+            if byte == UInt8(ascii: "\n") && hashes == 0 { break }
             if byte == UInt8(ascii: "\\") { index += 2; continue }
             if byte == UInt8(ascii: "[") { inClass = true }
             else if byte == UInt8(ascii: "]") { inClass = false }
@@ -120,7 +122,7 @@ struct SwiftLanguage: CodeLanguage {
                 var closing = 0
                 while closing < hashes && at(index + 1 + closing) == UInt8(ascii: "#") { closing += 1 }
                 if closing == hashes {
-                    if hashes == 0 && at(index - 1).isSpace { return false }
+                    if hashes == 0 && at(index - 1).isSpace { break }
                     scanner.position = min(index + 1 + hashes, scanner.end)
                     scanner.mark(.string, from: start)
                     return true
@@ -128,6 +130,7 @@ struct SwiftLanguage: CodeLanguage {
             }
             index += 1
         }
+        scanner.spend(index - start)
         return false
     }
 

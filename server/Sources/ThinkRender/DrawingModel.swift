@@ -341,8 +341,8 @@ package struct Idea: Codable, Equatable, Sendable {
     package var staticPreview: Bool?
     /// .web doboz: a mappa publikus (pillangó ikon a doboz felett); az igazság a .web mappa .settings.json-ja.
     package var webPublic: Bool?
-    /// .web doboz: a mappában JavaScript van (ikon a link neve előtt): `"approved"` = adminisztrátor jóváhagyta (fut),
-    /// `"pending"` = jóváhagyásra vár (nem fut). Olvasáskor a szerver tölti ki (`WebScripts`), nem tárolt igazság.
+    /// .web doboz: a mappában JavaScript vagy külső hivatkozás van (ikon a link neve előtt): `"approved"` = a projekt
+    /// beállítása mindet engedi, `"pending"` = valamit nem enged. Olvasáskor a szerver tölti ki (`WebScripts`), nem tárolt igazság.
     package var webScripts: String?
     /// .web doboz megjelenése: `"live"` = élő weboldal a szerkesztő új rajzolójában (docs/web-elo-ablak-plan.md);
     /// hiányzik = előnézeti kép. Más érték olvasáskor eldobva.

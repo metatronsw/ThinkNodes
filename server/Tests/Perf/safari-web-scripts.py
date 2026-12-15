@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Szkriptes .web jóváhagyás Safariban (docs/web-plan.md C) rész; a chrome-web-scripts.mjs párja): jóváhagyás előtt csak a
-szerkesztő hídja fut (beágyazott szkript, saját .js fájl, eseménykezelő, eval nem), jóváhagyás után a .web saját
+"""Szkriptes .web: a projekt engedélye Safariban (a chrome-web-scripts.mjs párja): letiltva csak a
+szerkesztő hídja fut (beágyazott szkript, saját .js fájl, eseménykezelő, eval nem), engedélyezve a .web saját
 szkriptjei futnak, a mappán kívüli (`../`) szkript akkor sem. A jelölőket a híd képe (capture) mutatja, nem a WebDriver JS-e.
 
 Előfeltétel: tesztmódú szerver a 8888-on (thinknodes-debug-test), `web-live` próbaprojekt, Safariban engedélyezett távoli
@@ -41,14 +41,14 @@ try:
     body = SCRIPT.split("\n", 4)[4].strip().rstrip(";")
     result = s.call("POST", "/execute/async", {"script": "const done = arguments[arguments.length - 1]; (" + body + ").then(done, error => done({error: String(error)}));", "args": []}) or {}
     print(json.dumps(result, ensure_ascii=False, indent=2))
-    before, after, approval = result.get("before") or {}, result.get("after") or {}, result.get("approval") or {}
+    before, after, allowed = result.get("before") or {}, result.get("after") or {}, result.get("allowed") or {}
     checks = [
-        ("jóváhagyás előtt a híd él", before.get("bridge") and before.get("static")),
-        ("jóváhagyás előtt semmi nem fut (beágyazott, fájl, kezelő, eval, ../)", before.get("ran") == []),
-        ("a jóváhagyás sikerül", approval.get("status") == 200 and "approved" in approval.get("body", "")),
-        ("jóváhagyás után a híd él", after.get("bridge") and after.get("static")),
-        ("jóváhagyás után fut: beágyazott, fájl, kezelő, eval", all(m in (after.get("ran") or []) for m in ["inline-ran", "file-ran", "handler-ran", "eval-ran"])),
-        ("jóváhagyás után sem fut a .web mappán kívüli (../) szkript", "outside-ran" not in (after.get("ran") or [])),
+        ("letiltva a híd él", before.get("bridge") and before.get("static")),
+        ("letiltva semmi nem fut (beágyazott, fájl, kezelő, eval, ../)", before.get("ran") == []),
+        ("a projekt beállítása sikerül", allowed.get("status") == 200 and not allowed.get("failed")),
+        ("engedélyezve a híd él", after.get("bridge") and after.get("static")),
+        ("engedélyezve fut: beágyazott, fájl, kezelő, eval", all(m in (after.get("ran") or []) for m in ["inline-ran", "file-ran", "handler-ran", "eval-ran"])),
+        ("engedélyezve sem fut a .web mappán kívüli (../) szkript", "outside-ran" not in (after.get("ran") or [])),
     ]
     for name, ok in checks:
         print(("  ✔ " if ok else "  ✘ ") + name, flush=True)
