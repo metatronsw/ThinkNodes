@@ -263,6 +263,11 @@ input[type="color"] { height: 37px; padding: 3px; cursor: pointer; }
 .world-shift, .world { position: absolute; left: 0; top: 0; width: 0; height: 0; transform-origin: 0 0; }
 .world-shift { will-change: transform; }
 .world-svg { position: absolute; overflow: hidden; pointer-events: none; }
+/* Lassú csoportos húzás egyszerűsített képe (drag-ghost.js): a világ fölött, csak a húzás idejére. */
+.drag-ghost { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.drag-ghost > canvas { position: absolute; left: 0; top: 0; }
+.drag-ghost > i { position: absolute; left: 0; top: -1px; width: 1px; height: 2px; }
+.drag-ghost > * { transform-origin: 0 0; will-change: transform; }
 /* A doboz HTML-rétege (editor.js NodeHtml, docs/foreignobject-kivaltasa-plan.md): a doboz SVG-je fölött álló testvérelem a
    doboz helyén; a részei (htmlFrame) a doboz közepéhez (.node-html-origin) képest állnak, mint a régi foreignObject-ek, és
    azok alapviselkedésével: levágják a tartalmukat, és fogják az egeret (a fájlkeret és a névmező felülírja). */

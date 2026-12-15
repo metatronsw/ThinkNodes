@@ -57,3 +57,31 @@ Drága témában a mozgó csoport egy húzási rétegbe kerül (`editor.js` `lif
   volna (86 → 110–135 ms), ott a régi út marad.
 - Hátra: 2. pont (előkészítés a lenyomáskor), ha az indulás 50 ms alá kell; Liquid Glass (`uveg`) újramérése.
 
+## Elkészült: nagy kijelölt csoport gyorsítása és automatikus egyszerűsítés (2026-12-15)
+
+Safari, `test/kicsinyites/p1000-alap`, téglalappal kijelölt csoport (`Tests/Perf/safari-group.py`). Az indulás a mérés 120 ms-os
+szándékos lenyomva tartásával együtt értendő.
+
+| | 73 doboz (50%): fps / indulás | 266 doboz (30%): fps / indulás |
+|---|---|---|
+| régi (`batchLean: false`) | 19 / 416–455 ms | 8 / 930–1041 ms |
+| 1. látványromlás nélkül (`dragGhost: false`) | 29–30 / 254–307 ms | 17–18 / 375–452 ms |
+| 2. automatikus húzókép (alap) | **51–54** / 257–297 ms | **45–48** / 386–448 ms |
+
+**1. Látványromlás nélkül (`tnPerf.batchLean`, alap be).** A JS-idő ~85%-át a befogadó keresése (`containerDropTargets`)
+vitte: tagonként a lap minden dobozát reaktív olvasásokkal nézte végig. Most képkockánként egyszer számtömbbe kerülnek a
+helyek (`placeIndex`), és a távoli dobozok kiesnek. A csoporton belüli, vele kijelölt vonalak, fogantyúik és animált részeik
+nem rajzolódnak képkockánként, csak eltolódnak (a külön rétegben álló felirat is: eddig konténer húzásakor is a helyén
+maradhatott). Az elemek összegyűjtése egyetlen bejárás (`nodeElementIndex`).
+
+**2. Húzókép (`drag-ghost.js`, `tnPerf.dragGhost`: `"auto"` alap / `true` / `false`).** Legalább 8 húzott doboznál, ha öt
+egymást követő mozduló képkocka átlaga 36 ms fölött van, a csoport bélyegképszerű rajza egyetlen vásznon mozog, az eredeti
+elemek elengedésig rejtve; a kilógó vonalak egyenes csíkok (legfeljebb 120). A ledobás célja ~8-szor számolódik
+másodpercenként. A váltás egyszeri 140–280 ms-os képkocka. A következő, hasonló méretű csoportnál egy percig már a harmadik
+mozduló képkocka után vált. Az indulás mindig a szokásos úton megy: a rögtön húzóképpel induló változat ~55 ms-mal lassabb volt.
+
+Ellenőrizve (fej nélküli Chrome): a részek együtt mozgása, konténer húzása, Esc, elengedés, visszavonás. Nincs ellenőrizve:
+drága téma (Liquid Glass), élő .web doboz és lejátszott videó a csoportban, két felhasználó egyszerre.
+
+**Egyszerű doboz réteg nélkül (Safari, `tnPerf.liftPlain`, `true`: régi):** 100%-on az indulás 189–203 ms a 223 helyett (120 ms
+lenyomva tartással), 58–60 fps az 57–58 helyett. Csomópont, konténer, képes / HTML-tartalmú doboz továbbra is kap réteget.

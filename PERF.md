@@ -4,6 +4,18 @@
 
 Cél: a szerkesztő maximális teljesítménye. Olcsó témák maradjanak olcsók; drága látvány csak téma-függően, mért költséggel.
 
+**Fontossági sorrend (a felhasználó döntése, 2026-12-15):**
+1. a doboz húzásának indulása,
+2. a pásztázás,
+3. a zoom.
+
+Optimalizálás csak akkor hagyható jóvá, ha nem megy egyetlen magasabb prioritású szempont kárára sem: a pásztázás javítása
+nem lassíthatja a húzás indulását, a zoom javítása pedig sem azt, sem a pásztázást. Ezt méréssel kell igazolni (húzás
+indulása: `chrome-dragdelay.mjs`, Safariban `safari-full-drag.py`; pásztázás és zoom: `safari-human.py` / `chrome-human.mjs`,
+12. szabály); mérés nélkül a változtatás kapcsoló mögött, kikapcsolva marad.
+Zárolt képernyőnél a Chrome-mérések fej nélkül is futnak (a `TN_CHROME` egy `--headless=new --force-device-scale-factor=2`
+kapcsolós indítóra mutat; valódi GPU, 60 képkocka / mp, 2026-12-15 ellenőrizve). Safarinak nincs fej nélküli módja.
+
 **Szabályok – ezeket ne írd át mérés nélkül:**
 1. **Nyugalomban nincs munka.** Mozdulat nélkül nem futhat végtelen animáció, időzítő vagy rAF-ciklus, ami rajzoltat. Kivétel csak a tartalom-animáció (2.).
 2. **Tartalom-animáció (doboz, vonal) a szerkesztőben csak CSS:** `app.css` „Tartalom-animációk”, `steps()`, minden szakasz 50 ms egész többszöröse, közös ütem (`editor.js queueMotionAlign`). SMIL a szerkesztőben tilos (Safariban animációnként 14–19% CPU). Csak `transform` (forgatás nélkül), `opacity`, `stroke-width`, `stroke-dashoffset` animálható; CSS `d` tilos (Safari), **`offset-distance` / `offset-path` és a forgatás tilos** (Chrome: minden lépésük a teljes lap újrarétegezése, lásd 10.). Nincs elemenként eltérő ütem (pl. téma sebességszorzó).
@@ -61,6 +73,8 @@ Cél: a szerkesztő maximális teljesítménye. Olcsó témák maradjanak olcsó
 | `chrome-release.mjs [LAP] [?query]` | a doboz elengedésének első képkockája (trace): a felengedéstől az első Commit végéig, és a részei (kezelő, stílus, elrendezés, festés, újrarétegezés); alapból szabad (`n…`) dobozok, `TN_BOXES='^c\d+m'`-mel konténertagok; mindegyik után visszavonás. Soronként a doboz / vonal / jelenet / szelet rajzolásainak száma is. Alapból `p1000` (mérő-adatmappa) | a `__perf.latencies` vagy a trace eseményneve (`EventDispatch` `pointerup`, `Commit`) változik |
 | `chrome-wire-release.mjs [LAP] [?query]` | az új vonal (Ctrl + húzás dobozból dobozba) elengedésének első képkockája (trace) és a részei, a doboz / vonal / jelenet / szelet rajzolásainak száma; minden vonal után visszavonás, a megmaradt vonalat jelzi. Egy pár csak egyszer köthető: `TN_SKIP=N` vagy a mérőlap visszaállítása. Alapból `p1000` | a `__perf.latencies` vagy a trace eseményneve változik |
 | `chrome-click.mjs [LAP] [?query] [kattintások]` | mi fut egy kijelölő kattintás eseménykezelőiben: az `EventDispatch` hossza eseményenként, benne a JS-profil függvényei (teljes és saját idő) | – |
+| `safari-group.py LAP tnPerf NAGYÍTÁS HÚZÁSOK` | téglalappal kijelölt csoport húzása Safariban: fps, indulás, a húzókép megjelenése | a csoportos húzás vagy a `.drag-ghost` változik |
+| `safari-zoomdrag.py LAP tnPerf NAGYÍTÁS VÁRAKOZÁS` | doboz húzásának indulása közvetlenül kicsinyítés után | a nézet rögzítése vagy a húzás indulása változik |
 | `safari-dom.py [LAP ...]` | a rajzoló **működési** ellenőrzése Safariban (nem mérés): kijelölés, pásztázás, nagyítás, találati méretek, doboz- és konténerhúzás, táblázat, szövegfájl, távoli dobozok elrejtése. `TN_PERF`: a `tnPerf` JSON-ja (pl. a nyugalmi kép kapcsolója). A WebDriver dupla kattintást nem tud adni (`detail` mindig 1): a táblázatszerkesztés ilyenkor a helyi menü „Cellák szerkesztése” pontjával nyílik (`tableMenu`). A régi rajzolóval való összevetés megszűnt (az összevető lépések önmagukkal vetnek össze) | a DOM-szerződés változik; a Safari ablaka nem látszik (0 képkocka: megáll) |
 | `chrome-reflow.mjs [LAP] [konténer]` | újratördelődik-e a konténer szövege a konténer húzása közben | a konténer szövegének elemei (`g[data-node] text`) változnak |
 | `chrome-layers.mjs LAP [?query]` | kompozitor-rétegek száma és a legnagyobb rétegek nyugalomban és kijelölés után | a CDP `LayerTree` változik |
@@ -186,6 +200,10 @@ lenyomástól a következő kirajzolt képkockáig.
 | `lift` | `true` | A húzott dobozok (egy doboz, csoport, konténer a tartalmával) a saját elemükön kapnak eltolást, amelyet a grafikus kártya mozgat; a modellbe a mozdulat végén kerülnek. `false`: minden képkockán a modellben mozognak, és újrarajzolódnak. |
 | `liftLayer` | Chrome: `true`, más: `false` | A húzott elem saját rétegen mozog (`will-change`). Safariban a réteg keletkezése és megszűnése a teljes lapot újrafesti (PERF.md „Safari: a doboz elengedése”). |
 | `liftLimit` | `150` | Safari (a `liftLayer` megadása nélkül): a húzott elem akkor kap saját réteget, ha a nézetben legfeljebb ennyi doboz látszik (PERF.md „Safari: a húzott elem rétege a nézettől függ”). |
+| `liftLive` | be | Safari: a `liftLimit` feltétele az élő nézet dobozait is számolja (nem csak a legutóbb rögzítettét); `false`: a régi viselkedés (docs/kicsinyites-akadas-plan.md). |
+| `liftPlain` | `false` | Safari: `true` esetén az egyedül húzott egyszerű doboz is saját réteget kap (régi; lassabb indulás). |
+| `batchLean` | be | Nagy csoport húzása: gyors befogadó-keresés, a belső vonalak és fogantyúik nem rajzolódnak képkockánként; `false`: régi (docs/csoport-huzasa-plan.md). |
+| `dragGhost` | `"auto"` | Lassú (~30 fps alatti) csoportos húzásnál egyszerűsített húzókép; `true`: 8 doboztól mindig, `false`: soha (docs/csoport-huzasa-plan.md). |
 | `lod` | `true` | Részletességi szintek (`data-lod` a világon): nyugalomban 36% alatt a szokásos, 18% alatt a nagy (≥ 24) betűs szöveg, a doboznév, megjegyzés, vonalfelirat, fájlnév, nyugalmi kép, árnyék, fény és udvar nem rajzolódik; mozdulat közbeni újrarögzítéskor (Safari) a küszöb 60% / 30%. A saját kijelölésű doboz mindig teljes. `false`: ki (PERF.md „Kicsinyítés … 2026-12-14”). |
 | `textLines` | `"commit"` | A részletességi szintek (`lod`) által elrejtett szöveg helyén soronként egy sáv (`text-lines.js`, a bélyegkép sávjaival egyező): nyugalomban 36%, nagy betűnél 18% alatt, Safariban a mozdulat közbeni újrarögzítéskor 60 / 30% alatt. `"start"` / `true` (próba): minden kicsinyítés kezdetén vált, a lépcsős kicsinyítést lassította. `false`: ki, a szöveg helye üres. |
 | `animLayer` | Safari: `"auto"`, Chrome: `false` | Az animált vonalrészek (futó pötty, mozgó szaggatás) külön, legfelső rétegben, saját kompozitorréteggel (`.wire-layer.animating`): egy animációs lépés csak ezt festi. `"auto"`: csak ha az animált vonalak száma legfeljebb a dobozok és vonalak 10%-a; `true`: mindig; `false`: ki. Következmény: az animált rész a dobozok fölött fut (PERF.md „… vonalanimáció – 2026-12-14”). |

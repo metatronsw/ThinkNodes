@@ -1,5 +1,12 @@
 # Változások
 
+## 2026-12-15 – Gyorsabb csoportos húzás
+
+- **Sok kijelölt doboz húzása Safariban többszörösére gyorsult** (1000 dobozos lapon 73 doboz: 19 → 51–54, 266 doboz: 8 → 45–48 képkocka másodpercenként), és hamarabb indul.
+- **Lassú csoportos húzásnál a szerkesztő magától egyszerűsít:** legalább 8 doboznál, ha a húzás akadozik, a csoport egyszerűsített képe mozog (szöveg helyett csíkok, a kilógó vonalak egyenesek); elengedéskor visszaáll a teljes rajz. Kapcsoló: `?tnPerf={"dragGhost":false}`.
+- **Nagy csoport húzásakor a belső vonalak felirata is együtt mozog a vonallal** – eddig elengedésig a helyén maradhatott.
+- **Safariban egy doboz húzása is hamarabb indul** közvetlenül kicsinyítés után, és az egyszerű dobozé közeli nézetben is.
+
 ## 2026-12-15 – Távolról a szöveg helyén vonalak
 
 - **Kis nagyításon a szöveg helyén soronként egy halvány vonal látszik**, mint a bélyegképeken – eddig a helye üres volt. A doboz szövege, a doboznév, a megjegyzés és a képfelirat is vonalat kap 36% alatt (a nagy betűs szöveg 18% alatt); közelebb nagyítva a szöveg visszajön. Kapcsoló: `?tnPerf={"textLines":false}`.

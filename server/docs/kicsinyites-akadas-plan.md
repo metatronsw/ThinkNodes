@@ -179,3 +179,94 @@ kevés a szöveg (2 szöveges doboz, 129 név és felirat); szöveges lapon (p10
 **Döntés (2026-12-15, a felhasználó):** a `"commit"` az alap, a látvány miatt. A méréshez képest szűkült: mozdulat közben is a
 részletességi szintek küszöbei érvényesek (60 / 30%), így csak a távoli nézetben látszik sáv – a mért változat Safariban az
 újrarögzítéskor bármely nagyításon váltott. A `"start"` kapcsolóval érhető el.
+
+**A húzás indulása a sávokkal (2026-12-15, `chrome-dragdelay.mjs`, fej nélküli Chrome valódi GPU-val, 2× képpontsűrűség;
+teljes nézet, változatonként 4 futás × 8 húzás, váltott sorrendben; lenyomás → mozduló doboz, futásonkénti mediánok):**
+
+| Lap | sávokkal | sávok nélkül |
+|---|---|---|
+| p1000-alap (990 látható sáv) | 61 · 61 · 63 · 65 ms | 59 · 60 · 62 · 62 ms |
+| dark-alap | 29 · 30 · 30 · 30 ms | 30 · 30 · 30 · 30 ms |
+
+Dark: nincs különbség. p1000: átlagosan ~2 ms, kevesebb mint egy képkocka (17 ms), a futások szórásán belül. Egy-egy kiugró
+húzás (119, illetve 63 ms) mindkét lapon az első, sávos futásban volt, a későbbiekben nem ismétlődött.
+
+**Ugyanez Safariban** (p1000-alap teljes nézet, változatonként 4 futás × 4 húzás, váltott sorrendben; lenyomás → a második
+képkocka): medián 25 ms sávokkal, 24,5 ms nélkülük; átlag 29 és 27 ms. Egy képkockával késett (41–46 ms) 16-ból 4 húzás
+sávokkal, 2 nélkülük – ennyi mérésből ez nem különbség. Húzás közben mindkettő 60 fps.
+
+## Korábbi léptékváltás kicsinyítéskor, Safari (2026-12-15, `tnPerf.recommit` 0,5 ↔ 0,7)
+
+`safari-human.py dark/dark`, 2 kör, 1-es mag, változatonként két futás (0,5 · 0,7 · 0,7 · 0,5), a két futás átlaga:
+
+| Szakasz | mutató | 0,5 (alap) | 0,7 |
+|---|---|---:|---:|
+| zoomStep | leghosszabb képkocka | 138 ms | 92 ms |
+| | akadás ms/s | 321 | 294 |
+| zoomOut | leghosszabb képkocka | 89 ms | 51 ms |
+| | akadás ms/s | 190 | 105 |
+| | 50 ms fölötti képkocka | 7,5 | 0,5 |
+| panBack (kicsinyítés utáni pásztázás) | leghosszabb képkocka | 71 ms | 30 ms |
+| | akadás ms/s | 42 | 12 |
+| panOut, panSlow, pan500 | akadás ms/s | 25 · 21 · 9 | 27 · 23 · 8 |
+| rest (nyugalom) | leghosszabb képkocka | 114 ms | 127 ms |
+| | akadás ms/s | 60 | 75 |
+
+A zoom és a kicsinyítés utáni pásztázás javult, a többi pásztázás nem változott, a nyugalmi rögzítés kicsit drágább.
+
+**Nagy lapon ront** (`test/kicsinyites/p1000-alap`, ugyanígy mérve):
+
+| Szakasz | akadás ms/s: 0,5 | 0,7 |
+|---|---:|---:|
+| zoomStep | 554 | 600 |
+| zoomOut | 370 | 425 |
+| panBack | 97 | 105 |
+| panAfter | 169 | 185 |
+| rest | 112 | 89 |
+
+Itt minden váltás ~85–115 ms, és 0,7-nél több van belőle. **Az alap 0,5 marad.** Lehetőség: 0,7 csak akkor, ha kevés doboz
+látszik (mint a `liftLimit` 150-es határa) – nincs elkészítve.
+
+## Húzás közvetlenül kicsinyítés után – nyitott (2026-12-15, Safari, p1000-alap, `safari-zoomdrag.py`)
+
+Lenyomás → első képkocka, amelyen a doboz elmozdult, medián ms (`recommit` 0,5):
+
+| Megállás | 2 mp nyugalom után | azonnal |
+|---|---:|---:|
+| 65% | 84 | 148 |
+| 45% | 64 | 210 |
+| 35% | 73 | 197 |
+
+Azonnali húzásnál a lenyomás körül 100–220 ms-os képkocka van (a kicsinyítés festése még fut). A 0,7-es váltás ezen nem
+változtat (140 / 219 / 198 ms). A próbált dobozok harmada egyik esetben sem mozdult el, ezek kimaradtak.
+
+**Az ok (mintavétel és kizárásos próbák, 2026-12-15):** a húzott doboz tévesen kap saját réteget. A `steadyLift` akkor ad
+`will-change`-et, ha a `visibleNodes` legfeljebb `liftLimit` (150), ezt viszont csak a nyugalmi rögzítés utómunkája
+(`pauseOffscreen`) frissíti. Közvetlenül kicsinyítés után még a 100%-os nézet kevés doboza van benne. Safariban a réteg
+keletkezése kis nagyításon a teljes lapot újrafesteti (PERF.md „Safari: a húzott elem rétege a nézettől függ”).
+
+| p1000, 45%, 6 húzás | elmozdulás (medián) | leghosszabb képkocka |
+|---|---:|---:|
+| azonnal, alap (három futás) | 220 · 217 · 282 ms | 150–183 ms |
+| azonnal, `liftLayer: false` (két futás) | 109 · 96 ms | 35–106 ms |
+| 2 mp nyugalom, alap | 85 ms | 33–60 ms |
+| 2 mp nyugalom, `liftLayer: true` | 187 ms | 135–153 ms |
+
+Nem ok: a lenyomás maga (mozdulat nélkül 0–58 ms), a függő rögzítés, a `pauseView`, a `recommit`.
+
+**Javítva (2026-12-15, `tnPerf.liftLive`, alap be):** a húzás indulásakor a program az élő nézetben is megszámolja a
+dobozokat (`visibleNow`), és a rögzített és az élő szám közül a nagyobb dönt. Medián ms, p1000, Safari:
+
+| Húzás | régi | javítva |
+|---|---:|---:|
+| azonnal kicsinyítés után, 45% | 219 | 96–103 |
+| azonnal kicsinyítés után, 65% | 137 | 91 |
+| azonnal nagyítás után, 100% | 61 | 63 |
+
+Az első változat csak az élő számot nézte: kicsinyítés után ugyanilyen jó volt, de nagyítás után réteget adott, és az
+indulás 63-ról 115 ms-ra romlott – ezért a nagyobbik szám dönt. (A 65%-os sor ezzel az első változattal készült;
+kicsinyítésnél a kettő ugyanúgy dönt.)
+
+**A réteg közeli nézetben is lassítja az indulást.** 100%, 2 mp nyugalom után: réteggel (alap) 128 · 124 · 118 ms,
+`liftLayer: false` mellett 66 · 84 ms. A réteg a húzás képkockaszámáért van (csomópont / konténer: réteggel 49–54, nélküle
+41–43 fps, 2026-12-08). Egyszerű doboznál akkor réteg nélkül is 54 fps volt. Megoldva (2026-12-15): az egyszerű doboz nem kap réteget (`docs/csoport-huzasa-plan.md`).
