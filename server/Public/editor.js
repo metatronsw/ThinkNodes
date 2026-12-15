@@ -41,6 +41,7 @@ import {looksTabular} from "./table/table-clipboard.js";
 import {detectSeparator, parseCSVRows, writeCSVRows} from "./table/table-csv.js";
 import {colouredLimit, highlightHTML, highlightTokens, supportsHighlight, tokensHTML} from "./highlight/index.js?v=4";
 import {sourceEditor} from "./source-editor.js?v=4";
+import {textLinesPath, textLinesOpacity} from "./text-lines.js?v=1";
 import {droppedItems, pickFolder, readFolder, uploadFolder} from "./folder-upload.js";
 import {updateWeb} from "./web-update.js";
 
@@ -143,6 +144,13 @@ const raisedLimit = Number(perfOptions.raisedLimit ?? 150);
 // vonal, 100 animált doboz), ott a nagy, átlátszó réteg képkockánkénti festése többe kerül, mint amit megspórol – ezért
 // alapból ("auto", Safari) csak akkor él, ha az animált vonalak száma legfeljebb a dobozok és vonalak 10%-a.
 // Kapcsoló: tnPerf.animLayer (true / false / "auto"); Chrome-ban alapból ki. Döntés: 2026-12-14 (így marad alapnak).
+// Szöveg helyett vonalak (docs/kicsinyites-akadas-plan.md): ahol a részletességi szint (applyLod) a szöveget elrejti, ott
+// soronként egy sáv áll a helyén (text-lines.js), mint a bélyegképen.
+// "commit" (alap, döntés 2026-12-15): csak a távoli nézetben, a részletességi szintek küszöbeivel, külön újrafestés nélkül.
+// "start" / true (próba): minden kicsinyítés kezdetekor, bármely nagyításon vált, a szöveg nyugalomban jön vissza – a
+// lépcsős kicsinyítést lassította. false: ki (a távoli szöveg helye üres).
+const textLines = perfOptions.lod === false || perfOptions.textLines === false ? null
+  : perfOptions.textLines === true || perfOptions.textLines === "start" ? "start" : "commit";
 const animLayer = typeof perfOptions.animLayer === "boolean" || perfOptions.animLayer === "auto" ? perfOptions.animLayer : chromeEngine ? false : "auto";
 // A csoporton belüli vonalak a mozdulat alatt a helyükön maradnak, csak eltolást kapnak (syncUi `moving`); alapból Safariban.
 const interiorStill = !!perfOptions.lift && (typeof perfOptions.interiorStill === "boolean" ? perfOptions.interiorStill : !chromeEngine);
@@ -4769,6 +4777,8 @@ createApp({
     // vissza (a felhasználó ötlete). A jelző csak rögzítéskor vált. Kapcsoló: tnPerf.lod = false (ki).
     const lodOff = perfOptions.lod === false;
     function lodLevel(k, resting) {
+      // Próba (textLines "start"): kicsinyítés közben minden szöveg helyén sáv, nagyítástól függetlenül.
+      if (textLines === "start" && !resting) return 2;
       const [first, second] = resting ? [.36, .18] : [.6, .3];
       return lodOff ? 0 : k < second ? 2 : k < first ? 1 : 0;
     }
@@ -5024,7 +5034,10 @@ createApp({
       mouse?.retrack();
       if (!layerElement()?.style) return;
       cancelIdleWork();
-      placeWorld(transform, worldScale != null && transform.k / worldScale < recommitRatio, false); cullNodes(transform, false, false);
+      const ratio = worldScale == null ? 1 : transform.k / worldScale;
+      // Próba (textLines "start"): a kicsinyítés kezdetén (3% után) egyszer rögzít, és a szöveg vonalakra vált.
+      const toLines = textLines === "start" && ratio < .97 && worldElement.value?.getAttribute?.("data-lod") !== "2";
+      placeWorld(transform, toLines || ratio < recommitRatio, false); cullNodes(transform, false, false);
       // A rajzeszközök (filc) canvasa a vászon fölött van: a nézettel együtt újrarajzolódik (csak ha van mit).
       laser.invalidate();
       // A rács nem skálázódik a réteggel: a mintája közvetlenül az élő nézetet követi.
@@ -11652,6 +11665,24 @@ createApp({
     // a sorok, a betű és a hely a fájldoboz megjegyzésével és a szerver rajzával egyezik: StaticBoxes.swift staticBelow),
     // szerkesztéskor ugyanaz a helyben írható mező, mint a fájldobozé (renderComment) – egyszerre csak az egyik látszik.
     const commentStep = 13 * 1.35;
+    // Sávok (textLines): a doboz fölötti név és a doboz / kép alatti megjegyzés sorai helyén álló sávok – a bélyegképen
+    // ezek is sávok. A szín soronként nem válik szét: az első soré. Írás közben az adott szövegnek nincs sávja.
+    function outsideTextBars(node, drawn, commentEditing) {
+      const bars = [], draw = (key, lines, ink) => { const d = textLinesPath(lines); if (d) bars.push(h("path", {key, class: "node-text-bars", d, fill: ink, "fill-opacity": textLinesOpacity, "pointer-events": "none"})); };
+      const name = isBox(node) && nameEdit.value !== node.id ? nameLayout(drawn, instanceRanks.value.get(node.id) ?? 0) : null;
+      if (name) {
+        const top = index => -drawn.height / 2 - nameStyle.gap - (name.lines.length - 1 - index) * nameStyle.line - 4 - name.lift;
+        draw("name-bars", name.lines.map((text, index) => ({text, size: nameStyle.size, weight: 600, anchor: "middle", x: 0, y: top(index),
+          width: textWidth(text, nameStyle.size, {bold: true})})), outsideInk(node, node.position.y + top(0) - nameStyle.size * .35));
+      }
+      if (!commentEditing && (node.type === "box" || hasComment(node)) && commentText(node).trim()) {
+        const top = drawn.height / 2 + 6, room = Math.max(10, drawn.width);
+        draw("comment-bars", visibleComment(node).map((text, index) => ({text, size: 13, weight: 400, anchor: "middle", x: 0,
+          y: top + index * commentStep + commentStep / 2 + 13 * .35, width: Math.min(room, textWidth(text, 13))})),
+          outsideInk(node, node.position.y + top + commentStep / 2));
+      }
+      return bars;
+    }
     function renderBoxComment(node) {
       if (node.type !== "box" || !node.comment?.trim()) return null;
       const top = node.height / 2 + 6;
@@ -11788,6 +11819,10 @@ createApp({
               "xml:space": format.code ? "preserve" : undefined,
               "text-decoration": [format.link && "underline", format.strike && "line-through"].filter(Boolean).join(" ") || undefined}, run.text);
           })))) : null;
+      // Sávok (textLines): a szöveg sorai helyett álló sávok; app.css `[data-lod]` mutatja, amikor a szöveg el van rejtve.
+      const bars = textLines && !github && layout.lines.length && !(ui.texting && editsOnBox(node)) ? textLinesPath(layout.lines) : "";
+      const textBars = bars ? h("path", {key: "text-bars", class: (node.fontSize ?? defaultFontSize) >= 24 ? "node-text-bars big" : "node-text-bars",
+        d: bars, fill: labelFill, "fill-opacity": textLinesOpacity, "pointer-events": "none"}) : null;
       // A doboz neve a doboz fölött (geometry.js nameLayout); szerkesztéskor helyette a szerkeszthető felirat.
       const boxName = isBox(node) ? (nameEdit.value === node.id ? (layered ? null : renderBoxNameEdit(node, drawn)) : renderBoxName(node, drawn)) : null;
       const problemText = structureProblems.value.size ? structureProblems.value.get(node.id) : undefined;
@@ -11869,6 +11904,8 @@ createApp({
           publicMark,
           // A szöveg közvetlenül a doboz csoportjában van (nincs dobozonkénti vágás): az elrendezés eleve a dobozon belül tartja.
           labels,
+          textBars,
+          ...(textLines ? outsideTextBars(node, drawn, commentEditing) : []),
           boxName,
           // Buboréksúgó (`hint`: pl. a JSON Schema leírása): a böngésző saját súgója, a vásznon nem foglal helyet.
           node.hint || problemText ? h("title", {key: "hint"}, [problemText, node.hint].filter(Boolean).join("\n\n")) : null,

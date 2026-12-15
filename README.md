@@ -191,6 +191,7 @@ Safari a vászon képeit minden újrafestésnél (nagyítás, kicsinyítés) új
 ### Kis nagyítás: részletességi szintek, animált vonalak
 
 - **Részletességi szintek:** kis nagyításon az olvashatatlan részletek nem rajzolódnak – 36% alatt a szokásos (24-nél kisebb) betűs szöveg, a doboznév, a megjegyzés, a vonalfelirat, a fájlnév, a tartalom nyugalmi képe, az árnyék, a fény és az udvar; 18% alatt a nagy betűs szöveg is. Kicsinyítő mozdulat közben (Safari) a küszöb szigorúbb (60% / 30%), a teljes rajz nyugalomban jön vissza. A saját kijelölésű doboz mindig teljes. Kapcsoló: `?tnPerf={"lod":false}`.
+- **Vonalak a szöveg helyén:** a távolról elrejtett szöveg, doboznév, megjegyzés és képfelirat helyén soronként egy halvány vonal áll, mint a bélyegképeken (a vonalfeliratnak és a fájlnévnek nincs). Kapcsoló: `?tnPerf={"textLines":false}` (a szöveg helye üres).
 - **Animált vonalak (Safari):** a futó pötty és a mozgó szaggatás külön, legfelső rétegben fut, így a lépései nem festik újra a lapot; ezért a dobozok fölött látszik. Csak ha az animált vonalak a dobozok és vonalak legfeljebb 10%-át adják; Chrome-ban nincs. Kapcsoló: `?tnPerf={"animLayer":false}` (ki), `true` (mindig).
 
 ## Statikus prezentációk

@@ -1,5 +1,9 @@
 # Változások
 
+## 2026-12-15 – Távolról a szöveg helyén vonalak
+
+- **Kis nagyításon a szöveg helyén soronként egy halvány vonal látszik**, mint a bélyegképeken – eddig a helye üres volt. A doboz szövege, a doboznév, a megjegyzés és a képfelirat is vonalat kap 36% alatt (a nagy betűs szöveg 18% alatt); közelebb nagyítva a szöveg visszajön. Kapcsoló: `?tnPerf={"textLines":false}`.
+
 ## 2026-12-14 – Simább kicsinyítés: részletességi szintek, animált vonalak saját rétegben
 
 - **Részletességi szintek:** kis nagyításon (36% alatt) a szöveg, a doboznév, a megjegyzés, a vonalfelirat, a fájlnév, az árnyék és a díszítés nem rajzolódik (18% alatt a nagy betűs szöveg sem); kicsinyítés közben Safariban már 60%-tól az egyszerűsített rajz fut, a teljes rajz nyugalomban jön vissza. A saját kijelölésű doboz mindig teljes. Képek nélküli lapon is simább a kicsinyítés.

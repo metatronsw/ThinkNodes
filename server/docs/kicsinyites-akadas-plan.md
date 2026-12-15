@@ -132,3 +132,50 @@ a szokásos nagyításon a húzást nem érinti; kis nagyításon viszont a húz
 újrafestés a lenyomáskor – késleltetné az indulást), vagy a vásznon kell megvalósítani a húzást. Az 5. (darabolt rétegek)
 minden nagyításon él: a húzott doboz rétegének keletkezése Chrome-ban a rétegek számával drágul (PERF.md: p1000 ~37 ms) –
 mérés nélkül nem vezethető be.
+
+## Elvetve (2026-12-14, a felhasználó döntése)
+
+A 3. (előre megrajzolt áttekintő kép / szintenkénti csempék – a kerek nagyítási szintekkel előre megfestve is), a 4.
+(vászonrajzoló), az 5. (darabolt, fokozatos rögzítés) javaslat és a vonalréteg térbeli darabolása nem készül el. Indok: a
+mért fő akadásokat az 1–2. javaslat, a képszintek és az animációs réteg megszüntette; a csempék minden szerkesztésnél
+elavulnak, a kijelölés és az animáció nem látszik rajtuk; a vásznas rajzoló második rajzoló, és kis nagyításon a dobozhúzás
+indulását késleltetné; a darabolás oka (a vonalréteg költsége) az animációból jött, a több réteg pedig Chrome-ban a húzás
+indulását lassítaná.
+
+## Szöveg helyett vonalak (2026-12-15, `tnPerf.textLines`, alap: `"commit"`)
+
+A felhasználó kérése: kicsinyítés közben csak a dobozok rajzolódjanak, a szöveg helyén soronként egy vonal, a szöveg csak
+nyugalomban; bizonyos távolságból nyugalomban is csak a vonal, mint a bélyegképen.
+
+- Dobozonként egyetlen útvonal (`Public/text-lines.js`), a bélyegkép-rajzoló sávjaival egyező alakban; a `data-lod` mutatja.
+- `"start"` (`true`): a kicsinyítés 3%-ánál egyszer rögzít, egy olcsó újrafestéssel; `"commit"`: csak a Safari mozdulat
+  közbeni újrarögzítésekor vált, külön festés nélkül.
+- Távolról (36% alatt, 24-es betűtől 18% alatt) nyugalomban is sáv. Eddig ott a szöveg helye üres volt.
+- A doboznév, a megjegyzés és a képfelirat is sávot kap. A vonalfelirat és a fájlnév sáv nélkül tűnik el, mozdulat közben
+  az árnyék és a fény is. A táblázat, a GitHub-címke és a saját kijelölésű doboz rajza nem változik.
+
+Mérés (a felhasználó jelzése után): `TN_FRONT=1 python3 -u Tests/Perf/safari-human.py` a Dark munkalapon, három változat:
+`{}`, `{"textLines":"start"}`, `{"textLines":"commit"}`. Amit nézni kell: zoomStep, zoomOut, panAfter és rest; a `"start"`
+kockázata a kicsinyítés elején fizetett külön újrafestés.
+
+**Eredmény (2026-12-15, Safari, `dark/dark`, 2 kör, 1-es mag, változatonként két futás oda-vissza sorrendben; a két futás
+átlaga):**
+
+| Szakasz | mutató | ki | `"start"` | `"commit"` |
+|---|---|---|---|---|
+| zoomStep (lépcsős kicsinyítés) | akadás ms/s | 330 | 411 | 326 |
+| | főszál ms/s | 443 | 558 | 431 |
+| zoomOut (nagy kicsinyítés) | akadás ms/s | 177 | 155 | 171 |
+| | 50 ms fölötti képkocka | 7,5 | 2,5 | 7 |
+| panBack | főszál ms/s | 49 | 65 | 59 |
+| rest (nyugalom, a szöveg visszajön) | akadás ms/s | 63 | 74 | 68 |
+| | főszál ms/s | 90 | 114 | 110 |
+
+A pásztázás, a `pan500` és a `panAfter` nem változott. A `"start"` a nagy kicsinyítést simítja, de a lépcsősnél a külön
+újrafestés többe kerül, mint amennyit a szöveg elhagyása megtakarít. A `"commit"` gyorsulást nem hoz, nyugalomban kicsit
+drágább. A távoli szöveget a részletességi szintek (`lod`) már eddig sem rajzolták ki, ezért kicsi a nyereség. A Dark lapon
+kevés a szöveg (2 szöveges doboz, 129 név és felirat); szöveges lapon (p1000) nincs mérve.
+
+**Döntés (2026-12-15, a felhasználó):** a `"commit"` az alap, a látvány miatt. A méréshez képest szűkült: mozdulat közben is a
+részletességi szintek küszöbei érvényesek (60 / 30%), így csak a távoli nézetben látszik sáv – a mért változat Safariban az
+újrarögzítéskor bármely nagyításon váltott. A `"start"` kapcsolóval érhető el.

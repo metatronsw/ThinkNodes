@@ -2781,6 +2781,10 @@ body:has(> .site-footer) > * { flex-shrink: 0; }
 .world[data-lod] .node-html:not(.own-selected) :is(.node-comment, .node-below, .node-file-name, .node-rest),
 .world[data-lod] .wire-text { display: none; }
 .world[data-lod="2"] [data-node]:not(.own-selected) .node-text-big { display: none; }
+/* tnPerf.textLines (editor.js): az elrejtett szöveg helyén soronként egy sáv, mint a bélyegképen. */
+.node-text-bars { display: none; }
+.world[data-lod] [data-node]:not(.own-selected) .node-text-bars:not(.big),
+.world[data-lod="2"] [data-node]:not(.own-selected) .node-text-bars.big { display: inline; }
 
 /* Az animált vonalrészek rétege (editor.js AnimatedWires, tnPerf.animLayer): a világ tetején, saját kompozitorrétegben – egy
    animációs lépés csak ezt festi, nem a dobozokat és vonalakat alatta. A z-index a felső rétegek fölött, a fedőréteg alatt. */

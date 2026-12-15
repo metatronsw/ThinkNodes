@@ -34,6 +34,8 @@ Jelölés – minden tétel ezzel kezdődik:
 - Az állandó alsó mozgó vonalréteg (`tnPerf.movingLow`) ára pásztázáskor és üresjáratban nincs mérve (üres, rögzítő pontos réteg; Chrome-ban a húzás indulása vele 65 ms, nélküle 74 ms a `test/perf/doboz-1000`-en, tájékoztató futás). Hiteles mérés: `bench-test.mjs` (előtte szólni).
 
 # Teljesítmény
++ **Szöveg helyett vonalak a távoli nézetben** (2026-12-15) szemmel, Safariban: a szöveg–vonal váltás 36% körül nem zavaró-e, világos és LiquidGlass-témán is jól látszanak-e a sávok.
+- **Szöveg helyett vonalak**: a húzás indulása (`chrome-dragdelay.mjs`) és a `gestures.mjs` az új sávelemekkel még nem futott; a vonalfeliratnak és a fájlnévnek nincs sávja (a vonalfelirat helyén rés marad).
 + **Animált vonalak a saját rétegükben** (Safari, 2026-12-14, `tnPerf.animLayer`): a futó pötty és a mozgó szaggatás most a dobozok fölött fut (ahol a lapon az animált vonalak legfeljebb 10%-ot tesznek ki, pl. p1000) – szemmel: zavaró-e, ha egy animált vonal doboz mögött halad; a szaggatás és a pötty ugyanott van-e, mint korábban.
 * **Sok animációs lap Safariban** (`test/perf/animalt-300`: 175 animált vonal, 100 animált doboz): a főszál nyugalomban is telített; a külön réteg ott rontott. Mérlegelendő: kis nagyításon / sok animációnál a vonalanimációk megállítása vagy ritkítása.
 + **Részletességi szintek szemmel** (Safari): kis nagyításon (36% alatt) a szöveg, árnyék, felirat eltűnik, nagyításkor visszajön – a váltás nem zavaró-e.
