@@ -726,6 +726,59 @@ import ThinkMcp
     #expect(WebLiveFrame(#"{"webAct":"Rossz Doboz","kind":"key","key":"a","code":"KeyA","mods":[false,false,false,false]}"#) == nil)
 }
 
+/// Élő weboldal követése előadás nélkül (docs/web-kovetes-prezentacio-nelkul-plan.md): ki küldhet, és mit kap a később érkező.
+@Test func liveWebActsFollowTheHolder() throws {
+    func act(_ selector: String, path: String = "/demo/prezi.web/") throws -> WebLiveFrame {
+        try #require(WebLiveFrame(##"{"webAct":"doboz1","path":"\##(path)","kind":"click","selector":"\##(selector)","point":[0.5,0.5]}"##))
+    }
+    func input(_ value: String) throws -> WebLiveFrame {
+        try #require(WebLiveFrame(##"{"webAct":"doboz1","path":"/demo/prezi.web/","kind":"input","selector":"#nev","value":"\##(value)","checked":false}"##))
+    }
+    func nav(_ path: String, extra: String = "") throws -> WebLiveFrame {
+        try #require(WebLiveFrame(#"{"webNav":"doboz1","path":"\#(path)","scroll":[0,40]\#(extra)}"#))
+    }
+    let click = try act("#gomb"), typed = try input("Anna")
+    #expect(click.allowed(presenter: false, viewing: false, holds: true))
+    #expect(click.allowed(presenter: true, viewing: false, holds: false))
+    #expect(!click.allowed(presenter: false, viewing: false, holds: false), "aki nem fogja a dobozt")
+    #expect(!click.allowed(presenter: false, viewing: true, holds: true), "csak néző")
+    #expect(!click.allowed(presenter: false, viewing: false, holds: false, left: .milliseconds(100)))
+    #expect(typed.allowed(presenter: false, viewing: false, holds: false, left: .milliseconds(100)), "a mező utolsó értéke elengedés után")
+    #expect(!typed.allowed(presenter: false, viewing: false, holds: false, left: .milliseconds(100), taken: true))
+    #expect(!typed.allowed(presenter: false, viewing: false, holds: false, left: .seconds(2)))
+    #expect(try input(String(repeating: "x", count: 1000)).field == "input #nev", "hosszú mezőérték")
+    #expect(WebLiveFrame(##"{"webAct":"doboz1","path":"//mas.hu/a.web/","kind":"click","selector":"#g","point":[0,0]}"##) == nil)
+
+    var log = WebLog()
+    log.record(click)
+    #expect(log.page == "/demo/prezi.web/" && log.acts.count == 1)
+    log.record(try input("A")); log.record(try input("An")); log.record(typed)
+    #expect(log.acts.count == 2, "mezőnként az utolsó érték")
+    log.record(try nav("/demo/prezi.web/"))
+    struct Message: Decodable { struct Act: Decodable { let kind: String; let value: String? }
+        let webLog: String; let path: String; let scroll: [Double]; let acts: [Act]; let partial: Bool? }
+    let message = try JSONDecoder().decode(Message.self, from: Data(try #require(log.message(node: "doboz1")).utf8))
+    #expect(message.webLog == "doboz1" && message.scroll == [0, 40] && message.acts.map(\.kind) == ["click", "input"] && message.acts.last?.value == "Anna")
+    log.record(try nav("/demo/prezi.web/", extra: #","resync":true"#))
+    #expect(log.acts.count == 2, "az újraszinkronizálás nem törli")
+    log.record(try nav("/demo/prezi.web/", extra: #","fresh":true"#))
+    #expect(log.acts.isEmpty && log.bytes == 0, "elölről indult oldal")
+    log.record(click); log.record(try nav("/demo/prezi.web/masik.html"))
+    #expect(log.acts.isEmpty && log.page.hasSuffix("masik.html"))
+    func scroll(_ top: Int) throws -> WebLiveFrame {
+        try #require(WebLiveFrame(##"{"webAct":"doboz1","path":"/demo/prezi.web/masik.html","kind":"scroll","selector":"#lista","to":[0,\##(top)]}"##))
+    }
+    for top in [10, 20, 30] { log.record(try scroll(top)) }
+    #expect(log.acts.count == 1 && log.acts[0].message.contains("30"), "belső görgetésből az utolsó hely")
+    #expect(WebLiveFrame(##"{"webAct":"doboz1","kind":"scroll","selector":"#lista","to":[0,-5]}"##) == nil)
+    #expect(WebLiveFrame(##"{"webAct":"doboz1","kind":"scroll","to":[0,5]}"##) == nil)
+    log.forgetActs()
+    #expect(log.acts.isEmpty && log.bytes == 0 && log.page.hasSuffix("masik.html"), "saját állapot: a hely marad")
+    for index in 0...WebLog.limit { log.record(try act("#g\(index)", path: "/demo/prezi.web/masik.html")) }
+    #expect(log.partial && log.acts.isEmpty && log.bytes == 0)
+    #expect(log.message(node: "doboz1")?.contains(#""partial":true"#) == true)
+}
+
 /// Frissítés előtti leállás (RestartNotice): a várakozó hosszú lekérdezés azonnal válaszol `restarting`-gal, újabb nem
 /// vár; a szerkesztő mentése még átmegy, és a `ready` után a szerver nem vár tovább rá. A néző nem számít.
 @Test func restartNoticeWaitsForEditors() async throws {

@@ -6,6 +6,11 @@ Jelölés – minden tétel ezzel kezdődik:
 
 ## Nyitott
 
+### Élő `.web` közös használata (2026-12-15; `server/docs/web-kovetes-prezentacio-nelkul-plan.md`)
+- A követő húzása és pásztázása, miközben a másik az oldalon dolgozik, nincs megmérve (a mérés a felhasználó jelzésére vár).
+- A „Nem teljes állapot” jelzés (200-nál több művelet vagy 64 KB után későn érkezőnél) böngészőben nincs kipróbálva.
+- A szerkesztő fejlécének linkjei (pl. a × bezárás) a vászonra húzva linkdobozt hoznak létre a lapon (a `.web` próbája közben derült ki).
+
 ### Beakadások közös munkánál (2026-12-15; a kódból, böngészőben nem mérve: `server/docs/kozos-munka-akadas-plan.md`)
 - Struktúra-konténer egy belső módosítása két mentést és két visszavonási lépést ad.
 - A négy javítás (gyors összefésülés konténeres lapon, `.web` belső munka jelzése, más oldalváltásának várakoztatása, régi szövegből épülő konténer) böngészőben két felhasználóval nincs kipróbálva; a konténeresek ál-böngészős próbán átmentek.

@@ -177,6 +177,8 @@
     [
      "web-scale",
      "web-reload",
+     "web-resync",
+     "web-shared",
      "web-snapshot",
      "web-snapshot-remove"
     ],
@@ -209,6 +211,8 @@
     ],
     [
      "web-reload",
+     "web-resync",
+     "web-shared",
      "link-open",
      "web-update",
      "web-scale",
@@ -617,7 +621,7 @@
   "link-preview, link-open, link-remove": "Link: előnézet (munkalap- és külső linknél), megnyitás, linktörlés (.web dobozon nincs: ott a Törlés kérdezi meg, menjen-e a weboldal mappája is)",
   "link-public, file-public": "Publikus jog (.web doboz, fájldoboz): a Törlés mellett",
   "web-scripts": ".web doboz JavaScriptje: jóváhagyva / jóváhagyásra vár (adminisztrátor jóváhagyhatja); csak szkriptes oldalnál",
-  "web-scale, web-reload, web-snapshot, web-snapshot-remove": ".web doboz: oldalnagyítás; aktív módban újratöltés (a böngészők ikonjával; az oldal a kezdőlapjáról újra betöltődik); mód váltása (web-snapshot, a cél módot mutatja): élő dobozon kép ikon – passzív módra (az oldal görgethető képe), passzív dobozon lejátszás ikon – Live módra; pillanatkép törlése (ha van; áthúzott fényképezőgép)",
+  "web-scale, web-reload, web-resync, web-shared, web-snapshot, web-snapshot-remove": ".web doboz: oldalnagyítás; aktív módban újratöltés (a böngészők ikonjával; az oldal a kezdőlapjáról újra betöltődik), újraszinkronizálás a többieknél (web-resync), közös használat be / ki (web-shared); mód váltása (web-snapshot, a cél módot mutatja): élő dobozon kép ikon – passzív módra (az oldal görgethető képe), passzív dobozon lejátszás ikon – Live módra; pillanatkép törlése (ha van; áthúzott fényképezőgép)",
   "anchor-source, anchor-target": "Vonal: az élő weboldal egy eleméhez kötött vég (horgony) leválasztása – a vég a doboz egészéhez kötődik (ha van horgony)",
   "lineType-<típus>, lineAppearance-<megjelenés>": "Vonal típusa és megjelenése",
   "delete": "Törlés (minden objektumon)",

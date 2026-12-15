@@ -545,6 +545,9 @@ Nincs külön típus: a külső linkes doboz, ha a cím YouTube-videó (youtube.
   megtekintőben, az exportban és „Animációk leállítása” mellett az előnézeti kép látszik.
   - `webScale` (0,25–2; hiányzik = 1): oldalnagyítás – az oldal a doboz méreténél ennyiszer kisebb / nagyobb
     nézetablakot kap.
+  - `webShared` (`true` / `false`; hiányzik = automatikus): a doboz fogójának kattintásai, gépelése, belső görgetése a
+    többieknél is lejátszódik-e. Automatikusan igen, kivéve a külső szkriptet használó oldalnál
+    (`docs/web-kovetes-prezentacio-nelkul-plan.md`).
   - `webSnapshot`: a doboz saját pillanatképének változata. A kép a lap mappájában van
     (`.tn-web/<lap>~<doboz>.webp|png`, mellette `.json` a horgony-helyekkel); megelőzi a .web közös előnézetét. A mező
     törlésekor és a doboz törlésekor a szerver a lap mentésekor törli a képet; visszavonáskor a kép nem jön vissza

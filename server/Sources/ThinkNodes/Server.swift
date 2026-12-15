@@ -2095,7 +2095,7 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
         let user = try identity.editor()
         let form = try req.content.decode(Form.self)
         try verify(req, token: form.csrf)
-        guard ["mode", "password", "freeze", "hide", "pin", "ai", "raster", "picture", "rename", "delete"].contains(form.action), let raw = req.parameters.get("project") else { throw Abort(.badRequest) }
+        guard ["mode", "password", "freeze", "hide", "pin", "ai", "raster", "scripts", "picture", "rename", "delete"].contains(form.action), let raw = req.parameters.get("project") else { throw Abort(.badRequest) }
         let path = try store.sheetPath([raw])
         var back = mapAddress(path.folderURL, page: form.sheet)
         let operation = DocumentAction(scope: "project", action: form.action, value: form.action == "password" ? form.value ?? "" : form.value)
@@ -2113,6 +2113,10 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
                         _ = updateFolderLinks(project: moved.parts[0], from: [path.parts[0]], to: [moved.parts[0]], identity: identity)
                     }
                     return moved
+                }
+                if form.action == "scripts" {
+                    await Task.detached { [project = path.parts[0]] in store.webScripts.rescan(project: project) }.value
+                    live.pages.publish(.structure, at: try WorksheetPath([path.parts[0]]))
                 }
                 // Átnevezés után a projekt új címe (a mappa neve is változik); törlés után a főoldal.
                 if form.action == "rename", let moved { back = mapAddress(WorksheetPath.encodeSegment(moved.parts[0])) }
@@ -4205,6 +4209,9 @@ private func sitemapPage(_ req: Request, tree: FolderTree, selected: WorksheetPa
     // Szerveres .web-raszterezés (ServerRaster.swift): csak az Admin kapcsolhatja; a többieknek az állapota.
     rows.append(setting("Szerveres kép", rule.serverRaster == true ? "A .web képek a szerveren készülnek (ha az Admin panelen be van kapcsolva)" : "A .web képek a böngészőben készülnek",
                         session.user?.role == .admin ? action(rule.serverRaster == true ? "Szerveres kép tiltása" : "Szerveres kép engedélyezése", "raster", icon: "code") : ""))
+    // A .web oldalak JavaScriptje és külső elérése az egész projektben (WebScripts): csak az Admin kapcsolhatja.
+    rows.append(setting("JavaScript", rule.webScripts == true ? "A projekt minden weboldala (.web) futtathat JavaScriptet és elérhet külső címet" : "Weboldalanként (.web) az Admin hagyja jóvá",
+                        session.user?.role == .admin ? action(rule.webScripts == true ? "JavaScript tiltása" : "JavaScript engedélyezése", "scripts", icon: "code") : ""))
     // A projekt képe (a főoldal és a Fiókom kártyáján): automatikus (a főlap bélyegképe) vagy a projekt mappájának egy
     // képe, amelyből a szerver a bélyegkép méretére átméretezett önálló másolatot készít (a forrás utána törölhető).
     // Lenyíló kis űrlap: a képek listája és Mentés; az „Automatikus” visszaáll a főlap képére.
@@ -4776,6 +4783,23 @@ private func configureAdmin(_ app: any RoutesBuilder, store: WorksheetStore, liv
         return redirect("/admin#project-permissions")
     }
 
+    // A projekt minden .web oldalának JavaScriptje és külső elérése egy engedéllyel (WebScripts).
+    app.post("admin", "scripts", "project") { req async throws -> Response in
+        struct Form: Content { var project: String; var csrf: String }
+        let identity = try requireAdmin(req, store: store)
+        let admin = try identity.editor()
+        let form = try req.content.decode(Form.self)
+        try verify(req, token: form.csrf)
+        let path = try WorksheetPath([form.project])
+        _ = try await req.application.threadPool.runIfActive {
+            _ = try store.manage(path, operation: DocumentAction(scope: "project", action: "scripts"), user: admin, unlocks: identity.unlocks)
+            store.webScripts.rescan(project: form.project)
+        }
+        live.pages.publish(.structure, at: path)
+        live.accountChanged()
+        return redirect("/admin#project-permissions")
+    }
+
     app.post("admin", "settings") { req -> Response in
         struct Form: Content { var requireLogin: String?; var googleRequests: String?; var googleDomains: String?; var csrf: String }
         _ = try requireAdmin(req, store: store)
@@ -4937,7 +4961,7 @@ private func adminPage(users: [User], settings: SiteSettings, requests: (pending
                        disk: SystemAlerts.Disk? = nil, saveFailures: [SystemAlerts.SaveFailure] = [], deleted: [WorksheetStore.DeletedProject], user: User, csrf: String,
                        dataDirectoryPath: String, google: Bool, updates: PageUpdates.Subscription,
                        restoreFailure: (id: String, taken: Bool, name: String)? = nil,
-                       raster: (status: RasterStatus, projects: [(name: String, title: String, allowed: Bool)])? = nil,
+                       raster: (status: RasterStatus, projects: [(name: String, title: String, allowed: Bool, scripts: Bool)])? = nil,
                        tokens: [String: [McpAccess.Token]] = [:], tokensRevoked: Int? = nil,
                        mcp: (enabled: Bool, changed: String?) = (false, nil), presence: AdminPresence = AdminPresence(),
                        photoChecked: [String: Date] = [:]) -> Response {
@@ -5082,7 +5106,7 @@ private func adminPage(users: [User], settings: SiteSettings, requests: (pending
           <span class="permission-web-page"><a href="\(escaped(page))" target="_blank" rel="noopener"><strong>\(escaped(inner.isEmpty ? entry.path : inner))</strong></a>
             <small class="muted">\(day.string(from: Date(timeIntervalSince1970: entry.date)))\(entry.external == true ? " · külső forrást használ" : "")</small>
             <small class="permission-web-files">\(files)</small></span>
-          <button class="button small primary" type="submit" title="A JavaScript és a külső elérés engedélyezése ennek az oldalnak">\(uiIcon("code"))JavaScript jóváhagyása</button>
+          <button class="button small" type="submit" title="A JavaScript és a külső elérés engedélyezése csak ennek az oldalnak, a mostani tartalommal">\(uiIcon("code"))Csak ez az oldal</button>
         </form></li>
         """
     }
@@ -5091,14 +5115,14 @@ private func adminPage(users: [User], settings: SiteSettings, requests: (pending
     // projektenkénti engedély és az utolsó hibák – hogy látszódjon, miért nem a szerveren készül egy kép.
     // Projekt engedélyek (2026-12-14): a szerveres raszterezés és a .web oldalak JavaScript-jóváhagyása egy szekcióban.
     // Felül a raszterezés szerverszintű beállításai, alatta projektenként egy sor: a raszterezés engedélye (gomb) és a
-    // projekt jóváhagyásra váró .web oldalai (oldalanként egy Jóváhagyás gomb). A fejléc jelvénye a lap megnyitásakor
+    // JavaScript engedélye (az egész projektnek), alatta a jóváhagyásra váró .web oldalai (egyenként is engedhetők). A fejléc jelvénye a lap megnyitásakor
     // olvasottá válik (`WorksheetStore.markAdminSeen`); a várakozó oldalakat a sorok jelzik.
     let permissionsPanel: String = {
         let projects = raster?.projects ?? []
         let known = Set(projects.map(\.name))
         let time = DateFormatter()
         time.dateFormat = "MM.dd. HH:mm:ss"
-        func row(name: String, title: String, allowed: Bool?) -> String {
+        func row(name: String, title: String, allowed: Bool?, scripts: Bool = false) -> String {
             let pending = approvalsByProject[name] ?? []
             let rasterButton = allowed.map { allowed in """
                 <form method="post" action="/admin/raster/project" class="permission-raster">
@@ -5108,18 +5132,28 @@ private func adminPage(users: [User], settings: SiteSettings, requests: (pending
                 \(uiIcon("camera"))Raszterezés: \(allowed ? "engedélyezve" : "tiltva")</button>
                 </form>
                 """ } ?? ""
+            let scriptsButton = allowed == nil ? "" : """
+                <form method="post" action="/admin/scripts/project" class="permission-scripts">
+                  \(csrfInput(csrf))<input type="hidden" name="project" value="\(escaped(name))">
+                  <button class="button small\(scripts ? " is-on" : pending.isEmpty ? "" : " primary")" type="submit" aria-pressed="\(scripts)" \
+                title="\(scripts ? "A projekt minden weboldala futtathat JavaScriptet – kattintásra tiltás (a külön jóváhagyott oldalaké marad)" : "JavaScript és külső elérés engedélyezése a projekt minden weboldalának, a későbbieknek is")">\
+                \(uiIcon("code"))\(scripts ? "JavaScript: engedélyezve" : pending.isEmpty ? "JavaScript: oldalanként" : "JavaScript engedélyezése a projektnek")</button>
+                </form>
+                """
             return """
                 <div class="permission-row\(pending.isEmpty ? "" : " is-waiting")" data-project="\(escaped(name))">
                   <div class="permission-head">
                     <span class="permission-name"><strong>\(escaped(title))</strong>\(title != name ? " <small class=\"muted\">\(escaped(name))</small>" : "")\
                 \(pending.isEmpty ? "" : " <small class=\"permission-waiting\">\(pending.count) oldal vár jóváhagyásra</small>")</span>
-                    \(rasterButton)
+                    <div class="permission-buttons">\(scriptsButton)\(rasterButton)</div>
                   </div>
-                  \(pending.isEmpty ? "" : "<ul class=\"permission-webs\" aria-label=\"Jóváhagyásra váró oldalak · \(escaped(title))\">\(pending.map(approvalItem).joined())</ul>")
+                  \(pending.isEmpty ? "" : "<details class=\"permission-pending\"><summary>Oldalak és fájlok megtekintése</summary><ul class=\"permission-webs\" aria-label=\"Jóváhagyásra váró oldalak · \(escaped(title))\">\(pending.map(approvalItem).joined())</ul></details>")
                 </div>
                 """
         }
-        let rows = projects.map { row(name: $0.name, title: $0.title, allowed: $0.allowed) }.joined()
+        // A jóváhagyásra váró projektek elöl (a lista egyszerre öt sort mutat, a többi görgethető: app.css).
+        let ordered = projects.filter { approvalsByProject[$0.name] != nil } + projects.filter { approvalsByProject[$0.name] == nil }
+        let rows = ordered.map { row(name: $0.name, title: $0.title, allowed: $0.allowed, scripts: $0.scripts) }.joined()
             + approvalsByProject.keys.filter { !known.contains($0) }.sorted().map { row(name: $0, title: $0, allowed: nil) }.joined()
         let settingsBlock: String = {
             guard let raster else { return "" }
@@ -5153,9 +5187,9 @@ private func adminPage(users: [User], settings: SiteSettings, requests: (pending
         return """
             <section class="panel admin-panel admin-wide" id="project-permissions">
               <h2>Projekt engedélyek\(webApprovals.isEmpty ? "" : " <small class=\"muted\">· \(webApprovals.count) oldal vár jóváhagyásra</small>")</h2>
-              <p class="muted">Projektenként egy sor. <strong>Raszterezés</strong>: a projekt .web képeit a szerver készítheti (ha a szerveres raszterezés be van kapcsolva). <strong>JavaScript jóváhagyása</strong>: a nem adminisztrátor által feltöltött .web oldal JavaScriptet futtathat és külső címről tölthet be (CDN, webbetű, kép); jóváhagyásig ezek nélkül látszik. A szkript a néző jogával olvashatja a projekt fájljait és külső címre is küldhet adatot – jóváhagyás előtt nézd meg a fájlokat. Ha a tartalom később változik, újra jóváhagyásra vár.</p>
+              <p class="muted">Projektenként egy sor. <strong>Raszterezés</strong>: a projekt .web képeit a szerver készítheti (ha a szerveres raszterezés be van kapcsolva). <strong>JavaScript</strong>: engedélyezve a projekt minden weboldala (.web) futtathat JavaScriptet és külső címről tölthet be (CDN, webbetű, kép) – a később feltöltött, módosított és az AI által készített oldalak is, külön jóváhagyás nélkül. A szkript a néző jogával olvashatja a projekt fájljait, és külső címre is küldhet adatot, ezért csak olyan projektnél kapcsold be, amelynek a szerkesztőiben megbízol. Engedély nélkül a nem adminisztrátor által feltöltött oldalak egyenként várnak jóváhagyásra; ha a tartalmuk később változik, újra.</p>
               \(settingsBlock)
-              <div class="permission-list">\(rows.isEmpty ? "<p class=\"muted\">Nincs projekt.</p>" : rows)</div>
+              <div class="permission-list" role="region" aria-label="Projektek engedélyei" tabindex="0">\(rows.isEmpty ? "<p class=\"muted\">Nincs projekt.</p>" : rows)</div>
             </section>
             """
     }()

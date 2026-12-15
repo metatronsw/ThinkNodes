@@ -104,7 +104,7 @@ Közös fájlok / .web / lomtár – hátralévő (2026-11-23):
 - A tanulmány mérései (Chrome-nyomkövetés, Safari, két résztvevő, szerver zárnapló); előtte szólni kell.
 
 # Élő `.web` doboz követése prezentáció nélkül (`server/docs/web-kovetes-prezentacio-nelkul-plan.md`, 2026-12-15)
-* Terv kész, a kód a jóváhagyásra vár; a végén három eldöntendő kérdés (alapértelmezés, vendégek, első kör terjedelme).
+* 4. fázis: eltérés jelzése (az oldal szövegének ujjlenyomata); csak ha a próbák szerint gyakori az eltérés.
 
 # Struktúra-konténer (Public/structure-boxes.js)
 * JSON Schema (`json` ág, `server/docs/json-schema-plan.md`): a 8. fejezet kérdései (mértékegység a szabálysorban, a nyilak feliratának nyelve, konténer kötelezőségének szerkesztése, a gyökér `closed` jele, szabálydoboz). (Döntés 2026-12-14: félretéve, nem most.)

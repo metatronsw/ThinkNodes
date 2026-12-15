@@ -67,7 +67,7 @@
   for (const type of ["pointerdown", "keydown", "wheel", "input"]) window.addEventListener(type, tellActive, {capture: true, passive: true});
 
   function start() {
-    if (started) { send("ready", {path: path(), title: document.title.slice(0, 200)}); lastMetrics = ""; queueMetrics(); return; }
+    if (started) { send("ready", {path: path(), title: document.title.slice(0, 200), outside: outside()}); lastMetrics = ""; queueMetrics(); return; }
     started = true;
     lockWheel(true);   // a szerkesztő az interaktív ablaknak külön szól (`interactive`)
     // Esc: kilépés az interaktív állapotból. Delete / Backspace szerkeszthető elemen kívül (mező, szövegterület,
@@ -76,7 +76,7 @@
     const editable = element => !!element?.closest?.("input, textarea, select, [contenteditable]:not([contenteditable=false])");
     // Az Esc mindig a szerkesztőé (kilépés és a kijelölés feloldása), akkor is, ha az oldal saját kezelője elnyelné:
     // ezért a legkorábbi (capture) fázisban, az oldal kezelői előtt.
-    window.addEventListener("keydown", event => { if (event.key === "Escape" && !event.isComposing) send("escape"); }, true);
+    window.addEventListener("keydown", event => { if (event.isTrusted && event.key === "Escape" && !event.isComposing) send("escape"); }, true);
     // Az egér helye (a szerkesztő közös kurzorához): az oldal fölött a szerkesztő nem kap egéreseményt. 50 ms-onként.
     let pointerTimer = 0, pointerAt = null;
     window.addEventListener("pointermove", event => {
@@ -93,7 +93,8 @@
       send("contextmenu", {point: [event.clientX, event.clientY]});
     }, true);
     window.addEventListener("keydown", event => {
-      if (event.defaultPrevented || event.key === "Escape") return;
+      // Lejátszott (nem megbízható) billentyű nem törölhet dobozt a követőnél.
+      if (!event.isTrusted || event.defaultPrevented || event.key === "Escape") return;
       if ((event.key === "Delete" || event.key === "Backspace") && !event.altKey && !event.metaKey && !event.repeat && !editable(document.activeElement)) {
         event.preventDefault();
         send("delete", {ctrl: event.ctrlKey});
@@ -101,7 +102,7 @@
     });
     window.addEventListener("scroll", tellNav, {capture: true, passive: true});
     trackMetrics();
-    const ready = () => { send("ready", {path: path(), title: document.title.slice(0, 200)}); tellNav(); queueMetrics(); };
+    const ready = () => { send("ready", {path: path(), title: document.title.slice(0, 200), outside: outside()}); tellNav(); queueMetrics(); };
     if (document.readyState === "complete") ready(); else window.addEventListener("load", ready, {once: true});
   }
 
@@ -229,11 +230,19 @@
     nativeFrame(step);
   }
 
-  // --- Előadás: állapot-szinkron (docs/web-kep-ujragondolas-plan.md „Előadás”). A vezető oldalán (`lead`) a kattintások,
-  // a mezők értéke és a nem szövegbe írt billentyűk a szerkesztőnek mennek (`act`), a követők oldalán ugyanazon az
-  // elemen lejátszódnak (`replay`). Jelszómező értéke nem megy át. A lejátszott esemény nem megbízható (`isTrusted`
-  // hamis), így a követő oldala nem küldi tovább.
-  let leading = false;
+  // --- Állapot-szinkron (docs/web-kovetes-prezentacio-nelkul-plan.md). A vezető oldalán (`lead`: az előadó, illetve a
+  // dobozt fogó szerkesztő) a kattintások, a mezők értéke és a nem szövegbe írt billentyűk a szerkesztőnek mennek (`act`),
+  // a többiek oldalán ugyanazon az elemen lejátszódnak (`replay`). A jelszó-, fájl- és kártyaadat-mező, az egyszer
+  // használatos kód és a `data-tn-private` jelű elem tartalma nem megy át. A lejátszott esemény nem megbízható
+  // (`isTrusted` hamis), így a követő oldala nem küldi tovább.
+  // `strict`: a külső szkriptet használó oldal művelete nem megy át (a lejátszása a követőknél a külső szolgáltatást is
+  // hívná); az aloldal és a görgetés igen. Előadásban, és ha a dobozon be van kapcsolva a Közös használat, nem érvényes.
+  let leading = false, strict = false;
+  function outside() {
+    const foreign = address => { try { const url = new URL(address, document.baseURI); return /^(https?|wss?):$/.test(url.protocol) && url.host !== location.host; } catch { return false; } };
+    return [...document.scripts].some(script => script.src && foreign(script.src)) ||
+      performance.getEntriesByType("resource").some(entry => entry.initiatorType === "script" && foreign(entry.name));
+  }
   // A szerkesztőben fogott (kijelölt) doboz oldala: a görgetés jelzése a tetején álló elemmel is (élő görgetés szinkron).
   let anchoring = false;
   const typed = element => element instanceof HTMLTextAreaElement || element?.isContentEditable ||
@@ -245,31 +254,190 @@
     }
     return null;
   }
+  const secret = element => !!element?.closest?.("[data-tn-private]") || (element instanceof HTMLInputElement && (element.type === "password" || element.type === "file")) ||
+    /(^|\s)(cc-|one-time-code|current-password|new-password)/i.test(element?.getAttribute?.("autocomplete") ?? "");
+  const sendAct = body => { if (!strict || !outside()) send("act", {path: path(), ...body}); };
+  // Gépelés: mezőnként legfeljebb 100 ms-onként a legutolsó érték; más művelet előtt a függő érték előbb elmegy.
+  let typing = null, typingTimer = 0, typingSent = -Infinity;
+  function flushTyping() {
+    nativeClearTimeout(typingTimer);
+    typingTimer = 0;
+    const element = typing;
+    typing = null;
+    if (!element) return;
+    const selector = selectorOf(element);
+    typingSent = performance.now();
+    if (selector) sendAct({kind: "input", selector, value: String(element.value).slice(0, 1000), checked: element.checked === true});
+  }
+  // Belső görgethető elem (lista, kód, szövegmező): csak a felhasználó görgetése megy át (a magától lépkedő körhinta nem),
+  // elemenként legfeljebb 100 ms-onként, mindig az utolsó hellyel.
+  let scrolling = null, scrollTimer = 0, scrollSent = -Infinity, scrollUser = -Infinity;
+  function flushScroll() {
+    nativeClearTimeout(scrollTimer);
+    scrollTimer = 0;
+    const element = scrolling;
+    scrolling = null;
+    if (!element?.isConnected) return;
+    const selector = selectorOf(element), at = value => Math.min(100000, Math.max(0, Math.round(value)));
+    scrollSent = performance.now();
+    if (selector) sendAct({kind: "scroll", selector, to: [at(element.scrollLeft), at(element.scrollTop)]});
+  }
+  function flushPending() { flushTyping(); flushScroll(); }
+  for (const type of ["wheel", "pointerdown", "pointermove", "touchmove", "keydown"]) window.addEventListener(type, event => {
+    if (leading && event.isTrusted && (type !== "pointermove" || event.buttons)) scrollUser = performance.now();
+  }, {capture: true, passive: true});
+  window.addEventListener("scroll", event => {
+    const element = event.target;
+    if (!leading || !(element instanceof Element) || element === document.documentElement || element === document.body) return;
+    if (performance.now() - scrollUser > 1000 || secret(element)) return;
+    if (scrolling !== element) flushScroll();
+    scrolling = element;
+    if (!scrollTimer) scrollTimer = nativeTimeout(flushScroll, Math.max(0, scrollSent + 100 - performance.now()));
+  }, {capture: true, passive: true});
+  let enterAt = -Infinity, labelled = null;
   window.addEventListener("click", event => {
-    if (!leading || !event.isTrusted) return;
+    if (!leading || !event.isTrusted || secret(event.target)) return;
+    // Enter egysoros mezőben: a böngésző a küldőgombra is kattint; a követőnél ezt az Enter lejátszása adja (implicitSubmit).
+    if (event.detail === 0 && performance.now() - enterAt < 50) return;
+    // Felirat (`label`): a böngésző a mezőjére is kattint; a követőnél ezt a felirat kattintása váltja ki.
+    if (labelled && labelled.control === event.target && performance.now() - labelled.at < 50) { labelled = null; return; }
+    const label = event.target.closest?.("label");
+    labelled = label?.control && label.control !== event.target ? {control: label.control, at: performance.now()} : null;
     const found = actTarget(event.target);
     if (!found) return;
+    flushPending();
     const box = found.element.getBoundingClientRect(), ratio = (value, from, length) => length > 0 ? Math.min(1, Math.max(0, (value - from) / length)) : .5;
-    send("act", {kind: "click", selector: found.selector, point: [ratio(event.clientX, box.left, box.width), ratio(event.clientY, box.top, box.height)].map(value => Math.round(value * 1e4) / 1e4)});
+    const act = {kind: "click", selector: found.selector, point: event.detail === 0 ? [.5, .5]
+      : [ratio(event.clientX, box.left, box.width), ratio(event.clientY, box.top, box.height)].map(value => Math.round(value * 1e4) / 1e4)};
+    // Másik oldalra vivő link: az oldalváltást a `nav` viszi át, a kattintás lejátszása kétszer töltené be. Csak akkor
+    // megy át, ha az oldal maga kezelte (preventDefault) – ez a kezelők lefutása után derül ki.
+    const link = event.target.closest?.("a[href]");
+    if (!link || (link.pathname === location.pathname && link.search === location.search && link.host === location.host)) { sendAct(act); return; }
+    nativeTimeout(() => { if (event.defaultPrevented) sendAct(act); }, 0);
   }, true);
   window.addEventListener("input", event => {
     const element = event.target;
     if (!leading || !event.isTrusted || !(element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement || element instanceof HTMLSelectElement)) return;
-    if (element.type === "password" || element.type === "file") return;
-    const selector = selectorOf(element);
-    if (selector) send("act", {kind: "input", selector, value: String(element.value).slice(0, 1000), checked: element.checked === true});
+    // A jelölőnégyzetet és a választógombot a kattintása viszi át.
+    if (secret(element) || element.type === "checkbox" || element.type === "radio") return;
+    if (typing !== element) flushTyping();
+    typing = element;
+    if (!typingTimer) typingTimer = nativeTimeout(flushTyping, Math.max(0, typingSent + 100 - performance.now()));
   }, true);
   window.addEventListener("keydown", event => {
     // Szövegmezőben a billentyűk nem mennek át (a mező értéke `input`-tal megy), csak az Enter: a követőnél az elküldi
-    // az űrlapot (replay, implicitSubmit).
-    if (!leading || !event.isTrusted || event.isComposing || event.key === "Escape" || (typed(event.target) && event.key !== "Enter")
+    // az űrlapot (replay, implicitSubmit), és az Esc: az az oldal menüjét vagy felugró ablakát zárja (dismiss).
+    const escape = event.key === "Escape";
+    if (!leading || !event.isTrusted || event.isComposing || (typed(event.target) && event.key !== "Enter" && !escape)
       || ["Shift", "Control", "Alt", "Meta"].includes(event.key)) return;
+    if (secret(event.target)) { if (escape) { flushPending(); sendAct({kind: "key", key: "Escape", code: "Escape", mods: [false, false, false, false]}); } return; }
+    if (event.key === "Enter" && typed(event.target)) enterAt = performance.now();
     const found = event.target === document.body ? null : actTarget(event.target);
-    send("act", {kind: "key", selector: found?.selector, key: event.key.slice(0, 32), code: event.code.slice(0, 32),
+    flushPending();
+    sendAct({kind: "key", selector: found?.selector, key: event.key.slice(0, 32), code: event.code.slice(0, 32),
       mods: [event.shiftKey, event.ctrlKey, event.altKey, event.metaKey]});
   }, true);
+  // Lejátszás a követőnél, sorban, műveletenként külön feladatban (az oldal a következő előtt újrarajzolhat). Ha az elem
+  // még nincs meg (az oldal most építi fel), legfeljebb 1 mp-ig várja; utána a művelet kimarad.
+  const replays = [];
+  let replaying = false, replayPaused = false, replayTries = 0, replayedAt = -Infinity, thawTimer = 0;
+  function queueReplay(message) {
+    replays.push(message);
+    resumeReplay();
+  }
+  function resumeReplay() { if (!replaying && !replayPaused && replays.length) { replaying = true; nativeTimeout(nextReplay, 0); } }
+  function nextReplay() {
+    const message = replays[0];
+    if (!message || replayPaused) { replaying = false; return; }
+    thaw();
+    if (typeof message.selector === "string" && !find(message.selector) && replayTries++ < 10) { nativeTimeout(nextReplay, 100); return; }
+    replayTries = 0;
+    replays.shift();
+    replayedAt = performance.now();
+    try { replay(message); } catch { /* az oldal eseménykezelőjének hibája */ }
+    nativeTimeout(nextReplay, 0);
+  }
+  // A megállított (nem kijelölt) oldal a lejátszás után rövid időre elindul, hogy a hatása (menü, áttűnés) végigfusson.
+  function thaw() {
+    if (!frozen && !thawTimer) return;
+    nativeClearTimeout(thawTimer);
+    freeze(false);
+    thawTimer = nativeTimeout(() => { thawTimer = 0; freeze(true); }, 1500);
+  }
+  // A lejátszott művelet nem küldhet adatot: a kérést a vezető oldala már elküldte, a követőké megismételné (pl. egy
+  // űrlap annyiszor menne el, ahányan nézik). A lejátszás után 3 mp-ig az író kérés függőben marad (a válasza nem jön
+  // meg), a WebSocket- és `sendBeacon`-üzenet elmarad; az olvasó kérések (GET, HEAD) mennek.
+  const muted = method => performance.now() - replayedAt < 3000 && !/^(get|head|options)$/i.test(method || "GET");
+  const nativeFetch = window.fetch;
+  if (nativeFetch) window.fetch = function (input, options) {
+    return muted(options?.method ?? (input instanceof Request ? input.method : "GET")) ? new Promise(() => {}) : nativeFetch.call(window, input, options);
+  };
+  const methods = new WeakMap(), nativeOpen = XMLHttpRequest.prototype.open, nativeSend = XMLHttpRequest.prototype.send;
+  XMLHttpRequest.prototype.open = function (method, ...rest) { methods.set(this, String(method)); return nativeOpen.call(this, method, ...rest); };
+  XMLHttpRequest.prototype.send = function (body) { if (!muted(methods.get(this))) return nativeSend.call(this, body); };
+  const nativeBeacon = navigator.sendBeacon?.bind(navigator);
+  if (nativeBeacon) navigator.sendBeacon = (...parameters) => muted("POST") || nativeBeacon(...parameters);
+  const nativeSocketSend = window.WebSocket?.prototype.send;
+  if (nativeSocketSend) WebSocket.prototype.send = function (data) { if (!muted("POST")) return nativeSocketSend.call(this, data); };
+  // A lejátszás nem viheti el a fókuszt a szerkesztőtől (a követő közben máshol gépelhet): ha az ablak nincs fókuszban,
+  // a `focus()` csak az eseményeit adja, és az elem megjegyezve marad (a billentyűk lejátszásához).
+  let virtualFocus = null, changed = null;
+  const recent = () => performance.now() - replayedAt < 3000;
+  for (const Kind of [window.HTMLElement, window.SVGElement]) {
+    const nativeFocus = Kind?.prototype.focus;
+    if (nativeFocus) Kind.prototype.focus = function (...parameters) {
+      if (!recent() || document.hasFocus()) return nativeFocus.apply(this, parameters);
+      if (virtualFocus === this) return;
+      virtualFocus = this;
+      this.dispatchEvent(new FocusEvent("focus"));
+      this.dispatchEvent(new FocusEvent("focusin", {bubbles: true}));
+    };
+  }
+  // Szövegmező `change` eseménye: mint a böngészőben, csak a szerkesztés végén (más elem művelete, Enter).
+  function settleChange(next) {
+    const field = changed;
+    if (!field || field === next) return;
+    changed = null;
+    field.dispatchEvent(new Event("change", {bubbles: true}));
+  }
+  // Az érték a böngésző saját beállítójával: a React és társai a példányon figyelik az írást, és a változást elnyelnék.
+  function setValue(element, value) {
+    const native = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(element), "value")?.set;
+    if (native) native.call(element, value); else element.value = value;
+  }
+  // Felugró ablak (`showModal`): a böngésző az első mezőjébe teszi a fókuszt; a lejátszáskor ezt az `inert` akadályozza meg.
+  const nativeModal = window.HTMLDialogElement?.prototype.showModal;
+  let modals = [];   // a megnyitott felugró ablakok, nyitási sorrendben (dismiss)
+  if (nativeModal) HTMLDialogElement.prototype.showModal = function () {
+    modals = [...modals.filter(one => one !== this && one.open), this];
+    if (!recent() || document.hasFocus() || this.inert) return nativeModal.call(this);
+    this.inert = true;
+    try { return nativeModal.call(this); } finally { this.inert = false; }
+  };
+  // Belső elem görgetése a követőnél: a két jelzés közti idő alatt simítva; nagy ugrás azonnal.
+  const scrollGlides = new WeakMap();
+  function scrollInner(element, [x, y]) {
+    const fromX = element.scrollLeft, fromY = element.scrollTop, start = performance.now(), token = {};
+    scrollGlides.set(element, token);
+    const set = t => element.scrollTo({left: fromX + (x - fromX) * t, top: fromY + (y - fromY) * t, behavior: "instant"});
+    if (document.hidden || Math.abs(y - fromY) > 2 * element.clientHeight || Math.abs(x - fromX) > 2 * element.clientWidth) { set(1); return; }
+    const step = now => {
+      if (scrollGlides.get(element) !== token) return;
+      const t = Math.min(1, Math.max(0, (now - start) / 100));
+      set(t);
+      if (t < 1) nativeFrame(step); else scrollGlides.delete(element);
+    };
+    nativeFrame(step);
+  }
+  // Saját művelet: innentől az oldal a felhasználóé, a kérései mennek.
+  for (const type of ["pointerdown", "keydown"]) window.addEventListener(type, event => { if (event.isTrusted) replayedAt = -Infinity; }, {capture: true, passive: true});
   function replay(message) {
     const element = typeof message.selector === "string" ? find(message.selector) : null;
+    if (message.kind === "scroll") {
+      if (element && Array.isArray(message.to) && message.to.length === 2 && message.to.every(Number.isFinite) && !secret(element)) scrollInner(element, message.to);
+      return;
+    }
+    settleChange(message.kind === "key" && message.key === "Enter" ? null : element);
     if (message.kind === "click" && element && Array.isArray(message.point)) {
       const box = element.getBoundingClientRect(), x = box.left + box.width * message.point[0], y = box.top + box.height * message.point[1];
       const hit = document.elementFromPoint(x, y), target = hit && element.contains(hit) ? hit : element;
@@ -278,12 +446,12 @@
         const Kind = type.startsWith("pointer") && window.PointerEvent ? PointerEvent : MouseEvent;
         target.dispatchEvent(new Kind(type, {bubbles: true, cancelable: true, composed: true, view: window, clientX: x, clientY: y, button: 0, detail: 1}));
       }
-    } else if (message.kind === "input" && element && typeof message.value === "string" && element.type !== "password" && element.type !== "file") {
-      if (element.type === "checkbox" || element.type === "radio") element.checked = message.checked === true; else element.value = message.value;
+    } else if (message.kind === "input" && element && typeof message.value === "string" && !secret(element)) {
+      if (element.type === "checkbox" || element.type === "radio") element.checked = message.checked === true; else setValue(element, message.value);
       element.dispatchEvent(new Event("input", {bubbles: true}));
-      element.dispatchEvent(new Event("change", {bubbles: true}));
+      if (typed(element)) changed = element; else element.dispatchEvent(new Event("change", {bubbles: true}));
     } else if (message.kind === "key" && typeof message.key === "string") {
-      const target = element ?? document.activeElement ?? document.body, mods = Array.isArray(message.mods) ? message.mods : [];
+      const target = element ?? (virtualFocus?.isConnected ? virtualFocus : document.activeElement) ?? document.body, mods = Array.isArray(message.mods) ? message.mods : [];
       let prevented = false;
       for (const type of ["keydown", "keyup"]) {
         const event = new KeyboardEvent(type, {bubbles: true, cancelable: true, composed: true, view: window,
@@ -293,7 +461,18 @@
       // A szintetikus billentyű alapművelete nem fut le: az Enter egysoros mezőben – mint a böngészőben – elküldi az
       // űrlapot (implicit beküldés: van küldőgombja, vagy egyetlen szövegmezője van), ha az oldal nem állította meg.
       if (!prevented && message.key === "Enter" && !mods.some(Boolean)) implicitSubmit(target);
+      if (!prevented && message.key === "Escape") dismiss();
     }
+  }
+  // Az Esc alapművelete: a legfelső magától záródó buborék (`popover`), különben a legutóbb nyitott felugró ablak bezárása.
+  // Az ablak előbb `cancel` eseményt kap: ha az oldal megállítja, nyitva marad (mint a böngészőben).
+  function dismiss() {
+    try {
+      const bubble = [...document.querySelectorAll("[popover]:popover-open")].filter(one => one.popover !== "manual").at(-1);
+      if (bubble) { bubble.hidePopover(); return; }
+    } catch { /* a böngésző nem ismeri a popovert */ }
+    const dialog = modals.filter(one => one.open && one.isConnected).at(-1);
+    if (dialog && dialog.dispatchEvent(new Event("cancel", {cancelable: true}))) dialog.close();
   }
   const textInputs = new Set(["text", "search", "email", "url", "tel", "password", "number", "date", "datetime-local", "month", "week", "time"]);
   function implicitSubmit(field) {
@@ -302,7 +481,7 @@
     const submit = [...form.elements].find(item => item.type === "submit" && !item.disabled && (item.tagName === "BUTTON" || item.tagName === "INPUT"));
     const fields = [...form.elements].filter(item => item.tagName === "INPUT" && textInputs.has(item.type));
     if (!submit && fields.length !== 1) return;
-    try { form.requestSubmit ? form.requestSubmit(submit ?? undefined) : submit?.click(); } catch { /* érvénytelen küldőgomb */ }
+    try { if (submit) submit.click(); else form.requestSubmit?.(); } catch { /* érvénytelen küldőgomb */ }
   }
 
   // --- Görgetősáv a szerkesztőben (editor.js LiveFrame: saját sáv a doboz szélén, nagyítástól független vastagsággal).
@@ -722,7 +901,8 @@
       pick(point && Number.isFinite(point.x) && Number.isFinite(point.y) ? point : null);
       return;
     }
-    if (message.type === "freeze") { freeze(message.on === true); return; }
+    // `pause`: a szerkesztő mozdulata alatt a lejátszás is vár.
+    if (message.type === "freeze") { nativeClearTimeout(thawTimer); thawTimer = 0; freeze(message.on === true); replayPaused = message.pause === true; resumeReplay(); return; }
     if (message.type === "scroll") {
       if (Array.isArray(message.to) && message.to.length === 2 && message.to.every(Number.isFinite)) window.scrollTo({left: message.to[0], top: message.to[1], behavior: "instant"});
       return;
@@ -744,9 +924,9 @@
       window.scrollTo({left: x, top: y, behavior: "instant"});
       return;
     }
-    if (message.type === "lead") { leading = message.on === true; if (Number(message.pace) >= 16) navPace = Math.min(1000, Number(message.pace)); return; }
+    if (message.type === "lead") { if (message.on !== true) flushPending(); leading = message.on === true; strict = message.strict === true; if (Number(message.pace) >= 16) navPace = Math.min(1000, Number(message.pace)); return; }
     if (message.type === "anchor") { anchoring = message.on === true; if (Number(message.pace) >= 16) navPace = Math.min(1000, Number(message.pace)); return; }
-    if (message.type === "replay") { try { replay(message); } catch { /* az oldal eseménykezelőjének hibája */ } return; }
+    if (message.type === "replay") { queueReplay(message); return; }
     if (message.type === "capture") {
       const anchors = Array.isArray(message.anchors) ? message.anchors.filter(selector => typeof selector === "string" && selector.length <= 256).slice(0, 64) : [];
       // A kép a pillanatnyi állapotról (görgetés, elrendezés); a betűk utána jönnek (első alkalommal letöltés).

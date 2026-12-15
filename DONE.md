@@ -1,3 +1,14 @@
+- 2026-12-15 · Élő `.web` doboz: ha a vezető Esc-kel zár be egy felugró ablakot vagy menüt, a követőknél is bezárul.
+- 2026-12-15 · Élő `.web` közös használata kipróbálva két felhasználóval Chrome-ban, vendéggel, valamint Safariban vezetőként és követőként.
+- 2026-12-15 · Admin → Projekt engedélyek: jóváhagyásra váró (magasabb) sorokkal is öt teljes projekt fér ki.
+- 2026-12-15 · Élő `.web` doboz: kapcsolható Közös használat (gomb, `/közöshasználat`, MCP `web_sharing`).
+- 2026-12-15 · Élő `.web` doboz: az oldal belső görgethető elemeinek görgetése is követhető.
+- 2026-12-15 · Élő `.web` doboz: „Nem teljes állapot” jelzés, ha a később érkező nem állhat be pontosan.
+- 2026-12-15 · Élő `.web` doboz: aki fogja, annak kattintásai, gépelése és billentyűi prezentáció nélkül is megjelennek a többieknél; a később érkező is ugyanarra az állapotra áll be.
+- 2026-12-15 · A `.web` JavaScript-engedélye projektenként adható meg az Adminban (és a projekt beállításainál); az ilyen projektben nem kell oldalanként jóváhagyni.
+- 2026-12-15 · Admin → Projekt engedélyek: egyszerre öt projekt látszik, a többi görgethető, a jóváhagyásra várók elöl.
+- 2026-12-15 · Importált projektcsomag nem hozhat magával csak Admin által adható engedélyt (szerveres raszterezés, JavaScript).
+- 2026-12-15 · Prezentációban a követőnél lejátszott Backspace / Delete nem törölheti a `.web` dobozt, és az 512 bájtnál hosszabb mezőérték is átmegy.
 - 2026-12-15 · Struktúra-konténert tartalmazó lapon a mentés és a mások változása is a gyors, csak az érintett dobozokat összefésülő úton megy.
 - 2026-12-15 · Két szerkesztőnél a konténer nem épül újra a régi `.json` szövegből, amíg az új töltődik (eddig a másik módosítása elveszhetett), és a fájl mentése alatt tett újabb változás sem vész el.
 - 2026-12-15 · A `.web` oldalon belüli munka tevékenységnek számít: közben nem indul automatikus képkészítés, és a doboz nem vehető át tétlenség címén.

@@ -657,10 +657,10 @@ private func roundTripAdminAndDelete(_ browser: some TestingApplicationTester, s
 @Test func liveWebFieldsAndAnchors() throws {
     let document = Data(#"""
     {"schemaVersion":3,"revision":1,"title":"t","nodes":[
-      {"id":"web","type":"preview","pos":{"x":0,"y":0},"w":320,"h":200,"link":{"kind":"web","target":"a.web"},"webView":"live","webScale":0.5,"webSnapshot":"v12-ab"},
+      {"id":"web","type":"preview","pos":{"x":0,"y":0},"w":320,"h":200,"link":{"kind":"web","target":"a.web"},"webView":"live","webScale":0.5,"webShared":false,"webSnapshot":"v12-ab"},
       {"id":"bad","type":"preview","pos":{"x":0,"y":0},"w":320,"h":200,"link":{"kind":"web","target":"a.web"},"webView":"other","webScale":7,"webSnapshot":"../x"},
       {"id":"one","type":"preview","pos":{"x":0,"y":0},"w":320,"h":200,"link":{"kind":"web","target":"a.web"},"webScale":1},
-      {"id":"box","type":"box","pos":{"x":0,"y":0},"w":100,"h":60,"webView":"live","webScale":0.5,"webSnapshot":"v1"}],
+      {"id":"box","type":"box","pos":{"x":0,"y":0},"w":100,"h":60,"webView":"live","webScale":0.5,"webShared":false,"webSnapshot":"v1"}],
      "edges":[
       {"id":"e1","source":"box","srcAnchor":"#gomb","target":{"node":"web","anchor":"main > button:nth-of-type(1)"}},
       {"id":"e2","source":"box","target":{"node":"web","anchor":"#masik"}},
@@ -672,6 +672,7 @@ private func roundTripAdminAndDelete(_ browser: some TestingApplicationTester, s
     #expect(node("web").webView == "live" && node("web").webScale == 0.5 && node("web").webSnapshot == "v12-ab")
     #expect(node("bad").webView == nil && node("bad").webScale == nil && node("bad").webSnapshot == nil)
     #expect(node("one").webScale == nil)
+    #expect(node("web").webShared == false && node("one").webShared == nil && node("box").webShared == nil)
     #expect(node("box").webView == nil && node("box").webScale == nil && node("box").webSnapshot == nil)
     let edge = { (id: String) in sheet.edges.first { $0.id == id }! }
     #expect(edge("e1").sourceAnchor == "#gomb" && edge("e1").target.anchor == "main > button:nth-of-type(1)")

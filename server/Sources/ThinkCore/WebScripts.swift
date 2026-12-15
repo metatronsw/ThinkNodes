@@ -17,6 +17,9 @@ import Glibc
 /// - A jóváhagyás kulcsa a .web mappa **tartalmi ujjlenyomata**: a rejtett fájlokon kívül minden közönséges fájl
 ///   relatív útvonala és SHA-256-ja. Ha bármelyik fájl változik (új, törölt, módosított), az oldal újra jóváhagyásra vár.
 ///   Átnevezés és áthelyezés nem változtat rajta (az útvonalak a .web mappán belüliek).
+/// - **Projektszintű engedély** (2026-12-15, `DocumentPolicy.webScripts`): az adminisztrátor egy projekt minden .web
+///   oldalának egyszerre adhat engedélyt – a mostaniaknak, a későbbieknek és a módosítottaknak is, oldalankénti
+///   jóváhagyás nélkül. Visszavonva újra az oldalankénti jóváhagyások számítanak.
 /// - A jóváhagyások az adatkönyvtár gyökerében vannak (`.web-approvals.json`), ahová a projektek szerkesztői nem írhatnak.
 /// - Jóváhagyott oldalon a saját .web mappájából futhat szkript; minden más .web oldalon csak a szerkesztő hídja
 ///   (`WebAsset.response`, `scripts` paraméter).
@@ -81,6 +84,7 @@ package final class WebScripts: @unchecked Sendable {
     private let lock = NSLock()
     private var saved: Saved
     private var approvedSet: Set<String>
+    private var projectCache: [String: (key: FileKey, allowed: Bool)] = [:]
     private struct FileKey: Equatable { let size: Int64; let modified: Int64; let inode: UInt64 }
     private var fileCache: [String: (key: FileKey, hash: String, scripted: Bool, external: Bool)] = [:]
     private var folderCache: [String: (checked: Date, fingerprint: String, scripts: [String], count: Int, external: Bool)] = [:]
@@ -139,8 +143,35 @@ package final class WebScripts: @unchecked Sendable {
                 return !files.fileExists(atPath: root.appendingPathComponent(entry.path).path, isDirectory: &isDirectory) || !isDirectory.boolValue
             }
             if saved.pending.count != before { try? persist() }
-            return saved.pending
+            return saved.pending.filter { !projectAllowedLocked($0.path) }
         }
+    }
+
+    /// A projekt minden .web oldala engedélyezett-e (`path`: a projekt neve, vagy egy azon belüli útvonal).
+    package func projectAllowed(_ path: String) -> Bool { lock.withLock { projectAllowedLocked(path) } }
+
+    /// A projekt engedélye megváltozott: a .web mappái újra bejárva, a váró lista ehhez igazodik.
+    package func rescan(project: String) {
+        lock.withLock {
+            for (directory, path) in Self.webFolders(in: root.appendingPathComponent(project, isDirectory: true), prefix: [project]) {
+                _ = statusLocked(directory, path: path, maxAge: 0)
+            }
+        }
+    }
+
+    /// A projekt beállításfájljából (`.settings.json`), a fájl mérete / ideje / inode-ja szerint gyorsítótárazva. Nem a
+    /// `WorksheetStore` zárján át: az állapotot záron belül és kívül is kérik.
+    private func projectAllowedLocked(_ path: String) -> Bool {
+        guard let project = path.split(separator: "/").first.map(String.init), !project.hasPrefix("."), !project.contains("\\") else { return false }
+        let url = root.appendingPathComponent(project, isDirectory: true).appendingPathComponent(".settings.json", isDirectory: false)
+        var info = stat()
+        guard lstat(url.path, &info) == 0, (info.st_mode & S_IFMT) == S_IFREG else { projectCache[project] = nil; return false }
+        let key = Self.key(info)
+        if let hit = projectCache[project], hit.key == key { return hit.allowed }
+        struct Rule: Decodable { var webScripts: Bool? }
+        let allowed = (try? JSONDecoder().decode(Rule.self, from: Data(contentsOf: url)))?.webScripts == true
+        projectCache[project] = (key, allowed)
+        return allowed
     }
 
     /// Egyszeri átállás: az adatkönyvtár minden szkriptes .web mappája jóváhagyott lesz (a funkció előtt feltöltött
@@ -209,7 +240,7 @@ package final class WebScripts: @unchecked Sendable {
             if folderCache.count > 2_000 { folderCache.removeAll() }
             folderCache[path] = (now, scan.fingerprint, scan.scripts, scan.count, scan.external)
         }
-        let approved = approvedSet.contains(scan.fingerprint)
+        let approved = approvedSet.contains(scan.fingerprint) || projectAllowedLocked(path)
         // A jóváhagyásra váró lista követi az állapotot.
         let waiting = scan.count > 0 && !approved
         let index = saved.pending.firstIndex { $0.path == path }

@@ -230,6 +230,7 @@ struct McpServer: @unchecked Sendable {
             "sheet": ["type": "string", "description": "Path of another sheet of the same project, starting with the project (\"project/folder/sheet\"): the box opens it (\"\" removes the link). A box with a link (sheet or url) is always a plain rectangle without animation."],
             "preview": ["type": "boolean", "description": "On a box with a link: true shows a live preview of the linked sheet or page instead of the box text (default false)."],
             "web_mode": ["type": "string", "enum": BoxStyle.webModes, "description": "Web page boxes only: live = the real page runs in the box; passive = a scrollable picture of the page."],
+            "web_sharing": ["type": "string", "enum": BoxStyle.webSharings, "description": "Live web page boxes only: whether clicks and typing of the person using the page are shown to everyone on the sheet. on = shared; off = everyone keeps their own state (only the page and scroll position follow); auto (default) = shared, except pages that load scripts from other servers."],
             "web_zoom": ["type": "number", "description": "Web page boxes only: zoom of the page inside the box in percent (25–200, default 100)."],
             "width": ["type": "number", "description": "Box width in pixels (default: fitted to the text)."],
             "height": ["type": "number", "description": "Box height in pixels (default: fitted to the text)."]

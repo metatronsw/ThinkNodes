@@ -67,16 +67,62 @@ export function liveSlots(candidates, {active = null, selected = new Set(), runn
 export const validSelector = value => typeof value === "string" && value.length > 0 && value.length <= 256 && !/[\u0000-\u001f\u007f]/.test(value);
 
 const text = (value, limit) => typeof value === "string" && value.length <= limit;
-// Az előadó művelete: a híd `act` üzenete és a hálózaton érkező `webAct` keret alakja ugyanaz.
-export const validAct = message => !!message && (message.selector === undefined || message.selector === null || validSelector(message.selector)) && (
+// Művelet az oldalon (kattintás, mező értéke, billentyű, belső elem görgetése): a híd `act` üzenete és a hálózaton érkező `webAct` keret alakja ugyanaz (`path`: az oldal, ahol történt).
+export const validAct = message => !!message && (message.path === undefined || text(message.path, 2048)) && (message.selector === undefined || message.selector === null || validSelector(message.selector)) && (
   (message.kind === "click" && validSelector(message.selector) && Array.isArray(message.point) && message.point.length === 2 && message.point.every(value => Number.isFinite(value) && value >= 0 && value <= 1)) ||
+  (message.kind === "scroll" && validSelector(message.selector) && Array.isArray(message.to) && message.to.length === 2 && message.to.every(value => Number.isFinite(value) && value >= 0 && value <= 100000)) ||
   (message.kind === "input" && validSelector(message.selector) && text(message.value, 2000) && typeof message.checked === "boolean") ||
   (message.kind === "key" && text(message.key, 32) && text(message.code, 32) && Array.isArray(message.mods) && message.mods.length === 4 && message.mods.every(value => typeof value === "boolean")));
+// Egy doboz műveleteinek naplója (docs/web-kovetes-prezentacio-nelkul-plan.md): melyik oldalon mi történt, és ebből a saját
+// ablakban mennyi van már lejátszva. Új oldal (`enter`) üres naplót kezd; az újratöltött ablak (`rewind`) elölről játssza.
+// Ugyanannak a mezőnek az egymás utáni értékei (és elemnek a görgetései) közül az utolsó marad. A korlát fölött a régiek elvesznek (`partial`): a
+// futó ablak tovább követ, az újonnan betöltött csak a továbbiakat kapja (a szerver párja: Collaboration.swift WebLog).
+export const actLimit = 200;
+const sameField = (a, b) => (a?.kind === "input" || a?.kind === "scroll") && a.kind === b?.kind && a.selector === b.selector;
+const actKey = act => JSON.stringify([act.kind, act.selector ?? null, act.point ?? null, act.value ?? null, act.checked ?? null, act.to ?? null, act.key ?? null, act.code ?? null, act.mods ?? null]);
+export function actLog() {
+  let page = null, acts = [], played = 0, partial = false;
+  const reset = path => { page = path; acts = []; played = 0; partial = false; };
+  return {
+    get page() { return page; },
+    get partial() { return partial; },
+    get waiting() { return played < acts.length; },
+    enter(path, fresh = false) { if (typeof path === "string" && (path !== page || fresh)) reset(path); },
+    // `own`: a saját ablakban történt, ott nem kell lejátszani.
+    add(act, own = false) {
+      if (sameField(acts.at(-1), act)) { acts.pop(); played = Math.min(played, acts.length); }
+      const current = played === acts.length;
+      acts.push(act);
+      if (own && current) played = acts.length;
+      if (acts.length > actLimit) { acts = played ? acts.slice(played) : []; played = 0; partial = true; }
+    },
+    // A szerver naplója (belépéskor, újracsatlakozáskor). Igaz, ha az ablakban lejátszottak nem ennek az eleje: újra kell tölteni.
+    sync(path, list, cut = false) {
+      if (path !== page) reset(path);
+      if (cut) { partial = true; acts = []; played = 0; return false; }
+      let same = 0;
+      while (same < acts.length && same < list.length && actKey(acts[same]) === actKey(list[same])) same += 1;
+      const stale = !partial && same < played && !(same === played - 1 && sameField(acts[same], list[same]));
+      acts = list.slice();
+      played = partial ? acts.length : stale ? 0 : Math.min(played, same);
+      return stale;
+    },
+    rewind() { played = partial ? acts.length : 0; },
+    skip() { played = acts.length; },
+    // A még le nem játszott műveletek, ha az ablak ugyanazon az oldalon áll; utána lejátszottnak számítanak.
+    take(path) {
+      if (path !== page) return [];
+      const next = acts.slice(played);
+      played = acts.length;
+      return next;
+    },
+  };
+}
 const box = value => Array.isArray(value) && value.length === 4 && value.every(Number.isFinite);
 const pair = value => Array.isArray(value) && value.length === 2 && value.every(Number.isFinite);
 // A bejövő üzenetek alakja és mérete típusonként; ismeretlen típus és hibás alak eldobva.
 const shapes = {
-  ready: message => text(message.path, 2048) && text(message.title, 200),
+  ready: message => text(message.path, 2048) && text(message.title, 200) && (message.outside === undefined || typeof message.outside === "boolean"),
   escape: () => true,
   // Jobb klikk az oldalon: a hely a nézetablakban (CSS-képpont).
   contextmenu: message => pair(message.point),
@@ -91,7 +137,7 @@ const shapes = {
     Object.keys(message.rects).length <= 64 && Object.entries(message.rects).every(([selector, rect]) => validSelector(selector) && (rect === null || box(rect))),
   picked: message => message.target === null || (message.target && validSelector(message.target.selector) && text(message.target.label, 80) && box(message.target.rect)),
   nav: message => text(message.path, 2048) && pair(message.scroll) && (message.at === undefined || (message.at && validSelector(message.at.selector) && Number.isFinite(message.at.offset))),
-  // Előadás: a vezető művelete az oldalon (kattintás, mező értéke, billentyű) – a követőknél lejátszva (`validAct`).
+  // A vezető (előadó, fogó) művelete az oldalon (kattintás, mező értéke, billentyű) – a többieknél lejátszva (`validAct`).
   act: message => validAct(message),
   // Az interaktív oldalt a felhasználó megérintette (kattintás, billentyű, mező).
   touched: () => true,
@@ -132,7 +178,7 @@ export function liveFrames({onState = () => {}, onEscape = () => {}, onContext =
     for (const [id, entry] of frames) {
       if (entry.frame.contentWindow !== event.source) continue;
       if (!shapes[message.type]?.(message)) return;
-      if (message.type === "ready") { entry.state = "ready"; entry.path = message.path; onState(id, entry.state, entry); }
+      if (message.type === "ready") { entry.state = "ready"; entry.path = message.path; entry.outside = message.outside === true; onState(id, entry.state, entry); }
       if (message.type === "escape") onEscape(id);
       if (message.type === "contextmenu") onContext(id, message.point);
       if (message.type === "pointer") onPointer(id, message.point);

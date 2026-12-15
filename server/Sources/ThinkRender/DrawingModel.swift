@@ -349,6 +349,9 @@ package struct Idea: Codable, Equatable, Sendable {
     package var webView: String?
     /// .web doboz oldalnagyítása (0,25–2); hiányzik = 1. Az élő oldalra és az előnézetre is érvényes.
     package var webScale: Double?
+    /// Élő .web közös használata (docs/web-kovetes-prezentacio-nelkul-plan.md): `true` = a doboz fogójának műveletei mindenkinél
+    /// látszanak, `false` = saját állapot; hiányzik = automatikus (közös, külső szkriptű oldalnál saját).
+    package var webShared: Bool?
     /// .web doboz saját pillanatképének változata (a kép a lap mappájában: `.tn-web/<doboz>.webp`); hiányzik = nincs.
     package var webSnapshot: String?
     /// .web doboz kézzel feltöltött tartalékképének változata (`_kepek/<lap>~<doboz>~kezi.*`); hiányzik = nincs.
@@ -447,7 +450,7 @@ package struct Idea: Codable, Equatable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
         case id, type, text, file, fitText, shape, fill, backgroundMode, animation, bold, italic, underline, font, justified, link
-        case angle, labelAuto, parent, container, textFlow, elevated, staticPreview, webPublic, webScripts, webView, webScale, webSnapshot, webManual, webPlain, webPage, webScroll, uppercase, frame, frameWidth, scroll, chart, contentFit
+        case angle, labelAuto, parent, container, textFlow, elevated, staticPreview, webPublic, webScripts, webView, webScale, webShared, webSnapshot, webManual, webPlain, webPage, webScroll, uppercase, frame, frameWidth, scroll, chart, contentFit
         case structure, list, nameNote, computed, hint, layoutWidth, layoutHeight, collapsed, bundle, tags, github, comment, instance
         case instanceNo = "no"
         case boxName = "name"
@@ -1112,6 +1115,7 @@ extension Idea {
         webPlain = web && plain.map(Self.validWebSnapshot) == true ? plain : nil
         let scale = try? fields.decode(Double.self, forKey: .webScale)
         webScale = web && scale.map({ $0.isFinite && $0 >= 0.25 && $0 <= 2 && $0 != 1 }) == true ? scale : nil
+        webShared = web ? try? fields.decode(Bool.self, forKey: .webShared) : nil
         let snapshot = try? fields.decode(String.self, forKey: .webSnapshot)
         webSnapshot = web && snapshot.map(Self.validWebSnapshot) == true ? snapshot : nil
         let manual = try? fields.decode(String.self, forKey: .webManual)

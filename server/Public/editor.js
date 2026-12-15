@@ -22,16 +22,16 @@ import {sketchSeed, sketchOutline, sketchPaths, sketchShift, stickyColor} from "
 import {showTooltip, hideTooltip} from "./tooltip.js";
 import "./peer-popup.js?v=3";
 import {justifyRows, justifyShifts} from "./justify.js?v=7";
-import {forfeitNodes, liveConnection, rebaseEntity, rebaseWorksheet, scopedChange} from "./collaboration.js?v=22";
+import {forfeitNodes, liveConnection, rebaseEntity, rebaseWorksheet, scopedChange} from "./collaboration.js?v=23";
 import {worksheetLink, linkIcons, openExternalLink} from "./links.js";
 import {indentLines} from "./text-indent.js?v=1";
-import {centeringShift, commandGhost, commandRows as listCommandRows, completeCommand, duplicateGroups, isolatedBoxes, linesOf, objectKinds, objectsOfKind, parseCommand, shiftSheet, shortestPaths} from "./commands.js?v=13";
+import {centeringShift, commandGhost, commandRows as listCommandRows, completeCommand, duplicateGroups, isolatedBoxes, linesOf, objectKinds, objectsOfKind, parseCommand, shiftSheet, shortestPaths} from "./commands.js?v=14";
 import {youtubeCommand, youtubeEmbedURL, youtubeID, youtubeListen, youtubeOrigin, youtubeThumbURL} from "./youtube.js?v=4";
 import {hopSplit, isRoutedType, orthoRoute, orthoBox, circuitRoute, splitOrthoPath, lineBundles as bundlesOf, bundleShape, displayShape, useWorksheetGeometry, visibleComment, outsideTextBoxes, commentText, automaticBorder, automaticGridColor, defaultGridSpacing, anchorBox, anchoredBox, placedBox, edgeEndpoint, edgeGeometry, wireHeads, reverseWidth, wireRoutes, edgeInRectangle, edgePaint, labelLayout, editLabelLayout, sourceLabelLayout, limit, linkCaption, nameLayout, nameStyle, previewNameLift, fitCaption, textWidth, isMonospaceFont, lineAppearances, lineTypes, maximumLineWidth, isDataLink, isGridType, isStructureFileNode, plugPath, plugTransform, polygonVertices, selectionOutline, shapeDistance, shapeGeometry, shapeLabelRatios, labelArea, capsuleVertices, junctionLabelPlacement, freeLabelPadding, shapes, taperedArc, lineSize, wireLabelLayout, wireLabelExtent, bundleLook, arrowLength} from "./geometry.js?v=76";
 
 import {ancestors, layerOrder, overlapFraction} from "./containers.js?v=33";
 import {glowFilter, glowId, glowMargin, glowVNode} from "./glow.js?v=3";
-import {boxLimits, fitBoxSize, frameAttributes, liveFrames, liveSlots, pageCost, validAct, validSelector} from "./web-live.js?v=4";
+import {actLimit, actLog, boxLimits, fitBoxSize, frameAttributes, liveFrames, liveSlots, pageCost, validAct, validSelector} from "./web-live.js?v=5";
 import {captureFrame, forgetStoredPreviews, rasterize, selfContained} from "./web-snapshot.js?v=3";
 import {cellName, columnName, decodeTable, encodeTable, limits as tableLimits} from "./table/table-document.js";
 import {TableEditor} from "./table/table-edit.js";
@@ -10997,6 +10997,7 @@ createApp({
         if (item.link?.kind !== "web" || linkDestination(item.link)?.href !== href) continue;
         if (scripts === "approved" || scripts === "pending") item.webScripts = scripts; else delete item.webScripts;
         dropLocalView(item.id);
+        actLogs.delete(item.id);
         if (liveStates.has(item.id)) heldReloads.add(item.id);
       }
       releaseHeld();
@@ -11198,6 +11199,7 @@ createApp({
       if (frame?.webUpdated) webContentChanged(frame.webUpdated, frame.scripts);
       else if (frame?.webNav) receiveWebNav(frame);
       else if (frame?.webAct) receiveWebAct(frame);
+      else if (frame?.webLog) receiveWebLog(frame);
       else if (frame?.webRendering) receiveRendering(frame);
       else if (frame?.video) receiveVideo(frame);
     }
@@ -11233,13 +11235,14 @@ createApp({
     // szerkesztővel közös szálon töltődik, a húzás és a pásztázás megakadna. A mozdulat vége után, rövid nyugalommal
     // következik; a frissített oldalak egyesével töltődnek újra.
     const liveBusy = () => !!gesture.value || liveViewMoving.value;
-    const heldNavs = new Set(), heldReloads = new Set();
+    const heldNavs = new Set(), heldReloads = new Set(), heldActs = new Set();
     let reloading = null, reloadTimer = null, heldTimer = null;
     function releaseHeld() {
       clearTimeout(heldTimer);
       heldTimer = null;
       if (liveBusy()) return;   // a mozdulat végén a figyelő újra hívja
       for (const id of [...heldNavs]) { heldNavs.delete(id); applyWebNav(id); }
+      for (const id of [...heldActs]) { heldActs.delete(id); playActs(id); }
       if (reloading) return;
       for (const id of [...heldReloads]) {
         heldReloads.delete(id);
@@ -11257,7 +11260,7 @@ createApp({
       if (heldReloads.size) releaseHeld();
     }
     watch(liveBusy, busy => {
-      if (busy || (!heldNavs.size && !heldReloads.size)) return;
+      if (busy || (!heldNavs.size && !heldReloads.size && !heldActs.size)) return;
       clearTimeout(heldTimer);
       heldTimer = setTimeout(releaseHeld, 150);
     });
@@ -11286,40 +11289,131 @@ createApp({
       if (typeof frame.webNav !== "string" || !Array.isArray(frame.scroll) || frame.scroll.length !== 2 || !frame.scroll.every(value => Number.isFinite(value) && value >= 0 && value <= 100000)) return;
       const id = frame.webNav, follows = !!presentation.value && (following.value || forcedFollow());
       // Előadás követése nélkül csak a dobozt fogó másik szerkesztő jelzése számít; a saját fogott doboz a miénk.
-      if (held.value === id || !follows && (frame.resync === true || !occupied(id))) return;
+      if (held.value === id || !follows && !occupied(id)) return;
       webNavs.set(id, {path: frame.path, scroll: frame.scroll, at: validAt(frame.at) ? {selector: frame.at.selector, offset: frame.at.offset} : undefined});
       // Újraszinkronizálás: a követő ablaka újratöltődik (kezdőlap), betöltés után a vezető helyére áll (onState → applyWebNav).
-      if (frame.resync === true) { if (webFrames.frames.has(id)) webFrames.reload(id, true); return; }
+      // A fogó is kérheti (a doboz Újratöltés és Újraszinkronizálás gombja); `fresh`: a korábbi műveletek már nem érvényesek.
+      if (frame.resync === true) {
+        logOf(id).enter(frame.path, frame.fresh === true);
+        webRewinds.delete(id);
+        if (webFrames.frames.has(id)) webFrames.reload(id, true);
+        return;
+      }
       if (follows) webLed.value = id; else peerLed.add(id);
+      logOf(id).enter(frame.path, frame.fresh === true);
+      if (!logOf(id).partial) partialWindows.delete(id);
       applyWebNav(id, navGlide(id));
+      playActs(id);
     }
     // A saját fogott élő doboz: a többieknek a pillanatnyi helye megy (utána minden görgetés, onNav), és az oldal a tetején
     // álló elemet is jelzi (anchor: eltérő tördelésnél is ugyanaz a rész látszik). A korábbi idegen helye már nem érvényes.
-    let navHeld = null;
-    function sendHeldNav(id) {
+    let navHeld = null, webLeft = null;
+    function sendHeldNav(id, extra = {}) {
       const entry = webFrames.frames.get(id);
-      if (!entry?.path || liveStates.get(id) !== "ready") return;
+      if (!entry?.path || liveStates.get(id) !== "ready" || wakeTargets.has(id)) return;
       const scroll = (liveScroll.get(id)?.scroll ?? [0, 0]).map(value => Math.min(100000, Math.max(0, Math.round(value))));
-      live.web({webNav: id, path: entry.path, scroll});
+      live.web({webNav: id, path: entry.path, scroll, ...extra});
     }
     watch(() => held.value && selected.value?.id === held.value && liveWebNode(nodeMap.value.get(held.value)) && liveStates.get(held.value) === "ready" ? held.value : null, id => {
-      if (navHeld && navHeld !== id) { saveLiveView(navHeld); webFrames.send(navHeld, "anchor", {on: false}); }
+      if (navHeld && navHeld !== id) { saveLiveView(navHeld); webFrames.send(navHeld, "anchor", {on: false}); sendLead(navHeld, presenting.value); webLeft = {id: navHeld, at: performance.now()}; }
       navHeld = id;
       if (!id) return;
-      webNavs.delete(id); peerLed.delete(id);
+      webNavs.delete(id); peerLed.delete(id); partialWindows.delete(id);
+      sendLead(id, true);
       webFrames.send(id, "anchor", {on: true, pace: motionPace});
       if (!presenting.value) sendHeldNav(id);
     });
-    // A vezető művelete az oldalon (kattintás, mező értéke, billentyű): a követő ablakában ugyanazon az elemen lejátszva.
-    function receiveWebAct(frame) {
-      if (presenting.value || !presentation.value || !following.value && !forcedFollow()) return;
-      if (typeof frame.webAct !== "string" || !validAct(frame) || liveStates.get(frame.webAct) !== "ready") return;
-      webLed.value = frame.webAct;
-      webFrames.send(frame.webAct, "replay", {kind: frame.kind, selector: frame.selector ?? undefined, point: frame.point, value: frame.value, checked: frame.checked, key: frame.key, code: frame.code, mods: frame.mods});
+    // --- Műveletek az oldalon (docs/web-kovetes-prezentacio-nelkul-plan.md): az előadó, illetve a dobozt fogó szerkesztő
+    // kattintása, mezőértéke, billentyűje a többiek ablakában ugyanazon az elemen, sorban lejátszódik. A napló (`actLog`)
+    // tudja, mennyi van már lejátszva: a később vagy újra betöltött ablak elölről kapja. Saját mozdulat alatt a lejátszás
+    // vár (mint az oldalbetöltés), utána sorban következik.
+    const actLogs = new Map();                      // doboz → actLog
+    const replayed = new Set();                     // ablakok, amelyekben volt lejátszás (syncLiveRun)
+    const loadedPages = new Map();                  // doboz → a betöltött oldal útvonala (a saját újratöltődés felismeréséhez)
+    const actArrivals = new Map();                  // doboz → a legutóbbi művelet érkezése
+    const webRewinds = new Map();                   // doboz → az utóbbi elölről játszások ideje
+    // Közös használat dobozonként (`webShared`): hiányzik = automatikus, vagyis közös, de külső szkriptet használó oldalnál
+    // saját állapot. Előadásban mindig közös.
+    const outsideWindows = reactive(new Set());     // a betöltött oldal külső szkriptet használ (web-bridge.js `outside`)
+    const sharedWeb = node => node.webShared ?? !outsideWindows.has(node.id);
+    const ownWeb = id => !presenting.value && ledLive.value !== id && nodeMap.value.get(id)?.webShared === false;
+    const partialWindows = reactive(new Set());     // a napló betelt: a később betöltött ablak állapota nem teljes
+    const logOf = id => { if (!actLogs.has(id)) actLogs.set(id, actLog()); return actLogs.get(id); };
+    const actOf = message => ({kind: message.kind, selector: message.selector ?? undefined, point: message.point, value: message.value, checked: message.checked, to: message.to, key: message.key, code: message.code, mods: message.mods});
+    function playActs(id) {
+      const log = actLogs.get(id), entry = webFrames.frames.get(id);
+      if (!log?.waiting || liveStates.get(id) !== "ready" || entry?.path !== log.page) return;
+      if (liveBusy() || liveObjectPress.value) { heldActs.add(id); return; }
+      replayed.add(id);
+      for (const act of log.take(entry.path)) webFrames.send(id, "replay", act);
     }
-    // Az előadó oldalai jelzik a műveleteket (`lead`); előadás nélkül és a követőnél nem.
+    // Betöltött ablak (onState `ready`): a napló elölről. Kivétel: az oldal magát töltötte újra ugyanott (pl. egy „Új játék”
+    // gomb lejátszása) – ott az újrajátszás megint újratöltené, körbe-körbe. Más ilyen kör ellen: 15 mp-en belül legfeljebb 3.
+    function windowLoaded(id) {
+      const log = actLogs.get(id), page = webFrames.frames.get(id)?.path, again = loadedPages.get(id) === page;
+      loadedPages.set(id, page);
+      if (webFrames.frames.get(id)?.outside) outsideWindows.add(id); else outsideWindows.delete(id);
+      if (log?.partial && !ownWeb(id)) partialWindows.add(id); else partialWindows.delete(id);
+      if (!log) return;
+      if (ownWeb(id)) { log.skip(); return; }
+      const now = performance.now(), recent = (webRewinds.get(id) ?? []).filter(at => now - at < 15000);
+      if (again || recent.length >= 3) {
+        log.skip();
+        if (again && (navHeld === id || presenting.value)) { log.enter(page, true); sendHeldNav(id, {fresh: true}); }
+        return;
+      }
+      log.rewind();
+      if (log.waiting) webRewinds.set(id, [...recent, now]);
+    }
+    function receiveWebAct(frame) {
+      const id = frame.webAct, follows = !!presentation.value && (following.value || forcedFollow());
+      if (presenting.value || typeof id !== "string" || !validAct(frame) || !nodeMap.value.has(id)) return;
+      // Az elengedés után még megérkezhet a mező utolsó értéke.
+      const late = ["input", "scroll"].includes(frame.kind) && performance.now() - (actArrivals.get(id) ?? -Infinity) < 2000;
+      if (held.value === id || !follows && (!occupied(id) && !late || nodeMap.value.get(id).webShared === false)) return;
+      actArrivals.set(id, performance.now());
+      if (follows) webLed.value = id; else if (occupied(id)) peerLed.add(id);
+      const log = logOf(id), page = frame.path ?? webNavs.get(id)?.path ?? webFrames.frames.get(id)?.path;
+      log.enter(page);
+      log.add(actOf(frame));
+      if (page && webNavs.get(id)?.path !== page) { webNavs.set(id, {path: page, scroll: [0, 0]}); applyWebNav(id); }
+      playActs(id);
+    }
+    // Belépéskor (és újracsatlakozáskor) a szerver dobozonként elküldi, hol tart az oldal.
+    function receiveWebLog(frame) {
+      const id = frame.webLog, pair = frame.scroll;
+      if (typeof id !== "string" || typeof frame.path !== "string" || !nodeMap.value.has(id) || held.value === id || presenting.value) return;
+      if (!Array.isArray(pair) || pair.length !== 2 || !pair.every(value => Number.isFinite(value) && value >= 0 && value <= 100000)) return;
+      if (!Array.isArray(frame.acts) || frame.acts.length > actLimit || !frame.acts.every(validAct)) return;
+      const stale = logOf(id).sync(frame.path, ownWeb(id) ? [] : frame.acts.map(actOf), frame.partial === true);
+      if (frame.partial === true && !ownWeb(id)) partialWindows.add(id);
+      webNavs.set(id, {path: frame.path, scroll: pair});
+      if (occupied(id)) peerLed.add(id);
+      if (stale && webFrames.frames.has(id)) { heldReloads.add(id); loadedPages.delete(id); releaseHeld(); return; }
+      applyWebNav(id);
+      playActs(id);
+    }
+    // A doboz Újratöltés gombja: az oldal a kezdőlapjáról indul, a többieknél is; a korábbi műveletek elvesznek.
+    const freshHome = new Set();
+    function reloadLive(id) {
+      actLogs.delete(id);
+      if (presenting.value || navHeld === id && sharedWeb(nodeMap.value.get(id))) freshHome.add(id);
+      webFrames.reload(id, true);
+    }
+    // Újraszinkronizálás a többieknél: az ablakuk újratöltődik, és a napló szerint a mostani állapotra áll.
+    function resyncLive(id) { sendHeldNav(id, {resync: true}); }
+    // Az előadó oldalai és a fogott doboz oldala jelzi a műveleteket (`lead`); a követőnél nem. `strict`: külső szkriptű oldalnál nem.
+    const sendLead = (id, on) => { const shared = nodeMap.value.get(id)?.webShared;
+      webFrames.send(id, "lead", {on: on && (presenting.value || shared !== false), strict: !presenting.value && shared !== true, pace: motionPace}); };
+    // A fogott doboz kapcsolója váltott: innentől az új szabály érvényes, a korábbi műveletek elvesznek (a szerveren is).
+    watch(() => [held.value, held.value ? nodeMap.value.get(held.value)?.webShared : undefined], ([id, shared], [before, was]) => {
+      if (!id || id !== before || shared === was || navHeld !== id || presenting.value) return;
+      sendLead(id, true);
+      logOf(id).enter(webFrames.frames.get(id)?.path, true);
+      sendHeldNav(id, {fresh: true});
+    });
     const lastNavs = new Map();                     // doboz → az előadó utolsó elküldött állapota (újraszinkronizáláshoz)
-    watch(presenting, on => { for (const id of liveStates.keys()) webFrames.send(id, "lead", {on, pace: motionPace}); if (!on) lastNavs.clear(); });
+    watch(presenting, on => { for (const id of liveStates.keys()) sendLead(id, on || navHeld === id); if (!on) lastNavs.clear(); });
     // Újraszinkronizálás (előadó): minden követő újratölti az élő oldalait, és az előadó helyére áll.
     function resyncWeb() {
       if (!presenting.value) return;
@@ -12626,22 +12720,25 @@ createApp({
         if (state === "sleep") {
           if (navHeld === id) saveLiveView(id);
           wokenWindows.delete(id); wakeTargets.delete(id);
-          heldNavs.delete(id); reloadDone(id);
+          heldNavs.delete(id); heldActs.delete(id); loadedPages.delete(id); partialWindows.delete(id); reloadDone(id);
           if (liveAnchors.has(id)) lastRects.set(id, liveAnchors.get(id));
           liveStates.delete(id); liveAnchors.delete(id); liveScroll.delete(id); return;
         }
         liveStates.set(id, state);
-        if (state !== "loading") reloadDone(id);
+        if (state !== "loading") reloadDone(id); else loadedPages.delete(id);
         if (state === "failed") allocateLive();
         if (state === "ready") {
           // Minden betöltéskor (aloldalon is) új a híd, és fut: a nyugvó ablak újra megáll (syncLiveRun).
           liveFrozenNow.delete(id);
           syncLiveRun();
           allocateLive();
+          windowLoaded(id);
           applyWebNav(id);
           restoreOnWake(id);
+          playActs(id);
+          if (freshHome.delete(id)) { logOf(id).enter(webFrames.frames.get(id)?.path, true); sendHeldNav(id, {resync: true, fresh: true}); }
           if (plainWarm.has(id)) autoPlain(id); else autoSnapshot(id);
-          if (presenting.value) webFrames.send(id, "lead", {on: true, pace: motionPace});
+          if (presenting.value || navHeld === id) sendLead(id, true);
           if (navHeld === id) webFrames.send(id, "anchor", {on: true, pace: motionPace});
           // Az interaktív ablak most töltődött be (kijelölő kattintás): a fókusz a betöltött oldalé legyen.
           if (liveActive.value === id) { focusLive(id); webFrames.send(id, "interactive", {on: true}); }
@@ -12670,11 +12767,20 @@ createApp({
       // Előadás nélkül a fogott (kijelölt) élő doboz aloldala és görgetése megy a többieknek (receiveWebNav).
       onNav: (id, message) => {
         const frame = {webNav: id, path: message.path, scroll: message.scroll.map(value => Math.min(100000, Math.max(0, Math.round(value)))), at: message.at};
+        // Ébredéskor az oldal a kezdőlapról indul, és onnan lép a mentett aloldalra: a közbülső helye nem megy a többieknek.
+        if (wakeTargets.has(id) && wakeTargets.get(id) !== message.path) return;
+        if (presenting.value || navHeld === id) logOf(id).enter(message.path);
         if (presenting.value) { lastNavs.set(id, frame); live.web(frame); }
         else if (navHeld === id) live.web(frame);
       },
       onAct: (id, message) => {
-        if (presenting.value) live.web({webAct: id, kind: message.kind, selector: message.selector ?? undefined, point: message.point, value: message.value, checked: message.checked, key: message.key, code: message.code, mods: message.mods});
+        // Elengedés után a híd a mező utolsó, még el nem küldött értékét adja át: az még a miénk (a szerver is átengedi).
+        if (ownWeb(id)) return;
+        if (!presenting.value && navHeld !== id && !(webLeft?.id === id && performance.now() - webLeft.at < 400 && !occupied(id))) return;
+        const act = actOf(message), log = logOf(id), page = message.path ?? webFrames.frames.get(id)?.path ?? undefined;
+        log.enter(page);
+        log.add(act, true);
+        live.web({webAct: id, path: page, ...act});
       },
       // Esc bármelyik élő ablakból (a fókusz egy felfüggesztett ablakban is maradhatott) kilép az interaktív állapotból, és –
       // mint a vásznon – a kijelölést is feloldja: utána a görgő a vásznat nagyítja, a jobb klikk a szerkesztő menüjét nyitja.
@@ -12781,15 +12887,18 @@ createApp({
       const active = liveActive.value, pressing = liveObjectPress.value || liveViewMoving.value || moving;
       for (const id of liveAwake.value) {
         if (liveStates.get(id) !== "ready") continue;
-        const frozen = id !== active && (pressing || !selectedLive(id) && ledLive.value !== id);
+        const still = id !== active && (pressing || !selectedLive(id) && ledLive.value !== id);
+        // Olyan ablak, amelyben más műveletei játszódnak le: a saját mozdulat alatt a lejátszás is áll (`pause`).
+        const frozen = still && pressing && replayed.has(id) ? "pause" : still;
         if (liveFrozenNow.get(id) === frozen) continue;
         liveFrozenNow.set(id, frozen);
-        webFrames.send(id, "freeze", {on: frozen});
+        webFrames.send(id, "freeze", {on: still, pause: frozen === "pause"});
       }
       for (const id of [...liveFrozenNow.keys()]) if (!liveAwake.value.has(id)) liveFrozenNow.delete(id);
     }
     if (webLiveEnabled && typeof window.addEventListener === "function") {
       watchEffect(syncLiveRun);
+      watch(liveObjectPress, on => { if (!on && heldActs.size) { clearTimeout(heldTimer); heldTimer = setTimeout(releaseHeld, 150); } });
       window.addEventListener("pointerdown", event => {
         const target = event.target;
         if (event.button === 0 && !event.ctrlKey && target?.closest?.("[data-node]") && !target.closest(".web-live-bars, .web-live.active")) liveObjectPress.value = true;
@@ -13140,6 +13249,8 @@ createApp({
           active ? liveWires(node, position) : null,
           state === "ready" && (active || selectedLive(node.id)) ? liveEdges(node) : null,
           rendering ? h("div", {key: "rendering", class: "web-rendering", role: "status"}, [h("span", null, "Rendering…" + (rasterWait.value && !peerRendering.has(node.id) ? " (" + rasterWait.value + ")" : ""))]) : null,
+          // A műveletnapló betelt, mielőtt ez az ablak betöltődött: a fogó Újratöltés gombja mindenkit elölről indít.
+          !rendering && state === "ready" && partialWindows.has(node.id) ? h("div", {key: "partial", class: "web-partial", role: "status"}, [h("span", null, "Nem teljes állapot")]) : null,
         ]);
         // A görgetősáv külön rétegben, minden fölött (a dobozon átfutó vonalak és a fölötte álló dobozok sem takarják). A
         // szerkezet mindig ugyanaz (csomagoló + sávréteg vagy üres hely): különben a Vue újra létrehozná az iframe-et, és az
@@ -14857,6 +14968,14 @@ createApp({
         tell((name === "nagybetűs" ? "NAGYBETŰS: " : "Kiemelés: ") + (on ? "be" : "ki") + ".");
         return;
       }
+      case "közöshasználat": {
+        const list = targets.nodes.filter(node => node.link?.kind === "web");
+        if (!list.length) { need("Jelölj ki .web dobozt"); return; }
+        const next = value ?? !list.every(sharedWeb);
+        setOnSelected(list, node => { node.webShared = next === "auto" ? undefined : next; });
+        tell("Közös használat: " + (next === "auto" ? "automatikus" : next ? "be" : "ki (saját állapot)") + ".");
+        return;
+      }
       case "vonaltípus": case "vonalméret": case "vonalstílus": case "nyíl": {
         let list = commandEdges(targets);
         if (name === "nyíl") list = list.filter(edge => !dataLink(edge));
@@ -15549,7 +15668,13 @@ createApp({
               numeric(Math.round(webScaleOf(single) * 100), v => change("webScale", v === 100 ? undefined : v / 100), 25, 200,
                 {...controlName("Oldalnagyítás (%)"), step: 5, clampValue: true})])) : null,
             // Újratöltés (a böngészők ikonjával): az oldal a kezdőlapjáról újra betöltődik (az iframe címe újra beállítva).
-            liveWebNode(single) ? tool("web-reload", button("", () => webFrames.reload(single.id, true), {symbol: "reload", class: "button option-icon", ...controlName("Újratöltés"), disabled: !liveStates.has(single.id)})) : null,
+            // A többieknél is elölről indul.
+            liveWebNode(single) ? tool("web-reload", button("", () => reloadLive(single.id), {symbol: "reload", class: "button option-icon", ...controlName("Újratöltés"), disabled: !liveStates.has(single.id)})) : null,
+            // Közös használat: a fogó műveletei a többieknél is lejátszódnak (kikapcsolva: saját állapot).
+            liveWebNode(single) ? tool("web-shared", iconToggle("Közös használat: a kattintásaid és a begépelt szöveg a lap minden nézőjénél megjelenik", sharedWeb(single),
+              () => { const next = !sharedWeb(single); change("webShared", next === !outsideWindows.has(single.id) ? undefined : next); }, icon("users"))) : null,
+            // Újraszinkronizálás: a többiek ablaka újratöltődik, és a mostani állapotra áll (nálunk semmi nem változik).
+            liveWebNode(single) && sharedWeb(single) ? tool("web-resync", button("", () => resyncLive(single.id), {symbol: "restore", class: "button option-icon", ...controlName("Újraszinkronizálás a többieknél"), disabled: !online.value || liveStates.get(single.id) !== "ready"})) : null,
             // Mód váltása: a gomb a cél módot mutatja. Aktív (élő) dobozon kép ikon – a betöltött oldalról kép készül, és a
             // doboz passzív lesz; passzív dobozon lejátszás ikon – vissza élő weboldalra. A kép nélküli passzív doboz képe magától készül.
             single.link.kind !== "web" ? null : single.webView === "live"

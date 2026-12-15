@@ -272,7 +272,9 @@ final class Collaboration: @unchecked Sendable {
         var editing = false
         var viewing = false
         var socket: WebSocket?
-        var node: String?
+        var node: String? { didSet { if let oldValue, oldValue != node { left = (oldValue, .now) } } }
+        /// Az imént elengedett doboz: az élő weboldalon gépelt mező utolsó értéke még átmehet (`webAct`).
+        var left: (node: String, at: ContinuousClock.Instant)?
         var edge: String?
         let joined = ContinuousClock.now
         var seen = ContinuousClock.now
@@ -307,6 +309,8 @@ final class Collaboration: @unchecked Sendable {
         /// Rajzeszköz-üzenetek kerete (CODEX F1): a kliens 100 ms-onként küld, a keret ennek kétszerese (másodpercenként
         /// 20, egyszerre legfeljebb 40); a fölötte érkezőket a szerver nem továbbítja.
         var laser = MessageBudget(perSecond: 20, burst: 40)
+        /// Élő weboldalon végzett műveletek kerete (`webAct`): a kliens mezőnként legfeljebb 10-et küld másodpercenként.
+        var web = MessageBudget(perSecond: 30, burst: 120)
         /// A résztvevő mostani filcrajza (továbbított üzenetek, sorrendben): a később csatlakozó ezt kapja meg (`attach`).
         /// Új rajz (`clear`) vagy Esc törli; a pontkorlát (Public/laser.js `tools.marker.pointLimit`) fölött a legrégebbi
         /// üzenetek esnek ki. A résztvevővel együtt szűnik meg, lemezre nem kerül.
@@ -340,6 +344,8 @@ final class Collaboration: @unchecked Sendable {
         /// A lap (az MCP `selections` ebből adja vissza a szoba lapját).
         var path: WorksheetPath?
         var presentation: Presentation?
+        /// Az élő weboldalak mostani állapota dobozonként (WebLog): a később érkező ebből áll be. Csak a memóriában.
+        var webLogs: [String: WebLog] = [:]
         var checkpoint: Worksheet?
         var revision = 0
         var version = UUID().uuidString
@@ -375,6 +381,12 @@ final class Collaboration: @unchecked Sendable {
             guard let peer = peers[client], let message = Room.holdFrame(peer, seq: holds) else { changed(); return }
             for (id, other) in peers where id != client { other.socket?.send(message) }
             wake { $0.socket == nil }
+        }
+
+        /// Élő weboldal kerete a naplóba; legfeljebb 64 doboz állapota marad meg.
+        mutating func record(_ frame: WebLiveFrame) {
+            guard webLogs[frame.node] != nil || webLogs.count < 64 else { return }
+            webLogs[frame.node, default: WebLog()].record(frame)
         }
 
         static func holdFrame(_ peer: Peer, seq: Int) -> String? {
@@ -1156,7 +1168,11 @@ final class Collaboration: @unchecked Sendable {
         guard let data = try? JSONEncoder().encode(Frame(webUpdated: url, scripts: scripts)) else { return }
         let message = String(decoding: data, as: UTF8.self)
         for key in roomKeys({ $0.split(separator: "/").first.map(String.init) == project }) {
-            withRoom(key) { room in for peer in (room?.peers ?? [:]).values { peer.socket?.send(message) } }
+            withRoom(key) { room in
+                // Az új tartalomra a régi oldalon végzett műveletek nem érvényesek.
+                for (node, log) in room?.webLogs ?? [:] where log.page.hasPrefix(url) { room?.webLogs[node] = nil }
+                for peer in (room?.peers ?? [:]).values { peer.socket?.send(message) }
+            }
         }
     }
 
@@ -1319,6 +1335,12 @@ final class Collaboration: @unchecked Sendable {
                 } else {
                     room.log.removeAll()
                     room.changed()
+                }
+                // Saját állapotra állított (vagy törölt) .web doboz műveletei nem maradnak meg.
+                if !room.webLogs.isEmpty {
+                    for node in saved.nodes where node.webShared == false { room.webLogs[node.id]?.forgetActs() }
+                    let present = Set(saved.nodes.map(\.id))
+                    room.webLogs = room.webLogs.filter { present.contains($0.key) }
                 }
                 slot = room
             }
@@ -1494,6 +1516,7 @@ final class Collaboration: @unchecked Sendable {
                let presenter = room.peers[presentation.client], let message = presentation.message(from: presenter) {
                 socket.send(message)
             }
+            for (node, log) in slot?.webLogs ?? [:] { if let message = log.message(node: node) { socket.send(message) } }
             return true
         }
         guard attached else { socket.close(promise: nil); return }
@@ -1510,6 +1533,24 @@ final class Collaboration: @unchecked Sendable {
                           frame.node.map({ sender.node == $0 || sender.grab.contains($0) }) ?? (sender.edge == frame.edge) else { return }
                     slot?.peers[client]?.active = .now
                     for (id, peer) in room.peers where id != client && peer.seen.duration(to: .now) < .seconds(45) { peer.socket?.send(message) }
+                }
+                return
+            }
+            // Élő weboldal (docs/web-elo-ablak-plan.md): előadás közben a vezető aloldala / görgetése és művelete (az előadótól);
+            // előadás nélkül ugyanez attól, aki a dobozt fogja (docs/web-kovetes-prezentacio-nelkul-plan.md). Átmeneti keret:
+            // ellenőrizve, csak a szoba memóriájában marad meg (WebLog), hogy a később érkező is ugyanazt lássa.
+            if text.contains("\"webNav\"") || text.contains("\"webAct\"") {
+                guard let frame = WebLiveFrame(text) else { return }
+                self?.withRoom(path.url) { slot in
+                    guard let room = slot, let sender = room.peers[client], sender.socket === socket,
+                          sender.seen.duration(to: .now) < .seconds(45),
+                          frame.allowed(presenter: room.presentation?.client == client, viewing: sender.viewing, holds: sender.node == frame.node,
+                                        left: sender.left.flatMap { $0.node == frame.node ? $0.at.duration(to: .now) : nil },
+                                        taken: room.peers.values.contains { $0.node == frame.node }),
+                          frame.navigation || slot?.peers[client]?.web.take() == true else { return }
+                    slot?.peers[client]?.active = .now
+                    slot?.record(frame)
+                    for (id, other) in room.peers where id != client { other.socket?.send(frame.message) }
                 }
                 return
             }
@@ -1648,20 +1689,6 @@ final class Collaboration: @unchecked Sendable {
                     slot?.peers[client]?.active = .now
                     let message = mark.message
                     for (id, other) in room.peers where id != client { other.socket?.send(message) }
-                }
-                return
-            }
-            // Élő weboldal (docs/web-elo-ablak-plan.md): előadás közben a vezető aloldala / görgetése és művelete (az előadótól);
-            // előadás nélkül is az aloldal / görgetés attól, aki a dobozt fogja (élő görgetés szinkron; újraszinkronizálás és
-            // művelet nem). Átmeneti keret: ellenőrizve, nem tárolódik.
-            if let frame = WebLiveFrame(text) {
-                self?.withRoom(path.url) { slot in
-                    guard let room = slot, let sender = room.peers[client], sender.socket === socket,
-                          sender.seen.duration(to: .now) < .seconds(45),
-                          room.presentation?.client == client
-                            || (frame.navigation && !frame.resync && !sender.viewing && sender.node == frame.node) else { return }
-                    slot?.peers[client]?.active = .now
-                    for (id, other) in room.peers where id != client { other.socket?.send(frame.message) }
                 }
                 return
             }
@@ -2307,15 +2334,34 @@ struct WebLiveFrame: Equatable {
     /// Aloldal / görgetés (és nem művelet); `resync`: az előadó újraszinkronizálása.
     let navigation: Bool
     let resync: Bool
+    /// `fresh`: az oldal a vezetőnél elölről indult (újratöltés) – a korábbi műveletek nem érvényesek.
+    let fresh: Bool
+    /// Az oldal útvonala, görgetése; `field`: mező értéke, illetve belső elem görgetése esetén az azonosítója (az egymás
+    /// utániak közül az utolsó számít: `WebLog`).
+    let path: String?
+    let scroll: [Double]
+    let field: String?
+
+    /// Ki küldhet: az előadó, illetve a dobozt fogó szerkesztő (csak néző soha). Elengedés után 1 mp-ig (`left`) a gépelt
+    /// mező (és a belső görgetés) utolsó értéke még átmegy, ha a dobozt közben más nem fogta meg (`taken`).
+    func allowed(presenter: Bool, viewing: Bool, holds: Bool, left: Duration? = nil, taken: Bool = false) -> Bool {
+        if presenter { return true }
+        if viewing { return false }
+        return holds || (field != nil && !taken && left.map { $0 < .seconds(1) } == true)
+    }
+
+    static func page(_ path: String) -> Bool {
+        path.hasPrefix("/") && !path.hasPrefix("//") && !path.contains("..") && !path.contains("\\") && path.utf8.count <= 2048 && path.lowercased().contains(".web/")
+    }
 
     init?(_ text: String) {
-        guard text.utf8.count <= 4096, let data = text.data(using: .utf8) else { return nil }
+        guard text.utf8.count <= 8192, let data = text.data(using: .utf8) else { return nil }
         struct Anchor: Codable { let selector: String; let offset: Double }
-        struct Navigation: Codable { let webNav: String; let path: String?; let scroll: [Double]; let at: Anchor?; let resync: Bool? }
+        struct Navigation: Codable { let webNav: String; let path: String?; let scroll: [Double]; let at: Anchor?; let resync: Bool?; let fresh: Bool? }
         /// Az előadó művelete az oldalon (kattintás, mező értéke, billentyű): a követőknél lejátszva (web-bridge.js replay).
         struct Action: Codable {
-            let webAct: String; let kind: String; let selector: String?
-            let point: [Double]?; let value: String?; let checked: Bool?; let key: String?; let code: String?; let mods: [Bool]?
+            let webAct: String; let path: String?; let kind: String; let selector: String?
+            let point: [Double]?; let value: String?; let checked: Bool?; let key: String?; let code: String?; let mods: [Bool]?; let to: [Double]?
         }
         func encoded<T: Encodable>(_ value: T) -> String? { (try? JSONEncoder().encode(value)).map { String(decoding: $0, as: UTF8.self) } }
         /// A választó alakja, mint a kliensen (web-live.js validSelector).
@@ -2323,28 +2369,65 @@ struct WebLiveFrame: Equatable {
         if let frame = try? JSONDecoder().decode(Navigation.self, from: data) {
             // Az útvonal csak a szerveren belüli, a .web-en belüli cím lehet (a kliens a doboz .web címéhez is méri).
             guard validSlug(frame.webNav), frame.scroll.count == 2, frame.scroll.allSatisfy({ $0.isFinite && (0...100_000).contains($0) }),
-                  frame.path.map({ $0.hasPrefix("/") && !$0.hasPrefix("//") && !$0.contains("..") && !$0.contains("\\") && $0.utf8.count <= 2048 && $0.lowercased().contains(".web/") }) != false,
+                  frame.path.map(Self.page) != false,
                   frame.at.map({ selector($0.selector) && $0.offset.isFinite && abs($0.offset) <= 100_000 }) != false,
                   let message = encoded(frame) else { return nil }
             self.message = message
-            node = frame.webNav; navigation = true; resync = frame.resync == true
+            node = frame.webNav; navigation = true; resync = frame.resync == true; fresh = frame.fresh == true
+            path = frame.path; scroll = frame.scroll; field = nil
             return
         }
         if let frame = try? JSONDecoder().decode(Action.self, from: data) {
-            guard validSlug(frame.webAct), frame.selector.map(selector) != false else { return nil }
+            guard validSlug(frame.webAct), frame.selector.map(selector) != false, frame.path.map(Self.page) != false else { return nil }
             let valid: Bool
             switch frame.kind {
             case "click": valid = frame.selector != nil && frame.point?.count == 2 && frame.point?.allSatisfy({ $0.isFinite && (0...1).contains($0) }) == true
             case "input": valid = frame.selector != nil && (frame.value?.utf8.count ?? .max) <= 3000 && frame.checked != nil
+            case "scroll": valid = frame.selector != nil && frame.to?.count == 2 && frame.to?.allSatisfy({ $0.isFinite && (0...100_000).contains($0) }) == true
             case "key": valid = (1...32).contains(frame.key?.utf8.count ?? 0) && (frame.code?.utf8.count ?? .max) <= 32 && frame.mods?.count == 4
             default: valid = false
             }
             guard valid, let message = encoded(frame) else { return nil }
             self.message = message
-            node = frame.webAct; navigation = false; resync = false
+            node = frame.webAct; navigation = false; resync = false; fresh = false
+            path = frame.path; scroll = []; field = ["input", "scroll"].contains(frame.kind) ? frame.selector.map { frame.kind + " " + $0 } : nil
             return
         }
         return nil
+    }
+}
+
+/// Egy élő weboldal-doboz állapota a szoba memóriájában: melyik oldalon áll, és ott milyen műveletek történtek. A később
+/// érkező szerkesztő (és az újratöltött ablak) ezeket sorban lejátszva jut ugyanoda. Oldalváltáskor, újratöltéskor és a
+/// weboldal frissítésekor üres; a korlát fölött nem gyűlik tovább (`partial`: az érkező csak az oldalt és a görgetést kapja).
+struct WebLog {
+    static let limit = 200, byteLimit = 64 << 10
+    private(set) var page = ""
+    private(set) var scroll: [Double] = [0, 0]
+    private(set) var acts: [(message: String, field: String?)] = []
+    private(set) var bytes = 0
+    private(set) var partial = false
+
+    mutating func record(_ frame: WebLiveFrame) {
+        if let path = frame.path, path != page || frame.fresh { self = WebLog(); page = path }
+        if frame.navigation { scroll = frame.scroll; return }
+        guard !partial, !page.isEmpty else { return }
+        // Ugyanannak a mezőnek az egymás utáni értékei közül az utolsó számít.
+        if let field = frame.field, let last = acts.last, last.field == field { bytes -= last.message.utf8.count; acts.removeLast() }
+        acts.append((frame.message, frame.field))
+        bytes += frame.message.utf8.count
+        if acts.count > Self.limit || bytes > Self.byteLimit { acts = []; bytes = 0; partial = true }
+    }
+
+    /// A műveletek törlése (a doboz Saját állapotra váltott); az oldal és a görgetés marad.
+    mutating func forgetActs() { acts = []; bytes = 0; partial = false }
+
+    /// `{"webLog": "<doboz>", "path": …, "scroll": [x, y], "acts": [<webAct keret>, …]}`.
+    func message(node: String) -> String? {
+        guard !page.isEmpty else { return nil }
+        struct Head: Encodable { let webLog: String; let path: String; let scroll: [Double]; let partial: Bool? }
+        guard let data = try? JSONEncoder().encode(Head(webLog: node, path: page, scroll: scroll, partial: partial ? true : nil)) else { return nil }
+        return String(String(decoding: data, as: UTF8.self).dropLast()) + ",\"acts\":[" + acts.map(\.message).joined(separator: ",") + "]}"
     }
 }
 

@@ -42,6 +42,8 @@ assert.ok(rows("/forma")[0].complete, "szót váró parancs: az Enter kiegészí
 assert.equal(ghost("/form"), "a ", "a kiegészítés a szóközig");
 assert.equal(rows("/forma ")[0].title, "/forma lekerekített", "szóköz után az első szó");
 assert.equal(tab("/forma f"), "/forma fordított ", "több szavas érték: a közös elejük");
+assert.deepEqual(titles("/közöshasználat "), ["/közöshasználat", "/közöshasználat be", "/közöshasználat ki", "/közöshasználat alap"]);
+assert.equal(rows("/kozoshasznalat ki")[0].value, false, "közös használat: saját állapot");
 assert.equal(rows("/forma romb")[0].value, "diamond", "forma szóval");
 // Értékek: szám, szöveg, szín.
 assert.equal(rows("/betűméret 20")[0].value, 20, "szám");

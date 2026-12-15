@@ -1,5 +1,13 @@
 # Változások
 
+## 2026-12-15 – Élő `.web` doboz közös használata, projektenkénti JavaScript-engedély
+
+- **Élő `.web` doboz közös használata prezentáció nélkül is:** aki a dobozt fogja, annak kattintásai, gépelése, billentyűi és az oldal görgetése (a belső listáké is) a lapot néző többieknél is megjelennek. A később érkező ugyanarra az állapotra áll be; ha ez nem lehetséges pontosan, „Nem teljes állapot” jelzés látszik.
+- **A begépelt szöveget mindenki látja, aki a lapot megnyitotta – publikus projektben a vendég is.** A jelszó, a bankkártya-mező, az egyszeri kód és a `data-tn-private` jelű mező nem megy át; adatot csak annak az oldala küld, aki a dobozt fogja.
+- **Dobozonként kapcsolható:** „Közös használat” gomb, `/közöshasználat be | ki | alap` parancs, MCP: `web_sharing`. Kikapcsolva mindenkinek saját állapota van. Külső szkriptet használó oldalnál alapból ki van kapcsolva. Közös doboznál az Újratöltés mindenkinél elölről indítja az oldalt.
+- **JavaScript engedélyezése egész projektnek:** az Admin → Projekt engedélyek alatt és a projekt beállításainál; az ilyen projektben nem kell oldalanként jóváhagyni. A listában egyszerre öt projekt látszik, a többi görgethető, a jóváhagyásra várók elöl.
+- **Importált projektcsomag nem hozhat magával csak Admin által adható engedélyt** (szerveres raszterezés, JavaScript).
+
 ## 2026-12-15 – Kevesebb beakadás közös munkánál, hosszabb filcrajz, egyszerűbb fejléc
 
 - **Struktúra-konténert (`.json`) tartalmazó lapon a mentés és a többiek változása is gyors:** csak az érintett dobozok frissülnek, nem az egész lap. A konténer nem épül újra a régi szövegből, amíg az új töltődik – eddig így a másik felhasználó módosítása elveszhetett.

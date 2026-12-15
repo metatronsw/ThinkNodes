@@ -307,6 +307,9 @@ input[type="color"] { height: 37px; padding: 3px; cursor: pointer; }
 .web-rendering { position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none; }
 .web-rendering span { padding: .35em .9em; border-radius: 999px; background: rgba(20, 22, 26, .78); color: #fff;
   font: 600 calc(14px / var(--world-k, 1)) / 1.2 system-ui, sans-serif; letter-spacing: .02em; white-space: nowrap; }
+.web-partial { position: absolute; left: 0; bottom: 0; padding: calc(6px / var(--world-k, 1)); pointer-events: none; }
+.web-partial span { display: block; padding: .3em .8em; border-radius: 999px; background: rgba(20, 22, 26, .78); color: #fff;
+  font: 600 calc(12px / var(--world-k, 1)) / 1.2 system-ui, sans-serif; white-space: nowrap; }
 /* Felfüggesztett, képre vett ablak: a memóriában marad, de nem rajzolódik (a doboz képe látszik alatta). */
 .web-live.parked { visibility: hidden; }
 /* Safari, nagyítás / kicsinyítés közben: az ablak helyett a doboz (a látott állapotot mutató) képe (editor.js zoomLivePictures). */
@@ -364,7 +367,7 @@ input[type="color"] { height: 37px; padding: 3px; cursor: pointer; }
    leszármazott stílusát újraszámoltatta – p1000-en a nagyítás minden rögzítésekor ~85 ms), hanem ez a szabály adja
    közvetlenül annak a néhány elemfajtának, amelyik használja; az értékét a szerkesztő CSSOM-on át írja át. Új
    felhasználót ide is fel kell venni. */
-.world-k-carrier, .dom-canvas :is(.wire-hit, .wire-handle, .marquee, .drop-target, .presentation-frame), .web-rendering, .web-live-sb, .web-live-edges { --world-k: 1; }
+.world-k-carrier, .dom-canvas :is(.wire-hit, .wire-handle, .marquee, .drop-target, .presentation-frame), .web-rendering, .web-partial, .web-live-sb, .web-live-edges { --world-k: 1; }
 .dom-canvas .wire-hit { stroke-width: min(calc(14px / var(--world-k, 1)), 28px); }
 .dom-canvas .wire-handle { stroke-width: min(calc(20px / var(--world-k, 1)), 40px); }
 /* A csomópont fogható területe a kijelölő karikája (editor.js renderNode `.junction-hit`); a vonalvég fogója és a vonal
@@ -576,16 +579,23 @@ input[type="color"] { height: 37px; padding: 3px; cursor: pointer; }
 .account-row > .request-fields { grid-column: 1 / -1; grid-template-columns: minmax(150px, 1.5fr) minmax(110px, 1fr) minmax(120px, 0.9fr) auto auto; }
 .rejected-request { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
 .deleted-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; justify-content: flex-end; }
-/* Admin · Projekt engedélyek: projektenként egy sor (név balra, gombok jobbra: raszterezés, várakozó .web oldalak
-   JavaScript-jóváhagyása). A jóváhagyásra váró projekt sora piros szélű. */
+/* Admin · Projekt engedélyek: projektenként egy sor (név balra, gombok jobbra: JavaScript és raszterezés az
+   egész projektnek; alatta a várakozó .web oldalak). A jóváhagyásra váró projekt sora piros szélű. */
 .permission-settings { margin: 0 0 14px; }
 .permission-settings > summary { gap: .25em .5em; align-items: baseline; flex-wrap: wrap; max-width: 100%; white-space: normal; text-align: start; }
 .permission-settings > summary small { font-weight: 500; }
 .permission-settings[open] { padding-bottom: 6px; border-bottom: 1px solid var(--line); }
-.permission-list { border-top: 1px solid var(--line); }
+/* Egyszerre legfeljebb öt projekt látszik, a többi görgethető (a várakozó projektek állnak elöl). */
+.permission-list { --permission-row: 56px; --waiting: 0; max-height: calc(5 * var(--permission-row) + var(--waiting) * 18px + 1px); overflow-y: auto; overscroll-behavior: contain; border-block: 1px solid var(--line); }
+/* A várakozó projekt sora két soros (18 képponttal magasabb); ezek állnak elöl: az öt sor így is kifér. */
+.permission-list:has(> .is-waiting:nth-child(1)) { --waiting: 1; }
+.permission-list:has(> .is-waiting:nth-child(2)) { --waiting: 2; }
+.permission-list:has(> .is-waiting:nth-child(3)) { --waiting: 3; }
+.permission-list:has(> .is-waiting:nth-child(4)) { --waiting: 4; }
+.permission-list:has(> .is-waiting:nth-child(5)) { --waiting: 5; }
 /* Projektenként egy sor: felül a név és a Raszterezés gomb, alatta a várakozó .web oldalak, oldalanként egy sorban
    (az útvonal és a fájlok balra, a Jóváhagyás gomb jobbra; keskeny panelen a gomb az útvonal alá kerül). */
-.permission-row { padding: 10px 12px; border-bottom: 1px solid var(--line); border-left: 3px solid transparent; }
+.permission-row { box-sizing: border-box; min-height: var(--permission-row); padding: 10px 12px; border-bottom: 1px solid var(--line); border-left: 3px solid transparent; }
 .permission-row:nth-child(odd) { background: color-mix(in srgb, var(--ink) 4%, transparent); }
 .permission-row.is-waiting { border-left-color: #d93025; }
 .permission-head { display: flex; align-items: center; justify-content: space-between; gap: 8px 16px; flex-wrap: wrap; }
@@ -593,6 +603,7 @@ input[type="color"] { height: 37px; padding: 3px; cursor: pointer; }
 .permission-name { flex: 1 1 14rem; min-width: 0; overflow-wrap: anywhere; }
 .permission-waiting { color: #b3261e; font-weight: 600; }
 :root[data-display="dark"] .permission-waiting { color: #ff8a80; }
+.permission-pending > summary { width: fit-content; cursor: pointer; }
 .permission-webs { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 6px; container-type: inline-size; }
 .permission-web { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 6px 14px; margin: 0;
   padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--paper, transparent); }
@@ -602,8 +613,9 @@ input[type="color"] { height: 37px; padding: 3px; cursor: pointer; }
   .permission-web { grid-template-columns: minmax(0, 1fr); }
   .permission-web > .button { justify-self: start; }
 }
-.permission-raster .button.is-on { border-color: #1f7a3d; color: #1f7a3d; }
-:root[data-display="dark"] .permission-raster .button.is-on { border-color: #7fd69b; color: #7fd69b; }
+.permission-buttons { display: flex; flex-wrap: wrap; gap: 6px; }
+.permission-buttons .button.is-on { border-color: #1f7a3d; color: #1f7a3d; }
+:root[data-display="dark"] .permission-buttons .button.is-on { border-color: #7fd69b; color: #7fd69b; }
 .new-account { margin-top: 15px; }
 .new-account form { margin-top: 10px; }
 .new-account > summary { list-style: none; display: inline-flex; }

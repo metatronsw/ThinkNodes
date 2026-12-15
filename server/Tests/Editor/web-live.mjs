@@ -136,4 +136,41 @@ const {anchorRatios} = await import("../../Public/web-snapshot.js");
 assert.deepStrictEqual(anchorRatios({size: [400, 200], rects: {"#a": [40, 20, 100, 50], "#nincs": null}}), {"#a": [.1, .1, .25, .25]});
 assert.deepStrictEqual(anchorRatios({size: [400, 200]}), {});
 
+// Műveletnapló (actLog): összevonás, saját művelet, újratöltés, a szerver naplójával egyeztetés, korlát.
+{
+  const {actLog, actLimit, validAct} = await import("../../Public/web-live.js");
+  const input = (selector, value) => ({kind: "input", selector, value, checked: false}), click = selector => ({kind: "click", selector, point: [.5, .5]});
+  const log = actLog();
+  log.enter("/a.web/");
+  log.add(input("#n", "a")); log.add(input("#n", "ab")); log.add(click("#g"));
+  assert.deepStrictEqual(log.take("/b.web/"), [], "más oldalon nem játszódik le");
+  assert.deepStrictEqual(log.take("/a.web/").map(act => act.value ?? act.selector), ["ab", "#g"], "a mező utolsó értéke, sorrendben");
+  log.add(click("#sajat"), true);
+  assert.equal(log.waiting, false, "a saját művelet nem játszódik vissza");
+  log.add(click("#h"));
+  assert.deepStrictEqual(log.take("/a.web/").map(act => act.selector), ["#h"]);
+  log.rewind();
+  assert.equal(log.take("/a.web/").length, 4, "újratöltés után elölről");
+  // Újracsatlakozás: a folytatás lejátszódik, az eltérő előzmény újratöltést kér.
+  const server = [input("#n", "ab"), click("#g"), click("#sajat"), click("#h"), click("#uj")];
+  assert.equal(log.sync("/a.web/", server), false);
+  assert.deepStrictEqual(log.take("/a.web/").map(act => act.selector), ["#uj"]);
+  assert.equal(log.sync("/a.web/", [click("#mas")]), true, "más előzmény: újratöltés");
+  log.enter("/g.web/");
+  for (const top of [10, 20, 30]) log.add({kind: "scroll", selector: "#lista", to: [0, top]});
+  assert.deepStrictEqual(log.take("/g.web/").map(act => act.to[1]), [30], "görgetésből az utolsó hely");
+  assert.equal(validAct({kind: "scroll", selector: "#lista", to: [0, 30]}), true);
+  assert.equal(validAct({kind: "scroll", selector: "#lista", to: [0, -1]}), false);
+  log.enter("/a.web/", true);
+  assert.equal(log.waiting, false, "a vezető újratöltése üríti");
+  assert.equal(log.sync("/b.web/", [click("#b")]), false);
+  assert.equal(log.take("/b.web/").length, 1, "később érkező");
+  for (let index = 0; index <= actLimit; index++) log.add(click("#x" + index));
+  assert.equal(log.partial, true);
+  log.rewind();
+  assert.equal(log.waiting, false, "csonka napló nem játszódik elölről");
+  assert.equal(validAct({...click("#g"), path: "/a.web/"}), true);
+  assert.equal(validAct({...click("#g"), path: 5}), false);
+}
+
 passed("Passed live web frames (slots, sleep, messages).");

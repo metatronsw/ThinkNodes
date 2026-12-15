@@ -291,6 +291,9 @@ package struct DocumentPolicy: Codable, Sendable, Equatable {
     /// Csak a projekt beállításában: a projekt .web képei a szerveren készülnek (HeadlessChrome, docs/szerver-raszter-plan.md).
     /// Csak az Admin állítja; a szerverszintű kapcsoló (`SiteSettings.serverRaster`) nélkül hatástalan.
     package var serverRaster: Bool?
+    /// Csak a projekt beállításában: a projekt minden .web oldala futtathat JavaScriptet és elérhet külső címet,
+    /// oldalankénti jóváhagyás nélkül (`WebScripts`). Csak az Admin állítja; projektcsomaggal nem jön át.
+    package var webScripts: Bool?
     /// Csak a projekt beállításában: a külső AI (MCP, docs/mcp-kozponti-vegpont-plan.md) nem érheti el a projektet.
     /// nil: elérheti (alapból be); a projekt létrehozója és az admin kapcsolja (`ai` művelet).
     package var mcpOff: Bool?
@@ -2843,6 +2846,11 @@ package final class WorksheetStore: @unchecked Sendable {
                 guard operation.scope == "project", path.parts.count == 1 else { throw Abort(.badRequest) }
                 guard user.role == .admin else { throw Abort(.forbidden, reason: "A szerveres raszterezést csak az Admin engedélyezheti.") }
                 next.rules[ctx.project]?.serverRaster = ctx.rules[ctx.project]?.serverRaster == true ? nil : true
+            case "scripts":
+                // A projekt minden .web oldalának JavaScriptje és külső elérése (WebScripts): csak az Admin engedélyezheti.
+                guard operation.scope == "project", path.parts.count == 1 else { throw Abort(.badRequest) }
+                guard user.role == .admin else { throw Abort(.forbidden, reason: "A JavaScript használatát csak az Admin engedélyezheti.") }
+                next.rules[ctx.project]?.webScripts = ctx.rules[ctx.project]?.webScripts == true ? nil : true
             case "ai":
                 // Külső AI (MCP) hozzáférése a projekthez: a projekt létrehozója és az admin kapcsolja (döntés 2026-12-10).
                 guard operation.scope == "project", path.parts.count == 1 else { throw Abort(.badRequest) }
@@ -4727,8 +4735,8 @@ package final class WorksheetStore: @unchecked Sendable {
         }
     }
 
-    /// Az Admin panel listája: minden projekt (fizikai név, megjelenített név) és az engedélye.
-    package func rasterProjects() -> [(name: String, title: String, allowed: Bool)] {
+    /// Az Admin panel listája: minden projekt (fizikai név, megjelenített név) és az engedélyei (szerveres kép, JavaScript).
+    package func rasterProjects() -> [(name: String, title: String, allowed: Bool, scripts: Bool)] {
         lock.withLock {
             let names = ((try? files.contentsOfDirectory(atPath: root.path)) ?? []).filter { name in
                 guard !name.hasPrefix("."), !name.hasPrefix("_") else { return false }
@@ -4738,7 +4746,7 @@ package final class WorksheetStore: @unchecked Sendable {
             return names.map { name in
                 let url = root.appendingPathComponent(name).appendingPathComponent(".settings.json")
                 let rule = files.fileExists(atPath: url.path) ? try? readPolicy(url) : nil
-                return (name, rule?.title ?? name, rule?.serverRaster == true)
+                return (name, rule?.title ?? name, rule?.serverRaster == true, rule?.webScripts == true)
             }.sorted { $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending }
         }
     }

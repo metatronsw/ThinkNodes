@@ -257,7 +257,9 @@ nélkül) minden fájl és weboldal eleve megnyílik belépés nélkül: ezt a `
   weboldal dobozán a `</>` gomb; narancs: jóváhagyásra vár) – a kettő egy jóváhagyás. Addig az oldal szkript és
   külső forrás nélkül látszik. Külső forrásos oldal képét a szerver nem készíti el (`render_web` hibát ad).
 - A jóváhagyás a pontos tartalomhoz kötött: bármely fájl változása után újra kell.
-- **Az MCP-n át érkező oldal soha nem jóváhagyott magától, adminisztrátor tokenjével sem.** (A szerkesztőben az
+- **Projektszintű engedély:** az Admin egy projekt minden weboldalának egyszerre is adhat engedélyt (Admin → Projekt
+  engedélyek → JavaScript). Ilyenkor az MCP-n át írt és módosított oldal is azonnal `approved`, külön jóváhagyás nélkül.
+- **Projektszintű engedély nélkül az MCP-n át érkező oldal soha nem jóváhagyott magától, adminisztrátor tokenjével sem.** (A szerkesztőben az
   adminisztrátor saját feltöltése eleve jóváhagyott; az AI-é nem, mert a tartalmat nem az adminisztrátor írta.) Az AI
   nem tud jóváhagyni: nincs rá eszköze.
 - Az eszközök válaszában `scripts`: `none`, `pending` vagy `approved`. `pending` esetén az AI-nak szólnia kell, hogy
@@ -289,8 +291,8 @@ nélkül) minden fájl és weboldal eleve megnyílik belépés nélkül: ezt a `
 Méret: a doboz az oldal böngészőablaka. Jellemző: 480 × 320 kártyának, 800 × 600 oldalnak, 1000 × 3000 hosszú passzív
 dokumentumnak. A weboldal-doboz hosszabb oldala legfeljebb 16 000, a területe legfeljebb 4096 × 4096.
 
-Utólag az `edit_sheet` állítja: `web_mode`, `web_zoom`, `x`, `y`, `width`, `height`, `text` (a doboz alatti megjegyzés).
-A `read_sheet` részletes módja a dobozon `web`, `web_mode`, `web_zoom` mezőt mutat. A doboz törlése az oldalt megtartja.
+Utólag az `edit_sheet` állítja: `web_mode`, `web_zoom`, `web_sharing` (`auto` / `on` / `off`: a fogó műveletei a többieknél is látszanak-e), `x`, `y`, `width`, `height`, `text` (a doboz alatti megjegyzés).
+A `read_sheet` részletes módja a dobozon `web`, `web_mode`, `web_zoom`, `web_sharing` mezőt mutat. A doboz törlése az oldalt megtartja.
 
 ## 6. Vonal a weboldal egy gombjára, elemére
 

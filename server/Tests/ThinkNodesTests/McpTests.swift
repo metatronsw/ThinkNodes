@@ -788,17 +788,17 @@ private struct McpShop {
     verify(web.link?.kind == .web && web.link?.target == "bolt_oldal.web" && web.webView == "plain" && web.webScale == 0.5 && web.width == 600 && placed["picture"] != nil)
     for other in try load(sheetPath).nodes where other.id != box { verify(!overlaps(web, other)) }
     verify((try await tool(browser, project: key, token: token, "place_web", ["path": sheetPath, "web": "nincs.web"]))["error"] != nil)
-    _ = try await tool(browser, project: key, token: token, "edit_sheet", ["path": sheetPath, "update": [["id": box, "web_mode": "live", "web_zoom": 100]],
+    _ = try await tool(browser, project: key, token: token, "edit_sheet", ["path": sheetPath, "update": [["id": box, "web_mode": "live", "web_zoom": 100, "web_sharing": "off"]],
         "add_links": [["from": note, "to": box, "to_element": "gomb", "to_at": [0.5, 0.5], "label": "rendelés", "style": "dashed"],
                       ["from": box, "to": note, "from_element": "[data-anchor=\"ar\"]"]]])
     let wired = try load(sheetPath)
     web = try #require(wired.nodes.first { $0.id == box })
-    verify(web.webView == "live" && web.webScale == nil)
+    verify(web.webView == "live" && web.webScale == nil && web.webShared == false)
     verify(wired.edges.contains { $0.target.node == box && $0.target.anchor == "#gomb" && $0.target.at == [0.5, 0.5] && $0.appearance == .dashed })
     verify(wired.edges.contains { $0.source == box && $0.sourceAnchor == "[data-anchor=\"ar\"]" })
     let detail = try await tool(browser, project: key, token: token, "read_sheet", ["path": sheetPath, "detail": true])
     verify((detail["links"] as? [[String: Any]])?.contains { $0["to_element"] as? String == "#gomb" } == true)
-    verify((detail["nodes"] as? [[String: Any]])?.contains { $0["web"] as? String == key + "/bolt_oldal.web" && $0["web_mode"] as? String == "live" } == true)
+    verify((detail["nodes"] as? [[String: Any]])?.contains { $0["web"] as? String == key + "/bolt_oldal.web" && $0["web_mode"] as? String == "live" && $0["web_sharing"] as? String == "off" } == true)
         return box
     }
 

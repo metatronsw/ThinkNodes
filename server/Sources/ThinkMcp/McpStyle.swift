@@ -80,12 +80,14 @@ struct BoxStyle: Equatable {
     /// Weboldal-doboz: `live` (élő oldal) vagy `passive` (az oldal görgethető képe); és az oldalnagyítás százalékban.
     var webMode: String?
     var webZoom: Double?
+    var webSharing: String?
     var x: Double?
     var y: Double?
     var width: Double?
     var height: Double?
 
     static let webModes = ["live", "passive"]
+    static let webSharings = ["auto", "on", "off"]
     static let animations = ["none", "pulse", "blink", "rock", "hop"]
     static let backgrounds = ["solid", "none"]
 
@@ -115,6 +117,7 @@ struct BoxStyle: Equatable {
         preview = try flag(item, "preview", at: place)
         webMode = try choice(item, "web_mode", Self.webModes, at: place)
         webZoom = try number(item, "web_zoom", 25...200, at: place)
+        webSharing = try choice(item, "web_sharing", Self.webSharings, at: place)
         x = try number(item, "x", -100_000...100_000, at: place)
         y = try number(item, "y", -100_000...100_000, at: place)
         width = try number(item, "width", 24...4096, at: place)
@@ -171,9 +174,10 @@ struct BoxStyle: Equatable {
         }
         if let preview, let link = node.link, link.kind != .web { node.staticPreview = preview ? nil : true }
         if Outline.isCaption(node), !node.text.isEmpty, preview != nil || sheet != nil { try Outline.checkCaption(node.text, at: place) }
-        if webMode != nil || webZoom != nil {
-            guard node.link?.kind == .web else { throw OutlineError("\(place): `web_mode` and `web_zoom` apply to web page boxes only (made with place_web).") }
+        if webMode != nil || webZoom != nil || webSharing != nil {
+            guard node.link?.kind == .web else { throw OutlineError("\(place): `web_mode`, `web_zoom` and `web_sharing` apply to web page boxes only (made with place_web).") }
             if let webMode { node.webView = webMode == "passive" ? "plain" : "live" }
+            if let webSharing { node.webShared = webSharing == "auto" ? nil : webSharing == "on" }
             if let webZoom { node.webScale = webZoom == 100 ? nil : webZoom / 100 }
         }
         if let x { node.position.x = x.rounded() }
@@ -204,6 +208,7 @@ struct BoxStyle: Equatable {
         if let link = node.link, link.kind == .web {
             item["web"] = project.isEmpty ? link.target : project + "/" + link.target
             item["web_mode"] = node.webView == "plain" ? "passive" : "live"
+            if let shared = node.webShared { item["web_sharing"] = shared ? "on" : "off" }
             if let scale = node.webScale { item["web_zoom"] = (scale * 100).rounded() }
             if let page = node.webPage { item["web_page"] = page }
         }

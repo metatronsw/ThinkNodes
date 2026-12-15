@@ -816,6 +816,22 @@ private func fakePNG(_ width: Int, _ height: Int) -> Data {
         try write("changed", "demo/app.web/.settings-extra")
         #expect(store.webScripts.status(of: appDirectory, path: "demo/app.web", maxAge: 0).state == .approved)
     }
+    // Projektszintű engedély: csak az Admin adhatja; minden (a később változó és új) oldal is futtathat szkriptet.
+    let scripts = DocumentAction(scope: "project", action: "scripts")
+    try write("document.title = 'ujabb, ismet mas tartalom';", "demo/app.web/app.js")
+    #expect(throws: (any Error).self) { try store.manage(project, operation: scripts, user: writer, unlocks: []) }
+    #expect(!store.webScripts.projectAllowed("demo") && store.webScripts.pending().contains { $0.path == "demo/inline.web" })
+    _ = try store.manage(project, operation: scripts, user: admin, unlocks: [])
+    #expect(store.webScripts.projectAllowed("demo") && store.webScripts.pending().isEmpty)
+    #expect(store.rasterProjects().first { $0.name == "demo" }?.scripts == true)
+    #expect(store.webScripts.status(of: appDirectory, path: "demo/app.web", maxAge: 0).state == .approved)
+    try write("<script>uj()</script>", "demo/later.web/index.html")
+    #expect(store.webScripts.status(of: root.appendingPathComponent("demo/later.web"), path: "demo/later.web", maxAge: 0).state == .approved)
+    #expect(try store.load(project, user: admin).nodes.first { $0.id == "app" }?.webScripts == "approved")
+    // Visszavonva újra az oldalankénti jóváhagyás számít.
+    _ = try store.manage(project, operation: scripts, user: admin, unlocks: [])
+    store.webScripts.rescan(project: "demo")
+    #expect(Set(store.webScripts.pending().map(\.path)) == ["demo/app.web", "demo/inline.web", "demo/later.web"])
     // A jóváhagyások az adatkönyvtár gyökerében (a projekteken kívül) vannak.
     #expect(fileManager.fileExists(atPath: root.appendingPathComponent(".web-approvals.json").path))
 }

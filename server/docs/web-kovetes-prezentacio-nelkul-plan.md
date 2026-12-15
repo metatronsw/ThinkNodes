@@ -1,6 +1,28 @@
 # Élő `.web` doboz követése prezentációs mód nélkül (terv, 2026-12-15)
 
-**Állapot:** terv, kód még nincs. A megállapítások a kód olvasásából származnak; böngészőben nincs kipróbálva vagy mérve.
+**Állapot:** az 1–3. fázis megírva (2026-12-15); a 4. fázis (eltérés jelzése) a próbák után döntendő el, a `TODO.md`-ben. Egységtesztek: `Tests/Editor/web-bridge.mjs`,
+`web-live.mjs`, `CollaborationTests.liveWebActsFollowTheHolder`. Valódi böngészőben kipróbálva (2026-12-15): két
+felhasználó Chrome-ban, vendég követő, Safari vezetőként és követőként (`projects/test/web-kovetes`). A követő húzása / pásztázása közbeni terhelés nincs megmérve.
+
+**Döntések:** alapból közös; **a vendégek a begépelt szöveget is látják** (felhasználói döntés); külső szkriptű oldalnál
+előadás nélkül csak az aloldal és a görgetés megy át.
+
+**Ami a tervhez képest más:**
+
+- A követőnél a lejátszás után 3 mp-ig az író kérések (POST stb., `sendBeacon`, WebSocket-üzenet) nem mennek ki. Ok: a lenti
+  feltevés, hogy csak külső szkriptű oldal küldhet kifelé, téves; minden jóváhagyott oldal küldhet kérést `https:` címre.
+- A lejátszás nem viszi el a fókuszt: a követő közben máshol gépelhet. A `showModal()` ablakot lejátszáskor átmeneti `inert` tartja
+  vissza (Chrome-ban és Safariban ellenőrizve). Az Esc is átmegy, és a követőnél bezárja a felugró ablakot: a szintetikus
+  billentyűre a böngésző ezt magától nem teszi.
+- A lejátszott Backspace / Delete korábban prezentációban a követőnél a dobozt törölhette volna; javítva.
+- Az oldal a saját újratöltődését okozó művelet (pl. „Új játék”) után nem játszódik elölről, különben körbe-körbe töltene.
+- Az elengedés előtti utolsó gépelt érték 1 mp-ig még átmegy, ha a dobozt más nem fogta meg.
+- Betelt naplónál a későn érkező az oldalt és a görgetést kapja, a műveleteket nem; a dobozán „Nem teljes állapot” áll.
+- A kapcsoló mezője `webShared`: `true`, `false`, vagy hiányzik (automatikus: közös, külső szkriptű oldalnál saját). MCP:
+  `web_sharing` (`on` / `off` / `auto`), parancs: `/közöshasználat`. Átváltáskor a korábbi műveletek a szerverről is törlődnek.
+  Saját állapotnál az aloldal és az oldal görgetése tovább követ. Előadásban a kapcsoló nem számít.
+- Belső görgethető elemnél csak a felhasználó görgetése megy át (görgő, érintés, húzott sáv, billentyű), az oldal magától
+  mozgó része nem.
 
 **Cél:** ha valaki egy kijelölt `.web` dobozban dolgozik (kattint, gépel, menüt nyit), a többi szerkesztőnél ugyanaz a
 doboz ugyanazt mutassa, külön prezentáció indítása nélkül.
@@ -105,7 +127,7 @@ A külső szkriptű oldalak alapból kikapcsolt követése már az 1. fázisban 
 - Mérés (előtte jelzés): húzás indulása és pásztázás a követőnél, miközben a másik animált oldalban kattint. Safariban a
   legfontosabb, mert ott az oldal a szerkesztővel közös szálon fut.
 
-## Eldöntendő
+## Eldöntve (2026-12-15, lásd fent)
 
 1. Mindenkinél legyen alapból közös, vagy dobozonként kelljen bekapcsolni? **Javaslat:** alapból közös, külső szkriptű
    oldalnál kikapcsolva.

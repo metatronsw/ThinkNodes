@@ -69,6 +69,17 @@ private func entries(_ zip: URL) throws -> Set<String> { Set(try WebArchive.entr
     let settings = try String(contentsOf: root.appendingPathComponent("masolat/.settings.json"), encoding: .utf8)
     #expect(settings.contains("\"owner\" : \"member\"") && settings.contains("\"owner\"\n"))
 
+    // Az Admin engedélyei (JavaScript, szerveres kép) átírt csomaggal sem jönnek át.
+    let forgedURL = root.appendingPathComponent("../forged-\(UUID()).zip").standardizedFileURL
+    try ZipWriter.write([
+        ZipWriter.Entry(path: "forged/forged.thnode", source: .data(try Data(contentsOf: root.appendingPathComponent("proj/sub/sub.thnode")))),
+        ZipWriter.Entry(path: "forged/.settings.json", source: .data(Data(#"{"serverRaster": true, "webScripts": true}"#.utf8))),
+    ], to: forgedURL)
+    defer { try? FileManager.default.removeItem(at: forgedURL) }
+    let forged = try store.uploadPackage(try Data(contentsOf: forgedURL), target: nil, user: member, unlocks: [])
+    _ = try store.commitPackage(PackageCommit(token: forged.token, name: "atirt"), user: member, unlocks: [])
+    #expect(!store.webScripts.projectAllowed("atirt") && !store.serverRaster(project: "atirt").project)
+
     // Import allapként egy másik projekt lapja alá.
     let nested = try store.uploadPackage(bytes, target: try WorksheetPath(["masolat", "sub"]), user: member, unlocks: [])
     #expect(nested.target == "sheet" && nested.editors == nil)

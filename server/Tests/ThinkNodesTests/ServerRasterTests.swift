@@ -84,6 +84,18 @@ import VaporTesting
         #expect(panel.contains("id=\"project-permissions\"") && panel.contains("action=\"/admin/raster/project\""))
         #expect(panel.contains("class=\"permission-row\" data-project=\"alma\""))
         #expect(!panel.contains("id=\"server-raster\"") && !panel.contains("name-migration"))
+        // A projekt JavaScript-engedélye az Admin paneljéről (WebScripts): be, majd ki.
+        #expect(panel.contains("action=\"/admin/scripts/project\"") && panel.contains("JavaScript: oldalanként"))
+        struct ProjectForm: Content { var project: String; var csrf: String }
+        func toggleScripts() async throws -> HTTPStatus {
+            let csrf = try attribute("name=\"csrf\" value=\"", in: panel)
+            return try await browser.sendRequest(.POST, "/admin/scripts/project", headers: ["Cookie": session]) { request in
+                try request.content.encode(ProjectForm(project: "alma", csrf: csrf), as: .urlEncodedForm)
+            }.status
+        }
+        #expect(try await toggleScripts() == .seeOther && store.webScripts.projectAllowed("alma"))
+        #expect(try await get(browser, "/admin", headers: ["Cookie": session]).body.string.contains("JavaScript: engedélyezve"))
+        #expect(try await toggleScripts() == .seeOther && !store.webScripts.projectAllowed("alma"))
         // Bekapcsolva, engedély nélkül: a projekt engedélye hiányzik.
         try store.setServerRaster(true)
         let project = try await browser.sendRequest(.POST, "/api/web-render/alma", headers: ["Cookie": session, "X-CSRF-Token": csrf, "Content-Type": "application/json"],
