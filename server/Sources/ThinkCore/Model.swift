@@ -1245,12 +1245,14 @@ package final class WorksheetStore: @unchecked Sendable {
     /// bélyegkép megy; a hiányzó vagy elavult a zár nélkül készül el (kérésenként legfeljebb `thumbnailBatch`), és csak
     /// azonos projektbeli vagy belépés nélkül is olvasható céllapé (a gyorsítótárazott rajzot a lap minden olvasója kapja).
     /// A rajz gyorsítótára akkor érvényes, ha újabb a lapnál, a céllapoknál és a bélyegképeiknél is.
-    package func preview(_ path: WorksheetPath, user: User?, unlocks: Set<String> = [], mode: String? = nil) throws -> String {
-        let first = try previewStep(path, access: (user, unlocks), mode: mode, generate: true)
+    /// `detail`: mekkora képekkel (a kimenet mérete szerint). A tárolt rajz (`.stored`) a bélyegképé, kis képekkel; a
+    /// többi kérésre a képdobozos lap külön rajzolódik (nem tárolódik), a kép nélküli lapé ugyanaz a tárolt rajz.
+    package func preview(_ path: WorksheetPath, user: User?, unlocks: Set<String> = [], mode: String? = nil, detail: PictureDetail = .document) throws -> String {
+        let first = try previewStep(path, access: (user, unlocks), mode: mode, generate: true, detail: detail)
         if let result = first.preview { return result }
         for link in first.pending.prefix(Self.thumbnailBatch) { makeThumbnail(link, mode: mode) }
         for image in first.webPending.prefix(Self.thumbnailBatch) { makeWebEmbed(image) }
-        return try previewStep(path, access: (user, unlocks), mode: mode, generate: false).preview!
+        return try previewStep(path, access: (user, unlocks), mode: mode, generate: false, detail: detail).preview!
     }
 
     /// Mint a `preview`, de a kész (akár több tíz MB-os) rajzot nem olvassa be: csak gondoskodik róla, hogy a gyorsítótár
@@ -1371,7 +1373,7 @@ package final class WorksheetStore: @unchecked Sendable {
     /// `access`: nil = a jogot a hívó már ellenőrizte (bélyegkép készítése). `generate`: hiányzó bélyegképeknél a rajz
     /// helyett a listájukat adja (a hívó a zár nélkül elkészíti őket, majd újra kéri).
     private func previewStep(_ path: WorksheetPath, access: (user: User?, unlocks: Set<String>)?, mode: String?,
-                             generate: Bool, content: Bool = true) throws -> (preview: String?, pending: [LinkThumb], webPending: [WebImage]) {
+                             generate: Bool, content: Bool = true, detail: PictureDetail = .stored) throws -> (preview: String?, pending: [LinkThumb], webPending: [WebImage]) {
         var missing: (project: String, ids: [String])?
         defer { if let missing, !missing.ids.isEmpty { missingWebPictures?(path, missing.project, missing.ids) } }
         // A rajzolás (boardSVG) a közös záron kívül fut: nagy lapnál több száz ms (Fedora, 1000 doboz: 268–502 ms,
@@ -1379,7 +1381,7 @@ package final class WorksheetStore: @unchecked Sendable {
         // majd a kész rajzba a képek beágyazása és a tárolt előnézet kiírása megy rövid zár alatt.
         struct Job {
             let sheet: Worksheet, url: URL, cache: URL, metadata: DocumentPolicy, links: [LinkThumb], webImages: [WebImage]
-            let texts: [String: String], anchors: WebAnchors, modified: Date?
+            let texts: [String: String], anchors: WebAnchors, modified: Date?, pictures: [Picture], stored: Bool
         }
         var job: Job?
         let ready: (preview: String?, pending: [LinkThumb], webPending: [WebImage])? = try lock.withLock {
@@ -1401,7 +1403,9 @@ package final class WorksheetStore: @unchecked Sendable {
             // beágyazott fájl ideje is a frissesség része.
             let webImages = webImagesLocked(sheet, url: url, path: path)
             missing = (path.parts[0], sheet.nodes.filter { $0.type == "preview" && $0.link?.kind == .web && $0.webSnapshot == nil && $0.webPlain == nil && $0.webManual == nil }.map(\.id))
-            if let modified = date(url), let cached = date(cache), cached > modified && cached > Themes.renderEpoch,
+            // Képdoboz nélkül a rajz minden kimenetnek ugyanaz; képdobozzal csak a bélyegképé a tárolt.
+            let stored = detail.isStored || !sheet.nodes.contains { $0.isImage && $0.file != nil }
+            if stored, let modified = date(url), let cached = date(cache), cached > modified && cached > Themes.renderEpoch,
                links.allSatisfy({ date($0.sheetFile).map { $0 < cached } ?? true }),
                wanted.allSatisfy({ date($0.thumb).map { $0 < cached } ?? false }),
                webImages.allSatisfy({ !$0.needsEmbed && ($0.used.flatMap(date).map { $0 < cached } ?? true) }),
@@ -1418,31 +1422,36 @@ package final class WorksheetStore: @unchecked Sendable {
             }
             job = Job(sheet: sheet, url: url, cache: cache, metadata: ctx.local, links: links, webImages: webImages,
                       texts: textContents(sheet, url: url, metadata: ctx.local, project: path),
-                      anchors: webAnchorsLocked(sheet, at: path), modified: date(url))
+                      anchors: webAnchorsLocked(sheet, at: path), modified: date(url),
+                      pictures: picturesLocked(sheet, url: url, metadata: ctx.local, path: path, area: detail.area), stored: stored)
             return nil
         }
         if let ready { return ready }
         guard let job else { return (nil, [], []) }
         // Ugyanarra a képre egyszerre egy rajzolás: a közben érkező kérés megvárja, majd a tárolt képet nézi meg újra
         // (ha a lap közben nem változott, kész; ha a rajzolás nem sikerült vagy a lap változott, maga rajzol).
-        guard previewDraws.begin(job.cache.path) else {
+        guard !job.stored || previewDraws.begin(job.cache.path) else {
             missing = nil
-            return try previewStep(path, access: access, mode: mode, generate: generate, content: content)
+            return try previewStep(path, access: access, mode: mode, generate: generate, content: content, detail: detail)
         }
-        defer { previewDraws.finish(job.cache.path) }
+        defer { if job.stored { previewDraws.finish(job.cache.path) } }
         let drawn = boardSVG(job.sheet, assetBase: "/" + path.url, linkBase: path.folderURL, mode: mode, aspect: PreviewRaster.aspect,
                              fileText: { $0.file.flatMap { job.texts[$0.textKey] } }, anchors: job.anchors, grid: false)
         previewDrawn.withLock { $0 }?()
+        // A képdobozok képei a zár nélkül: a nagy fotóból itt készülhet kisebb változat.
+        let pictures = pictureData(job.pictures, scale: detail.scale(drawing: drawn))
         return try lock.keepingLive {
             // Az előnézet önálló kép (<img>, librsvg): a dobozok képei beágyazva, mert külső címet egyik sem tölt be.
-            let svg = embeddedImages(drawn, sheet: job.sheet, url: job.url, metadata: job.metadata, path: path, thumbs: job.links, webImages: job.webImages)
+            let svg = embeddedImages(Self.replacingHrefs(drawn, with: pictures.data), used: pictures.bytes, sheet: job.sheet, url: job.url, metadata: job.metadata, path: path, thumbs: job.links, webImages: job.webImages)
+            guard job.stored else { return (svg, [], []) }
             try rejectLink(job.cache)
             try Data(svg.utf8).write(to: job.cache, options: .atomic)
             // A lap a rajzolás alatt megváltozott: a kiírt előnézet már régi. Az ideje a kiolvasott lapé lesz (nem
             // újabb a lapnál), így a következő kérés újrarajzolja – a kiírás pillanatával frissnek látszana.
             // Új URL-példány: az URL megjegyzi az erőforrás-értékeit, a `job.url` a rajzolás előtti időt adná vissza.
             let now = try? URL(fileURLWithPath: job.url.path).resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
-            if now != job.modified {
+            // Ugyanígy újrarajzolandó, ha egy nagy fotó kisebb változata még nem készült el.
+            if now != job.modified || pictures.waiting {
                 try? files.setAttributes([.modificationDate: job.modified ?? .distantPast], ofItemAtPath: job.cache.path)
             }
             return (svg, [], [])
@@ -1839,7 +1848,7 @@ package final class WorksheetStore: @unchecked Sendable {
     package func socialImage(_ path: WorksheetPath) throws -> URL? {
         guard SocialImage.available else { return nil }
         try ensurePreview(path, user: nil)
-        let (source, target, sheet, background) = try lock.withLock { () throws -> (URL, URL, URL, String) in
+        let (stored, target, sheet, background) = try lock.withLock { () throws -> (URL, URL, URL, String) in
             let url = try worksheetURL(path)
             let target = previewCache(url, path: path, mode: nil, ext: "png").deletingLastPathComponent()
                 .appendingPathComponent("." + url.deletingPathExtension().lastPathComponent + ".social.png")
@@ -1847,8 +1856,10 @@ package final class WorksheetStore: @unchecked Sendable {
             return (previewCache(url, path: path, mode: nil, ext: "svg"), target, url, try read(url).painted(mode: nil).backgroundColor)
         }
         let date = { (file: URL) in try? file.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate }
-        if let made = date(target), let from = date(source), let changed = date(sheet), made > from, made > changed, made > Themes.renderEpoch { return target }
-        return SocialImage.render(source: source, background: background, to: target) ? target : nil
+        if let made = date(target), let from = date(stored), let changed = date(sheet), made > from, made > changed, made > Themes.renderEpoch { return target }
+        // A tárolt rajz képei a bélyegképhez valók: ide a nagyobb kép méretéhez illők kellenek.
+        let svg = try preview(path, user: nil, detail: .fitted(width: SocialImage.innerWidth, height: SocialImage.innerHeight))
+        return SocialImage.render(svg: Data(svg.utf8), background: background, to: target) ? target : nil
     }
 
     /// A projekt létrehozásának (a projektmappa létrehozása, ennek hiányában a legrégebbi lap rögzített ideje) és utolsó
@@ -2155,11 +2166,104 @@ package final class WorksheetStore: @unchecked Sendable {
         }
     }
 
-    /// Az előnézet (önálló SVG) képdobozainak képei data URI-ként a hivatkozásuk helyén; képenként legfeljebb 1,5 MB,
-    /// összesen 6 MB (a nagyobb kép helye üres marad). A közös könyvtár képei is (`publicDirectory`; ha nincs megadva, kimaradnak).
-    private func embeddedImages(_ svg: String, sheet: Worksheet, url: URL, metadata: DocumentPolicy, path: WorksheetPath,
+    /// Egy képdoboz képe az előnézetben: a rajzban álló címe, a fájlja és a dobozai mérete a vásznon (`width` × `height`).
+    private struct Picture { let href: String, file: URL, type: String; var boxes: [(width: Double, height: Double)] }
+
+    /// A lap látható képdobozainak képei, címenként egyszer; a közös könyvtáré is (`publicDirectory`; ha nincs megadva,
+    /// kimaradnak). `area`: csak az ezt a területet érintő dobozoké.
+    private func picturesLocked(_ sheet: Worksheet, url: URL, metadata: DocumentPolicy, path: WorksheetPath, area: PictureDetail.Area?) -> [Picture] {
+        let common = publicDirectory.withLock { $0 }
+        var result: [Picture] = [], places: [String: Int] = [:]
+        for node in collapsedView(sheet).nodes where node.isImage {
+            guard let source = node.file, area?.touches(node) ?? true else { continue }
+            let href = escaped(pictureAddress(source, url: attachmentAddress(source, base: "/" + path.url)))
+            if let known = places[href] {
+                if known >= 0 { result[known].boxes.append((node.width, node.height)) }
+                continue
+            }
+            places[href] = -1
+            let located: URL? = source.isCommon ? common.flatMap { CommonLibrary.file(source, publicDirectory: $0) }
+                : source.source == nil ? try? attachments(at: url, named: source.asset, metadata: metadata).first
+                : source.sheet(from: path).flatMap { try? sharedFile($0, named: source.asset) }
+            guard let file = located, let type = previewType(file) ?? previewType(URL(fileURLWithPath: source.filename ?? source.asset)) else { continue }
+            places[href] = result.count
+            result.append(Picture(href: href, file: file, type: type, boxes: [(node.width, node.height)]))
+        }
+        return result
+    }
+
+    /// Az előnézetbe ágyazott képdoboz-képek együttes mérete, és ezen belül egy kép legnagyobb mérete.
+    static let pictureBudget = 4_500_000, pictureLimit = 1_500_000
+    /// Az előnézet-dobozok képei data URI-ként (cím → adat). Minden képből a legkisebb kész méretszint (DisplayImage)
+    /// megy, amely a kimeneten látszó méretét eléri (`scale`: a kimenet képpontja a vászon egységére); ha nincs ilyen, az
+    /// eredeti. Ha ezek együtt nem férnek a keretbe, a képek egyenlő részt kapnak, és a nagyobbakból kisebb szint megy.
+    /// A hiányzó szintek a háttérsoron készülnek, addig az eredeti megy; amelyik eredeti nem fér bele, annak a szintjei
+    /// itt készülnek el, legfeljebb ~10 mp-ig (`waiting`: ami azután is hiányzik, ahhoz az előnézetet később újra kell
+    /// rajzolni). Záron kívül hívandó.
+    private func pictureData(_ pictures: [Picture], scale: Double) -> (data: [String: String], bytes: Int, waiting: Bool) {
+        func size(_ file: URL) -> Int { (try? file.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0 }
+        let originals = pictures.map { size($0.file) }
+        let part = min(Self.pictureLimit, Self.pictureBudget / max(1, pictures.count))
+        let share = originals.reduce(0, +) <= Self.pictureBudget ? Self.pictureLimit : part
+        let deadline = Date().addingTimeInterval(10)
+        // Képenként a választható fájlok növekvő sorrendben (a végén az eredeti), és a választott helye.
+        struct Choice { let href: String; var files: [(url: URL, type: String, bytes: Int)]; var index: Int }
+        var choices: [Choice] = [], waiting = false
+        for (picture, original) in zip(pictures, originals) where original > 0 {
+            var choice = Choice(href: picture.href, files: [(picture.file, picture.type, original)], index: 0)
+            if DisplayImage.handles(picture.file) {
+                var done = DisplayImage.ready(picture.file, root: root)
+                if done == nil, original > share, Date() < deadline {
+                    DisplayImage.prepare(picture.file, root: root)
+                    done = DisplayImage.ready(picture.file, root: root)
+                }
+                if let done {
+                    let wanted = picture.boxes.map { DisplayImage.wanted(done.info, width: $0.width * scale, height: $0.height * scale) }.max() ?? 0
+                    let levels = done.info.levels.sorted().compactMap { level -> (level: Int, url: URL, type: String, bytes: Int)? in
+                        let file = done.folder.appendingPathComponent("\(level).\(done.info.ext)"), bytes = size(file)
+                        guard bytes > 0, let type = previewType(file) else { return nil }
+                        return (level, file, type, bytes)
+                    }
+                    choice.files = levels.map { ($0.url, $0.type, $0.bytes) } + choice.files
+                    choice.index = levels.firstIndex { $0.level >= wanted } ?? levels.count
+                } else {
+                    DisplayImage.enqueue(picture.file, root: root)
+                    if original > share { waiting = true }
+                }
+            }
+            choices.append(choice)
+        }
+        let fits = choices.reduce(0) { $0 + $1.files[$1.index].bytes } <= Self.pictureBudget
+        var data: [String: String] = [:], total = 0
+        for var choice in choices {
+            while choice.index > 0, choice.files[choice.index].bytes > (fits ? Self.pictureLimit : part) { choice.index -= 1 }
+            let file = choice.files[choice.index]
+            guard file.bytes <= Self.pictureLimit, total + file.bytes <= Self.pictureBudget, let content = try? Data(contentsOf: file.url) else { continue }
+            total += content.count
+            data[choice.href] = "data:\(file.type);base64,\(content.base64EncodedString())"
+        }
+        return (data, total, waiting)
+    }
+
+    /// A `href="…"` értékek cseréje egy menetben (`images`: cím → új érték).
+    private static func replacingHrefs(_ svg: String, with images: [String: String]) -> String {
+        guard !images.isEmpty else { return svg }
+        let marker = "href=\""
+        var output = "", rest = svg[...]
+        while let start = rest.range(of: marker), let end = rest[start.upperBound...].firstIndex(of: "\"") {
+            output += rest[..<start.upperBound]
+            let address = String(rest[start.upperBound..<end])
+            output += images[address] ?? address
+            rest = rest[end...]
+        }
+        return output + rest
+    }
+
+    /// Az előnézet (önálló SVG) többi képe data URI-ként a hivatkozásuk helyén (a képdobozoké már benne van:
+    /// `pictureData`, `used` bájt); képenként legfeljebb 1,5 MB, a képdobozokkal együtt összesen 6 MB.
+    private func embeddedImages(_ svg: String, used: Int, sheet: Worksheet, url: URL, metadata: DocumentPolicy, path: WorksheetPath,
                                 thumbs: [LinkThumb] = [], webImages: [WebImage] = []) -> String {
-        var result = svg, total = 0, done = Set<String>()
+        var result = svg, total = used, done = Set<String>()
         // Laplinkes előnézet-dobozok: a céllap meglévő bélyegképe (ha még nincs, a cím marad).
         var linkImages: [String: String] = [:]
         for link in thumbs {
@@ -2168,20 +2272,6 @@ package final class WorksheetStore: @unchecked Sendable {
             linkImages[link.href] = "data:image/webp;base64," + data.base64EncodedString()
         }
         result = PreviewRaster.replaceLinkThumbs(result, images: linkImages)
-        let common = publicDirectory.withLock { $0 }
-        for node in sheet.nodes where node.isImage {
-            guard let source = node.file, !source.isCommon || common != nil else { continue }
-            let href = escaped(attachmentAddress(source, base: "/" + path.url))
-            guard done.insert(href).inserted, result.contains("href=\"\(href)\"") else { continue }
-            let located: URL? = source.isCommon ? common.flatMap { CommonLibrary.file(source, publicDirectory: $0) }
-                : source.source == nil ? try? attachments(at: url, named: source.asset, metadata: metadata).first
-                : source.sheet(from: path).flatMap { try? sharedFile($0, named: source.asset) }
-            guard let file = located, let type = previewType(file) ?? previewType(URL(fileURLWithPath: source.filename ?? source.asset)),
-                  let size = try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize, size <= 1_500_000, total + size <= 6_000_000,
-                  let data = try? Data(contentsOf: file) else { continue }
-            total += size
-            result = result.replacingOccurrences(of: "href=\"\(href)\"", with: "href=\"data:\(type);base64,\(data.base64EncodedString())\"")
-        }
         // A .md fájldobozok GitHub-nézetének képei (StaticBoxes.swift markdownImageAddress: a .md mellett lévő kép a
         // mellékletcímen, a `name=` értékével).
         for node in sheet.nodes {

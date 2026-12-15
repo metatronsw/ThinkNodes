@@ -1876,7 +1876,7 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
             return result
         case .unavailable:
             // Eszköz nélkül (vagy sikertelen konvertálásnál) a lap rajza megy helyette.
-            let svg = try await req.application.threadPool.runIfActive { try store.preview(path, user: identity.user, unlocks: identity.unlocks, mode: mode) }
+            let svg = try await req.application.threadPool.runIfActive { try store.preview(path, user: identity.user, unlocks: identity.unlocks, mode: mode, detail: .stored) }
             return response(svg, type: "image/svg+xml; charset=utf-8")
         }
     }

@@ -312,3 +312,83 @@ import VaporTesting
     #expect(store.thumbnailStamp(path) > first)
     #expect(notified.withLock { $0 } == [path.url])
 }
+
+/// A képdobozok képei beágyazva kerülnek az előnézetbe (a bélyegkép forrása): a JPEG is, amelynek a címe a rajzban a
+/// megjelenítési változaté (`&display=1`), és az 1,5 MB-nál nagyobb fotó is, kisebb méretszinttel.
+@Test func picturesAreEmbeddedInThePreview() throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent("thinknodes-pictures-\(UUID().uuidString)")
+    let store = try WorksheetStore(root: root)
+    defer { try? FileManager.default.removeItem(at: root) }
+    try store.setUser(name: "admin", role: .admin, passwordHash: "unused")
+    let admin = try #require(try store.user(named: "admin"))
+    let project = try WorksheetPath(["proj"])
+    var sheet = try store.open(project, user: admin)
+    let folder = root.appendingPathComponent("proj")
+    let small = Data([0xFF, 0xD8, 0xFF, 0xD9])
+    // A vászon képfájlja `<azonosító>.<kiterjesztés>` nevű.
+    let smallName = UUID().uuidString.lowercased() + ".jpg", bigName = UUID().uuidString.lowercased() + ".jpg"
+    try small.write(to: folder.appendingPathComponent(smallName))
+    var names = [smallName]
+    // Nagy fotó: zajból készült BMP, a `sips` alakítja JPEG-gé.
+    let sips = "/usr/bin/sips", big = folder.appendingPathComponent(bigName)
+    if DisplayImage.scaler != "none", FileManager.default.isExecutableFile(atPath: sips) {
+        let side = 1800
+        func little(_ value: Int) -> [UInt8] { (0..<4).map { UInt8(truncatingIfNeeded: value >> ($0 * 8)) } }
+        let pixels: Int = side * side * 3
+        var bytes: [UInt8] = Array("BM".utf8)
+        for value: Int in [54 + pixels, 0, 54, 40, side, side] { bytes.append(contentsOf: little(value)) }
+        bytes.append(contentsOf: [1, 0, 24, 0] as [UInt8])
+        for value: Int in [0, pixels, 2835, 2835, 0, 0] { bytes.append(contentsOf: little(value)) }
+        var seed: UInt32 = 7
+        for _ in 0..<pixels { seed = seed &* 1_664_525 &+ 1_013_904_223; bytes.append(UInt8(truncatingIfNeeded: seed >> 24)) }
+        let source = root.appendingPathComponent("zaj.bmp")
+        try Data(bytes).write(to: source)
+        #expect(PreviewRaster.run(sips, ["-s", "format", "jpeg", "-s", "formatOptions", "90", source.path, "--out", big.path]))
+        #expect(try #require(try big.resourceValues(forKeys: [.fileSizeKey]).fileSize) > 1_500_000)
+        names.append(bigName)
+    }
+    sheet.nodes = names.enumerated().map { index, name in
+        Idea(id: "k\(index)", type: "image", file: CanvasFile(asset: name), position: Point(x: Double(index) * 300, y: 0))
+    }
+    _ = try store.update(project, worksheet: sheet, user: admin)
+    let svg = try store.preview(project, user: admin)
+    #expect(svg.contains("href=\"data:image/jpeg;base64," + small.base64EncodedString() + "\""))
+    #expect(!svg.contains("<image href=\"/api/attachment"))
+    #expect(svg.components(separatedBy: "<image href=\"data:image/jpeg;base64,").count == names.count + 1)
+    #expect(svg.utf8.count < 3_000_000)
+    // A kimenet mérete dönti el a szintet: a legkisebb, amely a kép látszó méretét eléri.
+    guard names.count == 2, let info = DisplayImage.prepare(big, root: root), let ready = DisplayImage.ready(big, root: root) else { return }
+    let box = try #require(try store.load(project, user: admin).nodes.first { $0.id == "k1" })
+    let side = max(box.width, box.height)
+    func picture(_ level: Int) throws -> String { try Data(contentsOf: ready.folder.appendingPathComponent("\(level).\(info.ext)")).base64EncodedString() }
+    #expect(info.levels.contains(64) && info.levels.contains(512))
+    #expect(try store.preview(project, user: admin, detail: .scaled(60 / side, area: nil)).contains(picture(64)))
+    #expect(try store.preview(project, user: admin, detail: .scaled(300 / side, area: nil)).contains(picture(512)))
+    // A megadott területen kívüli doboz képe kimarad.
+    let left = PictureDetail.Area(left: -100, top: -100, right: 100, bottom: 100)
+    let cropped = try store.preview(project, user: admin, detail: .scaled(60 / side, area: left))
+    #expect(try !cropped.contains(picture(64)) && cropped.contains(small.base64EncodedString()))
+    // A tárolt rajz (a bélyegképé) a 400 képpontos mérethez illő szintet kapja, és a többi kérés nem írja felül.
+    let stored = try store.preview(project, user: admin, detail: .stored)
+    let scale = PictureDetail.stored.scale(drawing: stored)
+    let level = try #require(info.levels.sorted().first { Double($0) >= side * scale })
+    #expect(try stored.contains(picture(level)))
+    let file = folder.appendingPathComponent(".proj.preview.svg")
+    #expect(try String(contentsOf: file, encoding: .utf8) == stored)
+    _ = try store.preview(project, user: admin)
+    #expect(try String(contentsOf: file, encoding: .utf8) == stored)
+}
+
+/// A szükséges képméret: a dobozt kitöltő (levágott) kép hosszabbik oldala, és a rajz képpontaránya a kimenet keretéből.
+@Test func pictureDetailFollowsTheShownSize() {
+    let info = DisplayImage.Info(width: 4000, height: 3000, alpha: false, levels: [64, 128], ext: "jpg", full: false, scaler: "vips")
+    #expect(DisplayImage.wanted(info, width: 400, height: 300) == 400)
+    // Négyzetes doboz: a magasság szerint tölt ki, a széle levágva.
+    #expect(DisplayImage.wanted(info, width: 300, height: 300) == 400)
+    #expect(DisplayImage.wanted(info, width: .infinity, height: 1) == 0)
+    let svg = "<svg width=\"1600\" height=\"1000\" viewBox=\"-800 -500 1600 1000\"><title>x</title><svg viewBox=\"0 0 1 1\"/></svg>"
+    #expect(PictureDetail.stored.scale(drawing: svg) == 0.25)
+    #expect(PictureDetail.fitted(width: 1600, height: 500).scale(drawing: svg) == 0.5)
+    #expect(PictureDetail.document.scale(drawing: svg) == 2)
+    #expect(PictureDetail.stored.scale(drawing: "<svg>") == 1)
+}

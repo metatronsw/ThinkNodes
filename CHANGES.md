@@ -1,5 +1,10 @@
 # Változások
 
+## 2026-12-15 – Fotók a bélyegképeken
+
+- **A lapok bélyegképén újra látszanak a fotók** – a JPEG képdobozok helye üres volt. Ugyanez javult a közösségi megosztás képén, az AI-nak adott lapképen és az exportcsomag rajzain. Az 1,5 MB-nál nagyobb fotók is megjelennek, kisebb változatban. A régi bélyegképek a frissítés után maguktól újrakészülnek.
+- **Sok fotós lap bélyegképe gyorsabban készül:** minden képből a látszó mérethez illő, kicsinyített változat kerül bele (67 fotós lapon az átalakítás kb. 1 helyett 0,2 másodperc).
+
 ## 2026-12-15 – Gyorsabb csoportos húzás
 
 - **Sok kijelölt doboz húzása Safariban többszörösére gyorsult** (1000 dobozos lapon 73 doboz: 19 → 51–54, 266 doboz: 8 → 45–48 képkocka másodpercenként), és hamarabb indul.

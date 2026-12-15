@@ -214,6 +214,14 @@ package enum DisplayImage {
         return info.full ? folder.appendingPathComponent("full.jpg") : nil
     }
 
+    /// A kép hosszabbik oldala képpontban, ha egy `width` × `height` képpontos dobozt tölt ki (a kilógó része levágva,
+    /// mint a képdobozban): ekkora szint kell a dobozhoz. 0, ha a kép mérete nem ismert.
+    static func wanted(_ info: Info, width: Double, height: Double) -> Int {
+        guard info.width > 0, info.height > 0, width.isFinite, height.isFinite else { return 0 }
+        let cover = max(width / Double(info.width), height / Double(info.height))
+        return Int(min(1_000_000, max(0, Double(max(info.width, info.height)) * cover)).rounded(.up))
+    }
+
     /// Egy kép előkészítése (szinkron; a kérések a háttérsoron át hívják): a szintek, a `full.jpg` és az `info.json`.
     @discardableResult
     package static func prepare(_ source: URL, root: URL) -> Info? {
@@ -343,5 +351,48 @@ extension WorksheetStore {
     /// Feltöltés után: a kép előkészítése a háttérben (a szerkesztő első kérése már a kész szinteket kapja).
     package func prepareDisplayImages(for file: URL) {
         DisplayImage.enqueue(file, root: root)
+    }
+}
+
+/// Mekkora képek kerüljenek a lap rajzába (`WorksheetStore.preview`): a kimenet mérete dönti el, melyik méretszint elég.
+package enum PictureDetail: Sendable {
+    /// A vászon egy területe (a vászon koordinátáiban).
+    package struct Area: Sendable {
+        let left: Double, top: Double, right: Double, bottom: Double
+        package init(left: Double, top: Double, right: Double, bottom: Double) {
+            self.left = left; self.top = top; self.right = right; self.bottom = bottom
+        }
+        func touches(_ node: Idea) -> Bool {
+            abs(node.position.x - (left + right) / 2) <= (right - left + node.width) / 2
+                && abs(node.position.y - (top + bottom) / 2) <= (bottom - top + node.height) / 2
+        }
+    }
+
+    /// A tárolt rajz, a bélyegkép forrása (`PreviewRaster`).
+    case stored
+    /// A teljes rajz ebbe a képpontban adott keretbe illesztve (közösségi kép).
+    case fitted(width: Int, height: Int)
+    /// A vászon egysége ennyi képpont; `area`: csak ez a terület látszik (az AI-nak adott kép).
+    case scaled(Double, area: Area?)
+
+    /// Önállóan megnyitott, nagyítható rajz (`/api/preview`, az exportcsomag rajzai): kétszeres képpontsűrűséghez.
+    package static let document = PictureDetail.scaled(2, area: nil)
+
+    var isStored: Bool { if case .stored = self { true } else { false } }
+    var area: Area? { if case .scaled(_, let area) = self { area } else { nil } }
+
+    /// A kimenet képpontja a vászon egységére; a keretbe illesztett képnél a rajz gyökerének `viewBox` méretéből.
+    func scale(drawing svg: String) -> Double {
+        let frame: (width: Int, height: Int)
+        switch self {
+        case .scaled(let scale, _): return scale
+        case .stored: frame = (PreviewRaster.width, PreviewRaster.height)
+        case .fitted(let width, let height): frame = (width, height)
+        }
+        guard let start = svg.range(of: " viewBox=\"", range: svg.startIndex..<(svg.range(of: "<title>")?.lowerBound ?? svg.endIndex)),
+              let end = svg[start.upperBound...].firstIndex(of: "\"") else { return 1 }
+        let box = svg[start.upperBound..<end].split(separator: " ").compactMap { Double($0) }
+        guard box.count == 4, box[2] > 0, box[3] > 0 else { return 1 }
+        return min(Double(frame.width) / box[2], Double(frame.height) / box[3])
     }
 }

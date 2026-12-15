@@ -1094,7 +1094,6 @@ struct McpServer: @unchecked Sendable {
             let previous = runtime.viewed(viewKey)
             runtime.remember(view: viewKey, sheet)
             guard !sheet.nodes.isEmpty else { result["note"] = "The sheet is empty."; return result }
-            var svg = try store.preview(path, user: user, unlocks: [], mode: arguments["dark"] as? Bool == true ? "dark" : nil)
             // A kép a tartalomra vágva (az előnézet 16 : 10-es kerete helyett), vagy a megadott dobozokra közelítve: a rajz
             // gyökerének kiterjedését írjuk át (a rajz a vászon koordinátáiban van).
             var shown = sheet.nodes
@@ -1106,6 +1105,10 @@ struct McpServer: @unchecked Sendable {
             let margin = 90.0
             let left = shown.map { $0.position.x - $0.width / 2 }.min()! - margin, right = shown.map { $0.position.x + $0.width / 2 }.max()! + margin
             let top = shown.map { $0.position.y - $0.height / 2 }.min()! - margin, bottom = shown.map { $0.position.y + $0.height / 2 }.max()! + margin
+            // A fotók a kért mérethez és kivágáshoz illő méretszinttel; a kivágáson kívüliek kimaradnak.
+            let scale = min(Double(width) / (right - left), Double(2 * width) / (bottom - top))
+            var svg = try store.preview(path, user: user, unlocks: [], mode: arguments["dark"] as? Bool == true ? "dark" : nil,
+                                        detail: .scaled(scale, area: .init(left: left, top: top, right: right, bottom: bottom)))
             if let tag = svg.range(of: "<svg[^>]*>", options: .regularExpression) {
                 var root = String(svg[tag])
                 for (name, value) in [("width", right - left), ("height", bottom - top)] {

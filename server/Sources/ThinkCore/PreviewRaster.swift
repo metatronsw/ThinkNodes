@@ -379,6 +379,8 @@ package enum PreviewRaster {
 /// illesztve (egészében, középre, a lap háttérszínén). Csak `rsvg-convert` kell hozzá; ha nincs, a hívó nem ad képet.
 package enum SocialImage {
     package static let width = 1200, height = 630
+    /// A lap rajzának helye a képen (körben 30 képpont margó).
+    static let innerWidth = width - 60, innerHeight = height - 60
 
     static let rsvg: String? = {
         let path = (ProcessInfo.processInfo.environment["PATH"] ?? "").split(separator: ":").map(String.init)
@@ -407,16 +409,16 @@ package enum SocialImage {
         return try? Data(contentsOf: output)
     }
 
-    /// `source`: az SVG-előnézet; `background`: a lap háttérszíne; `target`: a kész PNG helye (atomi cserével).
+    /// `svg`: a lap rajza; `background`: a lap háttérszíne; `target`: a kész PNG helye (atomi cserével).
     @discardableResult
-    package static func render(source: URL, background: String, to target: URL) -> Bool {
-        guard let rsvg, let content = try? Data(contentsOf: source) else { return false }
-        let href = "data:image/svg+xml;base64," + content.base64EncodedString()
+    package static func render(svg: Data, background: String, to target: URL) -> Bool {
+        guard let rsvg else { return false }
+        let href = "data:image/svg+xml;base64," + svg.base64EncodedString()
         let color = background.range(of: #"^#[0-9a-fA-F]{3,8}$"#, options: .regularExpression) != nil ? background : "#ffffff"
         let wrapper = """
             <svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="\(width)" height="\(height)" viewBox="0 0 \(width) \(height)">
               <rect width="100%" height="100%" fill="\(color)"/>
-              <image x="30" y="30" width="\(width - 60)" height="\(height - 60)" preserveAspectRatio="xMidYMid meet" href="\(href)" xlink:href="\(href)"/>
+              <image x="30" y="30" width="\(innerWidth)" height="\(innerHeight)" preserveAspectRatio="xMidYMid meet" href="\(href)" xlink:href="\(href)"/>
             </svg>
             """
         let manager = FileManager.default

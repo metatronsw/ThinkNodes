@@ -476,12 +476,16 @@ extension WorksheetStore {
         if let password, let projectHash, try Bcrypt.verify(password, created: projectHash) {
             throw Abort(.unprocessableEntity, reason: "A csomagjelszó nem egyezhet a projekt jelszavával.")
         }
-        if options.navigation == true {
-            entries += navigationEntries(path, entries: entries, sheets: sheets, user: user, unlocks: unlocks)
-        }
         cleanPackageStaging()
         let staging = try stagingDirectory()
         let token = "export-" + UUID().uuidString
+        // A lapok rajzai a csomagíráshoz lemezen (képekkel laponként több MB is lehet); a végén törlődnek.
+        let drawings = staging.appendingPathComponent(token + "-rajzok", isDirectory: true)
+        defer { try? files.removeItem(at: drawings) }
+        if options.navigation == true {
+            try files.createDirectory(at: drawings, withIntermediateDirectories: true)
+            entries += navigationEntries(path, entries: entries, sheets: sheets, drawings: drawings, user: user, unlocks: unlocks)
+        }
         let plain = staging.appendingPathComponent(token + ".zip")
         do { try ZipWriter.write(entries, to: plain) } catch { try? files.removeItem(at: plain); throw error }
         guard let password else { return plain }
@@ -753,10 +757,10 @@ extension WorksheetStore {
     /// A csomag szerver nélkül is böngészhető kiegészítése (a zár nélkül készül): `<Név>.html` a ZIP gyökerében – az
     /// oldaltérkép fájához hasonló, szkript nélküli, összecsukható fa, minden lappal és fájllal –, és `<Név>.files/`
     /// alatt laponként a bélyegkép (`<lap>.webp`) és a lap önálló rajza (`<lap>.svg`, erre mutat a lap hivatkozása; a
-    /// `.thnode` szerver nélkül nem nyitható meg). A képek a lapok meglévő előnézeti gyorsítótárából jönnek
-    /// (`.<lap>.preview.svg`, `.<lap>.preview.thumb.webp`); a hiányzó itt készül el. Importáláskor mindez kimarad
-    /// (`packageRoot`).
-    private func navigationEntries(_ path: WorksheetPath, entries: [ZipWriter.Entry], sheets: [PackagedSheet],
+    /// `.thnode` szerver nélkül nem nyitható meg). A bélyegkép a lap gyorsítótárából jön (`.<lap>.preview.thumb.webp`;
+    /// a hiányzó itt készül el), a rajz nagyítható képekkel (`PictureDetail.document`) a `drawings` ideiglenes mappába
+    /// készül. Importáláskor mindez kimarad (`packageRoot`).
+    private func navigationEntries(_ path: WorksheetPath, entries: [ZipWriter.Entry], sheets: [PackagedSheet], drawings: URL,
                                    user: User, unlocks: Set<String>) -> [ZipWriter.Entry] {
         let rootName = path.parts.last!
         var result: [ZipWriter.Entry] = []
@@ -765,13 +769,13 @@ extension WorksheetStore {
             let parts = path.parts + sheet.relative
             guard let sheetPath = try? lock.withLock({ try namedSheetLocked(parts, sheet.name) }),
                   let directory = try? folder(WorksheetPath(parts)) else { continue }
-            // A bélyegkép kérése az előnézeti rajzot is frissíti; eszköz (rsvg-convert, cwebp) nélkül csak a rajz készül.
-            if (try? thumbnail(sheetPath, user: user, unlocks: unlocks)) == nil { _ = try? preview(sheetPath, user: user, unlocks: unlocks) }
+            // Eszköz (rsvg-convert, cwebp) nélkül csak a rajz készül.
+            _ = try? thumbnail(sheetPath, user: user, unlocks: unlocks)
             let prefix = ([rootName + ".files"] + sheet.relative + [sheet.name]).joined(separator: "/")
-            let svg = directory.appendingPathComponent("." + sheet.name + ".preview.svg")
+            let svg = drawings.appendingPathComponent("\(result.count).svg")
             let thumb = directory.appendingPathComponent("." + sheet.name + ".preview.thumb.webp")
             var found = (svg: false, thumb: false)
-            if isRegularFile(svg) {
+            if let drawing = try? preview(sheetPath, user: user, unlocks: unlocks), (try? Data(drawing.utf8).write(to: svg)) != nil {
                 result.append(.init(path: prefix + ".svg", source: .file(svg)))
                 found.svg = true
             }

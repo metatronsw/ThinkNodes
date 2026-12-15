@@ -1,3 +1,5 @@
+- 2026-12-15 · A lapok bélyegképén és előnézetén újra látszanak a fotók (JPEG képdobozok), az 1,5 MB-nál nagyobbak is.
+- 2026-12-15 · A lap rajzába a kimenet méretéhez illő képszint kerül (bélyegkép, közösségi kép, AI-nak adott kép, exportcsomag): a Dark lap bélyegképének forrása 3,2 MB helyett 324 KB, a konvertálása ~1 mp helyett ~0,2 mp.
 - 2026-12-15 · Nagy kijelölt csoport húzása Safariban többszörösére gyorsult (266 doboz: 8 → 45–48, 73 doboz: 19 → 51–54 képkocka/mp), az indulás kb. harmadával–felével rövidebb.
 - 2026-12-15 · Lassú csoportos húzásnál a szerkesztő magától egyszerűsített képpel mozgatja a csoportot, elengedéskor visszaáll a teljes rajz.
 - 2026-12-15 · Csoport húzásakor a belső vonalak külön rétegben álló felirata is együtt mozog a vonallal.

@@ -1032,6 +1032,13 @@ private func monoScrolled(_ text: String, ext: String, colored: Bool, width: Dou
     return wide.height + 2 * pad > room + 0.5 ? draw(max(10, width - noteScrollbar)) : wide
 }
 
+/// A képdoboz képének címe a rajzban: JPEG-nél a megjelenítési változat (`display=1`). Az előnézet beágyazója
+/// (Model.swift `picturesLocked`) ugyanezt a címet keresi, ezért a kettő csak együtt változhat.
+package func pictureAddress(_ file: CanvasFile, url: String) -> String {
+    !file.isCommon && url.hasPrefix("/api/attachment") && [".jpg", ".jpeg"].contains(where: file.asset.lowercased().hasSuffix)
+        ? url + "&display=1" : url
+}
+
 package func staticFileBox(_ node: Idea, file: CanvasFile, url: String, download: String, text: String?, chrome: String, framed: String,
                    publicMark: String, graphics: VisualTheme.Graphics?, darkPage: Bool) -> String {
     let left = node.position.x - node.width / 2, top = node.position.y - node.height / 2
@@ -1056,8 +1063,7 @@ package func staticFileBox(_ node: Idea, file: CanvasFile, url: String, download
     switch node.root {
     case "image":
         // JPEG a vásznon: a megjelenítési változat (`display=1`, a szerver alap JPEG-je; editor.js displayURL, PERF.md 2026-12-14).
-        let picture = !file.isCommon && url.hasPrefix("/api/attachment") && [".jpg", ".jpeg"].contains(where: file.asset.lowercased().hasSuffix)
-            ? url + "&display=1" : url
+        let picture = pictureAddress(file, url: url)
         output += "<clipPath id=\"\(clipID)\"><rect x=\"\(n(left))\" y=\"\(n(top))\" width=\"\(n(width))\" height=\"\(n(height))\" rx=\"5\"/></clipPath>"
             + "<image href=\"\(escaped(picture))\" x=\"\(n(left))\" y=\"\(n(top))\" width=\"\(n(max(1, width)))\" height=\"\(n(max(1, height)))\" preserveAspectRatio=\"xMidYMid slice\" clip-path=\"url(#\(clipID))\"/>"
     case "audio":
