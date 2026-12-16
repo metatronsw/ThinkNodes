@@ -111,12 +111,20 @@ const chromeEngine = typeof navigator !== "undefined" && /\bChrome\//.test(navig
 const webPictures = perfOptions.webPictures === true;
 // Élő weboldal a vászon mozgása közben (2026-12-16, felhasználói döntés; PERF.md „Élő weboldal használata után akadó vászon”):
 // nyugalomban minden léptékben maga az oldal látszik, kép soha nincs a helyén. Pásztázás és nagyítás közben minden élő
-// oldal áll (syncLiveRun). Safari az oldalt a szerkesztő szálán rajzolja, ezért ott léptékváltáskor:
+// oldal áll (syncLiveRun). Léptékváltáskor az oldalt a böngésző újrarajzolja (Safari a szerkesztő szálán), ezért közben:
 // - `webEffects`: az oldal elmosásai és szűrői szünetelnek (a híd `effects` üzenete);
-// - `webCover`: "color" – az oldal helyén a háttérszínével kitöltött keret; "none" – az oldal látszik.
+// - `webCover`: "color" – az oldal helyén a háttérszínével kitöltött keret (Chrome-ban is, 2026-12-16); "none" – az oldal látszik.
+// - `webPan`: "peer" (Safari) – pásztázáskor is keret, ha az utóbbi `webPeerWork` ms-ban valamelyik oldalon más dolgozott: ekkor
+//   minden élő oldalon, mert egyetlen látható iframe is külön rétegbe teszi a fölötte lévő rajzot; "all" – mindig; "none" – soha.
 // A vászon megállása után `webCalm` ms-mal ablakonként állnak vissza. Kapcsolók: tnPerf.webEffects, webCover, webCalm.
 const webEffects = typeof perfOptions.webEffects === "boolean" ? perfOptions.webEffects : !chromeEngine;
-const webCover = ["none", "color"].includes(perfOptions.webCover) ? perfOptions.webCover : chromeEngine ? "none" : "color";
+const webCover = ["none", "color"].includes(perfOptions.webCover) ? perfOptions.webCover : "color";
+const webPan = ["none", "peer", "all"].includes(perfOptions.webPan) ? perfOptions.webPan : chromeEngine ? "none" : "peer", webPeerWork = 5000;
+// Safari az élő oldal (iframe) fölötti minden réteget külön kompozitorrétegre tesz, a látható területnél nagyobb, 4 MB-os
+// csempékkel: a teljes lap méretű, üresen is állandó vonalrétegek több GB-ot foglaltak, és a lap másodpercekre megállt
+// (2026-12-16, PERF.md „Élő weboldal: rétegek memóriája”). Élő oldal mellett az üres réteg rejtett (`visibility`: nincs saját
+// kompozitorrétege, az elrendezés nem változik). Kapcsoló: tnPerf.hideIdle = false.
+const hideIdleLayers = perfOptions.hideIdle !== false && !chromeEngine;
 const webCalm = Number.isFinite(perfOptions.webCalm) && perfOptions.webCalm >= 0 && perfOptions.webCalm <= 5000 ? perfOptions.webCalm : 400;
 const steadyEngine = perfOptions.steady !== false && chromeEngine;
 // A húzott elem saját rétege (will-change) és a mozgó vonalak rétegének állandósága motoronként. Chrome: a húzott elem
@@ -4744,7 +4752,7 @@ createApp({
           if (presenting.value) sendPresentRect(event.transform);
           showZoomLevel(event.transform.k);
           const type = event.sourceEvent?.type;
-          if (type === "mousemove" || type === "pointermove" || type === "touchmove") panning.value = true;
+          if (type === "mousemove" || type === "pointermove" || type === "touchmove") { panning.value = true; panScrolled(); }
           // Felhasználói mozdulat (görgetés, egérrel pásztázás) közben csak a vászon CSS-rétege mozog;
           // a programozott nézetváltás (Mind, keresés, érintés) azonnal érvényes.
           if (event.sourceEvent) previewView(event.transform);
@@ -7506,13 +7514,19 @@ createApp({
     const markedNodes = new Set();
     // A vászon görgetése (pásztázás, nagyítás) tart-e – a kijelölt élő ablak addig áll (syncLiveRun).
     const liveViewMoving = ref(false);
-    let zoomStartK = null, zoomPictured = false;
+    let zoomStartK = null, zoomPictured = false, panCovered = false;
     function zoomScaled(k) {
       if (zoomStartK === null || zoomPictured || Math.abs(k / zoomStartK - 1) < .002) return;
       zoomPictured = true;
       suspendLive();
       preparePlainZoom(true);
       plainZoomPictures(true);
+    }
+    // Pásztázás tényleges elmozdulással (a jobb gomb puszta lenyomása nem): mozdulatonként egyszer.
+    function panScrolled() {
+      if (panCovered || webPan === "none") return;
+      panCovered = true;
+      if (webPan === "all" || liveNodes.value.some(node => peerWorking(node.id))) suspendLive();
     }
     function markMoving(source, active) {
       pauseAnimations(source, active);
@@ -7530,7 +7544,7 @@ createApp({
         const world = worldElement.value;
         if (world?.toggleAttribute && perfOptions.pauseView !== false && world.hasAttribute("data-view-moving") !== active)
           world.toggleAttribute("data-view-moving", active);
-        if (active) { zoomStartK = pendingView?.k ?? view.value.k; zoomPictured = false; }
+        if (active) { zoomStartK = pendingView?.k ?? view.value.k; zoomPictured = false; panCovered = false; }
         else {
           const pictured = zoomPictured;
           zoomStartK = null; zoomPictured = false;
@@ -12609,6 +12623,18 @@ createApp({
     });
     // `upper`: a réteg a Kiemelt dobozok szintjén vagy fölötte áll (app.css `.world > .upper`: a húzott doboz alá nem kerül).
     const worldSvg = (key, kind, children, upper = false) => h("svg", {key, class: "world-svg " + kind + (upper ? " upper" : ""), "data-layer": kind, ...boxProps(...layerBox.value.split(" ").map(Number))}, children);
+    // Üres (csak rögzítő pontokat tartó) állandó réteg élő weboldal mellett rejtve (hideIdleLayers).
+    // A doboz, vonal vagy fogantyú lenyomásakor már látszik: ha az első mozdulatnál keletkezne, a húzás ~20 ms-mal később
+    // indulna (Safari, safari-web-drag.py); a lenyomás és a mozdulat között van rá idő.
+    const layerPress = ref(false);
+    if (hideIdleLayers && typeof window.addEventListener === "function") {
+      const press = event => { if (event.button === 0 && event.target?.closest?.("[data-node], [data-edge], .handle-layer")) layerPress.value = true; };
+      const release = () => { layerPress.value = false; };
+      window.addEventListener("pointerdown", press, {capture: true, passive: true});
+      for (const type of ["pointerup", "pointercancel", "blur"]) window.addEventListener(type, release, {capture: true, passive: true});
+      onUnmounted(() => { window.removeEventListener("pointerdown", press, true); for (const type of ["pointerup", "pointercancel", "blur"]) window.removeEventListener(type, release, true); });
+    }
+    const idleLayer = (layer, empty) => { if (empty && hideIdleLayers && liveNodes.value.length && !layerPress.value) layer.props.style = {...layer.props.style, visibility: "hidden"}; return layer; };
     // Egy doboz eleme: a saját helyén, a doboz (és a szövege) kiterjedésénél `nodePad` képponttal nagyobb területen, amelyen
     // túl a rajz le van vágva (árnyék, név a doboz fölött, fájlnév, jelölők, a kijelölés kerete és fogói, más felhasználó
     // jelölése beleférnek). A levágás kell: a túllógó dobozokat a Chrome a mozgatott réteg alatt nem vonja össze – egyetlen
@@ -12954,6 +12980,9 @@ createApp({
     const covered = new Map();     // doboz → a takart csomagoló
     const livePainting = id => liveParting.has(id) || plainRendering.has(id) || plainWarm.has(id) || peerRendering.has(id);
     let settleTimer = 0;
+    // Más dolgozik az oldalon: a műveletei a mozdulat után játszódnak le, és az oldal pásztázás közben is újrarajzolódna
+    // (Safari, két felhasználó: 3–6 mp-es megállás; PERF.md „Pótolt mérések”).
+    const peerWorking = id => performance.now() - (actArrivals.get(id) ?? -Infinity) < webPeerWork;
     function suspendLive() {
       if (!webLiveEnabled || (webCover === "none" && !webEffects)) return;
       clearTimeout(settleTimer);
@@ -13761,7 +13790,7 @@ createApp({
         // húzás indulásakor ~6 ms-mal lassította az első mozduló képkockát (test/perf/doboz-1000: 68 → 74 ms; állandóan:
         // 64 ms, 2026-12-12). Üresen csak a két rögzítő pont van benne, nyugalomban nem fest.
         if (!moving.length && !movingLayerAlways && !(props.low && lowLayerAlways)) return null;
-        return worldSvg(props.low ? "wires/moving-low" : "wires/moving", "wire-layer moving", [layerPins(), ...moving.map(edge => h(EdgeView, {key: "edge/" + edge.id, edge}))], !props.low);
+        return idleLayer(worldSvg(props.low ? "wires/moving-low" : "wires/moving", "wire-layer moving", [layerPins(), ...moving.map(edge => h(EdgeView, {key: "edge/" + edge.id, edge}))], !props.low), !moving.length);
       },
     };
     // Felső réteg: a saját kijelölt vonal (és a felirata), valamint a saját kijelölt dobozokhoz kötött vonalak, minden doboz
@@ -13774,7 +13803,7 @@ createApp({
         const raised = [];
         for (const layer of wireLayers.value) for (const edge of layer) if (edgeMotionOf(edge.id).raised) raised.push(edge);
         if (!raised.length && !movingLayerAlways && !raisedLayerAlways) return null;
-        return worldSvg("wires/raised", "wire-layer raised", [layerPins(), ...raised.map(edge => h(EdgeView, {key: "edge/" + edge.id, edge}))], true);
+        return idleLayer(worldSvg("wires/raised", "wire-layer raised", [layerPins(), ...raised.map(edge => h(EdgeView, {key: "edge/" + edge.id, edge}))], true), !raised.length);
       },
     };
     // Az animált vonalrészek rétege (animLayer): a látható, nem mozgó animált vonalak pöttye / mozgó szaggatása, a világ

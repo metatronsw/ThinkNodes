@@ -6,6 +6,11 @@ Jelölés – minden tétel ezzel kezdődik:
 
 ## Nyitott
 
+### Élő `.web` doboz Safariban, két felhasználóval (2026-12-16; PERF.md „Élő weboldal: rétegek memóriája”)
++ A több másodperces megállások helyben megszűntek (pásztázás, jobb gomb, nyugalom). Ellenőrizendő a valódi lapon, Safariban, két felhasználóval.
+- Maradék akadás: 3 futásból egyszer 0,9 mp-es képkocka az oldalban kattintáskor, egyszer 41 fps-es görgős kicsinyítés. Az ok nincs meg.
+- Pásztázáskor a színes keret 4 próbából egyszer nem jelent meg, pedig a másik résztvevő az oldalon dolgozott (`chrome-web-cover.mjs`); az ok nincs meg (lehet, hogy a műveletei nem érkeztek meg).
+
 ### Élő `.web` közös használata (2026-12-15; `server/docs/web-kovetes-prezentacio-nelkul-plan.md`)
 + **Lassú kicsinyítés és pásztázás élő weboldal mellett, Safariban** (felhasználói jelzés 2026-12-16; `test/flexpont/?page=kezelo_felulet`, PERF.md „Élő weboldal használata után akadó vászon”): a színes keretes megoldás helyben megmérve jó (az összes akadás 8–12 mp helyett ~1 mp). Ellenőrizendő a valódi használatban: kattintgatás az oldalon, kijelölés megszüntetése, kicsinyítés, pásztázás.
 - Az élő oldalnak nincs memóriakorlátja: sok, nagy élő oldalt tartalmazó lap memóriaigénye nincs megmérve.

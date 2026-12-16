@@ -222,7 +222,9 @@ lenyomástól a következő kirajzolt képkockáig.
 | `contentRest` | `"html"` | `"img"`: a tartalmas dobozok (szöveg-, kód-, CSV-, táblázatfájl, grafikon) nyugalomban a szerver képét mutatják (`/api/box-svg`), élő HTML csak kijelölve / szerkesztve. Lásd „Tartalmas dobozok nyugalmi képe”. |
 | `webLive` | `true` | `false`: nincs élő weboldal a vásznon – minden .web doboz az előnézeti képet mutatja. |
 | `webPictures` | `false` | `true`: a kiszoruló élő ablak látott állapotáról helyi kép készül (2026-12-16 óta alapból nem). A megosztott képre (új doboz, átméretezés: `autoSnapshot`) nem hat. |
-| `webCover` | Safariban `"color"`, máshol `"none"` | Léptékváltáskor az élő oldal helyén a háttérszínével kitöltött keret; `"none"`: az oldal látszik. |
+| `webCover` | `"color"` | Léptékváltáskor az élő oldal helyén a háttérszínével kitöltött keret (2026-12-16 óta Chrome-ban is); `"none"`: az oldal látszik. |
+| `webPan` | Safariban `"peer"`, Chrome-ban `"none"` | Pásztázáskor is keret minden élő oldalon, ha az utóbbi 5 mp-ben valamelyiken más dolgozott; `"all"`: mindig; `"none"`: soha. |
+| `hideIdle` | Safariban `true` | Élő oldal mellett az üres állandó vonalrétegek (mozgó, felső) rejtettek; a doboz, vonal vagy fogantyú lenyomásakor megjelennek. |
 | `webEffects` | Safariban `true` | Léptékváltáskor az élő oldal elmosásai, szűrői és saját rétegei szünetelnek a megállásig. |
 | `webCalm` | `400` | A vászon megállása után ennyi ms-mal jön vissza az első élő oldal. |
 | `webSuspended` | nincs korlát | Csak méréshez: a felfüggesztett (memóriában tartott) élő ablakok legnagyobb száma; `0`: a kijelölésből kikerült azonnal kiürül. |
@@ -1522,9 +1524,51 @@ Mérés ugyanazzal a bejárással (egy kör futásonként, nem interaktív oldal
 
 Az effektek szüneteltetése tehát önmagában kevés, a keret a döntő. Keret mellett, megállás utáni visszatéréskor nem látszott különbség
 (`safari-web-select.py`, 1-1 futás: leghosszabb 90 ms szüneteltetve, 76 ms nélküle). Álló vászonnál az asztaltérkép kijelölése, használata és a
-kijelölés megszüntetése 60 fps (leghosszabb 27 ms): a teljes oldalas elmosás mint ok nem igazolódott. Nincs megmérve: zoom az interaktív oldal
-fölött, munka közben (kattintgatás után), több felhasználóval. Működési ellenőrzés: `safari-web-cover.py`.
-Az elmaradt mérések szkriptje: `safari-web-more.py hasznalat | ketten | sok`.
+kijelölés megszüntetése 60 fps (leghosszabb 27 ms): a teljes oldalas elmosás mint ok nem igazolódott. Az interaktív oldal
+fölötti és a többfelhasználós mérés lent. Működési ellenőrzés: `safari-web-cover.py`.
+
+**Pótolt mérések** (1.99, 2026-12-16; `safari-web-more.py hasznalat | ketten | sok`, debug szerver tesztmódban, FlexPont-másolat, 0,31-os
+alapnézet; szakaszonként a leghosszabb képkocka; csak az elöl lévő Safari-ablakkal futott körök):
+
+| | egy felhasználó (3 futás) | két felhasználó (2 futás) | 12 élő oldal (2 futás) |
+|---|---|---|---|
+| csippentés be / ki az interaktív oldal fölött | 34–45 / 115–224 ms | 57–130 / 198–448 ms | – |
+| **pásztázás (jobb gomb)** | 31–94 ms | **3206 / 6435 ms** (összes akadás 6,4 / 14,1 mp) | 52–55 ms |
+| görgő be / ki a kijelölés megszüntetése után | 33–42 / 90–108 ms | 92–142 / 274–411 ms (ki: ~36 fps) | 81–268 / 173–216 ms (ki: 41–53 fps) |
+
+- Két felhasználó: a másik résztvevő Chrome-ja ugyanazon a gépen, végig az oldalban kattintgatott. Nem elöl lévő Safarival két további körben a
+  pásztázás 151 / 205 ms volt, tehát a nagy megállás 4 körből 2-ben jött elő. Egy felhasználóval, nem elöl lévő ablakkal is volt 2 kör
+  1,45–1,48 mp-es megállással. Az ok és a javítás lent („rétegek memóriája”).
+- Memória (a Safari összes lapfolyamatának RSS-e, betöltés előtt → után): 2 élő oldal +180–240 MB a szerkesztővel együtt, 12 élő oldal +430 /
+  +576 MB; a mérés végén 1,1–1,3 GB összesen (8 GB-os gép). A 12 oldal két oldal 6-6 másolata, különböző oldalaknál több lehet.
+- **Chrome** (`chrome-web-more.mjs zoom`, 2520×1380, kijelölés nélküli görgős nagyítás / kicsinyítés, 2-2 futás): takarás nélkül 10,8 és 18,5 /
+  3,9 és 6,3 fps, a leghosszabb képkocka 1368 ms; színes kerettel 59,6 és 57,5 / 53,1 és 51,4 fps, a leghosszabb 100 ms. Ezért 2026-12-16 óta
+  Chrome-ban is ez az alap. Az interaktív oldal fölötti csippentés valódi bemenettel nem (vagy alig) mozdítja a vásznat, mert a görgőt az
+  oldal kapja; a Safari-mérés csippentése a vászonra küldött esemény, nem valódi csippentés.
+- **Jobb gomb, helyi menü** (`… jobb`): Chrome-ban üres vásznon, dobozon, élő és interaktív oldalon is sima (leghosszabb képkocka 18 ms, egyszer
+  67 ms egy sima dobozon). Safariban javítás előtt 2 futásban szórványosan 480–1368 ms, a rétegek rejtése után 2 futásban legfeljebb 123 ms.
+- Az első három kör nagyítási és pásztázási számai érvénytelenek voltak (a nézet nem mozdult: kijelölt weboldal fölött a sima görgő az oldalé,
+  pásztázni a jobb gomb pásztáz); a szkript azóta jelzi, ha a nézet nem mozdult.
+
+**Élő weboldal: rétegek memóriája (Safari, 2026-12-16).** A látható iframe fölött minden elem külön kompozitorréteget kap. A teljes lap méretű
+SVG-rétegek (alapnézetben 7122×6963 képpont) 4 MB-os csempékből állnak, és az állandó, üres mozgó és felső vonalréteg is csempéket foglalt.
+A 8 GB-os gépen a főszál a felületek kiosztására és a memória tömörítésére várt; nyugalomban is, 30 mp-enként (0,2–0,75 mp). Élő oldal
+nélkül (`webLive: false`) nem volt megállás. A felületek összege (`vmmap`, IOSurface) nem azonos a tényleges memóriával, de összemérésre jó:
+
+| `hideIdle` / `webPan` (egy felhasználó, 1-1 futás) | nyugalom | pásztázás után | 50 ms fölötti képkockák pásztázáskor |
+|---|---|---|---|
+| ki / `none` | 1704 MB | 3638 MB | 1152, 2894, 740, 344 ms |
+| be / `none` | 1344 MB | 2202 MB | nincs |
+| be / `all` | 1367 MB | 1608 MB | nincs |
+
+- Két felhasználó (`safari-web-more.py ketten`), pásztázás, leghosszabb képkocka: csak rejtéssel 1491 / 2317 ms; rejtés és minden élő oldal
+  takarása (az alap) 23 / 170 / 139 ms (58–60 fps). Csak a használt oldalt takarni elvben kevés: egyetlen látható iframe is külön rétegbe
+  teszi a fölötte lévő rajzot (1 futás: 183 ms, utána egy 1695 ms-os megállás).
+- 70 mp érintetlen nyugalom (`safari-web-stall.py`): nincs 100 ms fölötti megállás (1 futás).
+- Húzás indulása (`safari-web-drag.py`, az első mozdulattól): rejtés nélkül 18–38 ms; ha a réteg az első mozdulatnál jelenik meg, 42–76 ms;
+  ha már a lenyomáskor (az alap), 22–42 ms, a lenyomás képkockája 18 helyett 32–47 ms.
+- Nem segített: a rétegek ráhagyásának csökkentése (pásztázás után 3,6–5,4 GB maradt). Kísérletben a legkisebb a rétegek 1×1 képpontos doboza
+  túllógó rajzzal volt (1017 MB); nincs beépítve, mert a rajz levágása szándékos (`layerBox`).
 
 **Megosztott kép (bélyegkép):** új doboznál és átméretezés után készül (`autoSnapshot`, `shotTime`): mozdulat és vászonmozgás nélkül, 2,5 mp
 tétlenség után (használatban lévő oldalnál 10 mp), rejtett lapfülön azonnal. A készítés a főszálon fut, ezért az éppen akkor induló mozdulat

@@ -1,5 +1,11 @@
 # Változások
 
+## 2026-12-16 – Élő `.web` doboz: gyors nagyítás Chrome-ban, megállások nélkül Safariban
+
+- **Nagyítás és kicsinyítés közben Chrome-ban is színes keret áll az élő weboldal helyén,** mint Safariban; a vászon megállása után rögtön visszajön az oldal.
+- **Safariban pásztázáskor is keret áll az élő oldalak helyén, ha valamelyiken éppen más dolgozik.**
+- **Safariban élő weboldal mellett a lap jóval kevesebb memóriát használ,** így pásztázáskor és jobb kattintáskor nem áll meg másodpercekre.
+
 ## 2026-12-16 – A `.web` doboz képe magától elkészül
 
 - **Új `.web` doboznak és átméretezés után a háttérben magától készül kép** a bélyegképhez és az oldaltérképhez, tétlen pillanatban. Görgetés és az oldal tartalmának változása után nem – ilyenkor a fényképezőgép gomb frissíti.

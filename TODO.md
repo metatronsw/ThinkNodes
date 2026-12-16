@@ -108,7 +108,6 @@ Közös fájlok / .web / lomtár – hátralévő (2026-11-23):
 
 # Élő weboldal képe (`server/Public/editor.js` `autoSnapshot`, 2026-12-16)
 * Kép nélkül marad a bélyegkép, ha az új dobozt néhány másodpercen belül otthagyják, vagy a lapot azóta senki nem nyitotta meg (pl. AI hozta létre); a következő megnyitáskor pótlódik. A szerveres raszterezés megnyitás nélkül is pótolja, ha a projektben be van kapcsolva. Kell-e más megoldás a kikapcsolt projektekre?
-- Elmaradt mérések (előtte szólni): `server/Tests/Perf/safari-web-more.py hasznalat | ketten | sok` – kattintgatás után nagyítás, két felhasználó, 12 élő oldal memóriája.
 
 # Élő `.web` doboz követése prezentáció nélkül (`server/docs/web-kovetes-prezentacio-nelkul-plan.md`, 2026-12-15)
 * 4. fázis: eltérés jelzése (az oldal szövegének ujjlenyomata); csak ha a próbák szerint gyakori az eltérés.
