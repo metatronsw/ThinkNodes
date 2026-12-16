@@ -1,5 +1,11 @@
 # Változások
 
+## 2026-12-16 – Élő `.web` doboz: simább vászon közös munkánál
+
+- **Kicsinyítés élő weboldal használata után (Safari):** a kijelölés megszüntetése után a zoom azonnal a doboz meglévő képével megy, nem az élő oldallal. A kép zoom közben korábbi állapotot is mutathat; utána az élő oldal jön vissza.
+- **Amíg más dolgozik egy élő weboldalon, a nézők Safarija nem készít róla folyamatosan képet** – csak egyszer, az elengedés után.
+- **Más görgetése az élő weboldalon megvárja a saját pásztázás, nagyítás vagy húzás végét,** utána az oldal rögtön a másik utolsó helyére áll.
+
 ## 2026-12-16 – A weboldalak engedélye projektenként, biztonsági javítások
 
 - **Egy projekt, egy beállítás:** hogy a projekt `.web` oldalai mit tehetnek, azt az Admin egyszer állítja be az egész projektnek (Admin → Projekt engedélyek, vagy a projekt beállításai). Minden mostani és későbbi oldalra érvényes, az AI által készítettekre is.

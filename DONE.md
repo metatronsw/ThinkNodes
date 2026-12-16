@@ -1,3 +1,6 @@
+- 2026-12-16 · Élő `.web` doboz (Safari): amíg más dolgozik az oldalon, a néző gépe nem készít folyamatosan képet, csak egyszer, az elengedés után.
+- 2026-12-16 · Élő `.web` doboz: a másik felhasználó görgetése megvárja a saját pásztázás, nagyítás és húzás végét.
+- 2026-12-16 · Élő `.web` doboz (Safari): a kijelölés megszüntetése utáni azonnali kicsinyítés már a doboz meglévő képét mutatja, nem az élő oldalt.
 - 2026-12-16 · Biztonság: a szövegfeldolgozó, a kódszínező és a linkelőnézet rosszindulatú tartalommal sem akasztható meg (`SECURITY.md` H1–H4, A1).
 - 2026-12-16 · Biztonság: a böngészőben készülő `.web`-képbe más projekt képe nem kerülhet (`SECURITY.md` H5).
 - 2026-12-15 · Biztonsági átvizsgálás: `SECURITY.md` (a `.web`-engedélyek pontos kockázata, talált hibák, ellenőrzött védelmek, éles ellenőrzőlista).

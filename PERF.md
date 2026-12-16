@@ -1473,6 +1473,15 @@ Mérés: `python3 -u Tests/Perf/safari-web-zoom-active.py 2` (debug szerver tesz
 
 A fókusz mindhárom esetben az oldalnál maradt, az ablak interaktív maradt. Szemmel (villanás) nincs megnézve.
 
+## Élő weboldal több felhasználónál – Safari (2026-12-16, a kódból; **nincs megmérve**)
+
+**Tünet (felhasználói jelzés):** munka egy élő `.web` dobozban, a kijelölés megszüntetése, majd kicsinyítés: a vászon sokáig akad.
+
+- A friss helyi kép csak 2,5 mp nyugalom után készül; addig a görgetett / aloldalon álló oldal élőben nagyítódott. Most a nem
+  interaktív ablaknál a meglévő, korábbi állapotú kép is elég (`zoomPicture`); az éppen használt ablakra a szigorú szabály maradt (`livePictured`).
+- A néző tétlen, ezért a vezető minden görgetése képkészítést indított nála. Most vezetés alatt (`ledHere`) nincs, elengedés után egy.
+- A vezető görgetése (`applyWebNav`) a saját mozdulat végéig vár, és csak az utolsó hely érvényes – mint az oldalváltás és a műveletek.
+
 ## Bélyegkép a lap elhagyása után (2026-12-09)
 
 A lap elhagyása után az oldaltérkép kártyája ~7 mp-cel később váltott az új képre (Safari és Chrome, `Tests/Perf/safari-thumb-exit.py`,

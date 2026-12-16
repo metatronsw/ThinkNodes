@@ -11259,6 +11259,9 @@ createApp({
         if (liveBusy()) heldNavs.add(id); else webFrames.send(id, "goto", {path: state.path});
         return;
       }
+      // A görgetés is megvárja a saját mozdulat végét: Safariban minden lépése a szerkesztő szálát foglalná. Utána a vezető
+      // legutolsó helye érvényes (webNavs), a közbülsők kimaradnak.
+      if (liveBusy()) { heldNavs.add(id); return; }
       // `at`: a vezető nézetablakának tetején álló elem – eltérő tördelésnél is ugyanaz a rész látszik (web-bridge.js).
       webFrames.send(id, "goto", {scroll: state.scroll, at: state.at, glide: glide || undefined});
     }
@@ -12920,8 +12923,10 @@ createApp({
     // Safari az élő oldal saját rétegeit (backdrop-filter, filter, will-change) minden léptékváltáskor újrarajzolja (a
     // szerkesztővel közös szálon): egy ilyen oldal kicsinyítéskor 12–20 fps, 1–2 mp-es képkockákkal (2026-12-09, G9).
     // Ezért nagyítás / kicsinyítés közben az ablak rejtve van, és alatta a doboz képe látszik – de csak ha a kép a látott
-    // állapotot mutatja: a látott állapot helyi képe (localViews), vagy a kezdőoldal tetején a doboz pillanatképe. Az
-    // interaktív ablak látszik. A jelző a csomagolón (`data-zooming`, app.css), Vue-újrarajzolás nélkül.
+    // állapotot mutatja (livePictured): a látott állapot helyi képe (localViews), vagy a kezdőoldal tetején a doboz
+    // pillanatképe. A nem interaktív ablaknál a meglévő, korábbi állapotú kép is elég (zoomPicture): a friss kép csak
+    // 2,5 mp nyugalom után készül el, addig az élő oldal minden nagyítást akasztana. Az éppen használt ablak élő marad.
+    // A jelző a csomagolón (`data-zooming`, app.css), Vue-újrarajzolás nélkül.
     const zoomHidden = new Set();
     function livePictured(id) {
       const node = nodeMap.value.get(id), entry = webFrames.frames.get(id), metrics = liveScroll.get(id);
@@ -12931,6 +12936,11 @@ createApp({
       const home = linkDestination(node.link)?.href;
       return !!node.webSnapshot && !snapshotLost.has(id) && !snapshotStale(node) && entry.path === home && scroll.every(value => Math.abs(value) <= 1);
     }
+    function zoomPicture(id) {
+      if (liveActive.value === id) return livePictured(id);
+      const node = nodeMap.value.get(id);
+      return !!node && liveStates.get(id) === "ready" && (!!localViewOf(node) || (!!node.webSnapshot && !snapshotLost.has(id) && !snapshotStale(node)));
+    }
     function zoomLivePictures(on) {
       // A rejtett (visibility) ablak elveszti a fókuszt: az interaktív ablak a zoom végén visszakapja.
       let refocus = null;
@@ -12939,21 +12949,23 @@ createApp({
       if (refocus) focusLive(refocus);
       if (!on) return;
       for (const element of canvas.value?.querySelectorAll?.(".web-live[data-live]") ?? []) {
-        if (!livePictured(element.dataset.live)) continue;
+        if (!zoomPicture(element.dataset.live)) continue;
         element.setAttribute("data-zooming", "");
         zoomHidden.add(element);
       }
     }
     // A görgetett / aloldalon álló (nem interaktív) ablak látott állapotáról tétlen pillanatban helyi kép készül (egyszer
     // állapotonként): a következő nagyításkor is a kép látszik helyette (zoomLivePictures). Csak ahol ez a mód él (Safari).
+    // Amíg más vezeti az ablakot (ledHere), nem készül: a néző tétlen, ezért a másik minden görgetése új képet indítana
+    // (egyenként fél–egy mp a szerkesztő szálán). Az elengedés után egyszer, a végső állapotról.
     const localPending = new Set();
     function refreshLocalView(id) {
-      if (!webZoomPicture || localPending.has(id)) return;
+      if (!webZoomPicture || localPending.has(id) || ledHere(id)) return;
       localPending.add(id);
       idle(2500, true).then(() => {
         localPending.delete(id);
         const node = nodeMap.value.get(id), entry = webFrames.frames.get(id);
-        if (!node || !entry || liveActive.value === id || liveStates.get(id) !== "ready" || liveParting.has(id) || livePictured(id)) return;
+        if (!node || !entry || liveActive.value === id || liveStates.get(id) !== "ready" || liveParting.has(id) || ledHere(id) || livePictured(id)) return;
         const home = linkDestination(node.link)?.href, metrics = liveScroll.get(id);
         if (entry.path === home && !metrics?.scroll.some(value => Math.abs(value) > 1)) return;
         const key = localViewKey(id);
@@ -12962,6 +12974,9 @@ createApp({
         captureLocalView(id);
       });
     }
+    watch(() => [...new Set([...peerLed, ledLive.value])].filter(Boolean), (now, before) => {
+      for (const id of before) if (!now.includes(id) && nodeMap.value.has(id)) refreshLocalView(id);
+    });
     function captureLocalView(id, parked = false) {
       const node = nodeMap.value.get(id), entry = webFrames.frames.get(id), metrics = liveScroll.get(id);
       liveParting.add(id);
