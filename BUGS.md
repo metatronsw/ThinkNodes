@@ -6,6 +6,11 @@ Jelölés – minden tétel ezzel kezdődik:
 
 ## Nyitott
 
+### Szerkesztő: helyi menü, sarokfogók, vonalvég (2026-12-16)
+
++ A menü háttere, a sarokfogók, az új doboz növekedése és a példány kurzora böngészőben szemmel még nincs ellenőrizve.
++ Lapléptető a főlapon: helyben csak rejtett főlapnál hiányozhatott; ha máshol is hiányzik, a lap címe kell hozzá.
+
 ### Élő `.web` doboz Safariban, két felhasználóval (2026-12-16; PERF.md „Élő weboldal: rétegek memóriája”)
 + A több másodperces megállások helyben megszűntek (pásztázás, jobb gomb, nyugalom). Ellenőrizendő a valódi lapon, Safariban, két felhasználóval.
 - Maradék akadás: 3 futásból egyszer 0,9 mp-es képkocka az oldalban kattintáskor, egyszer 41 fps-es görgős kicsinyítés. Az ok nincs meg.

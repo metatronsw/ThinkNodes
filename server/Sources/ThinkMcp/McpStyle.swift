@@ -487,7 +487,7 @@ func outlineSummary(_ sheet: Worksheet, textLimit: Int = 2_000, detail: Bool = f
         if let name = node.boxName { item["name"] = name }
         // Sima doboz megjegyzése a doboz alatt (külön mező; fájl- és előnézetes doboznál a `text` az).
         if node.type == "box", let comment = node.comment, !comment.isEmpty { item["comment"] = comment }
-        // Példány: a csoport azonosítója és a sorszáma (a név után zárójelben látszik, 1..N); a közös mezők a csoportban egyeznek.
+        // Példány: a csoport azonosítója és a sorszáma (a név után [összes/sorszám] alakban látszik); a közös mezők a csoportban egyeznek.
         if let group = node.instance { item["instance"] = group; if let number = node.instanceNo { item["instance_no"] = number } }
         if let parent = node.parent { item["inside"] = parent }
         // A fájl neve mindig kiterjesztéssel (a képdoboz a nevet kiterjesztés nélkül tárolja); a place_file is így várja.
@@ -560,7 +560,7 @@ func sheetText(_ sheet: Worksheet, limit: Int = 60_000) -> (text: String, trunca
         let pad = String(repeating: "  ", count: depth)
         var notes: [String] = []
         if node.type != "box" { notes.append(node.type) }
-        if let name = node.boxName, !name.isEmpty { notes.append("name: " + (node.instanceNo.map { "\(name) (\($0))" } ?? name)) }
+        if let name = node.boxName, !name.isEmpty { notes.append("name: " + (node.instanceMark.map { "\(name) \($0)" } ?? name)) }
         if let file = node.file?.filename ?? node.file?.asset { notes.append("file: " + file) }
         if let link = node.link { notes.append("link: " + link.target) }
         if children[node.id] != nil { notes.append("container") }

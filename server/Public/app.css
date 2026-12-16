@@ -484,14 +484,15 @@ input[type="color"] { height: 37px; padding: 3px; cursor: pointer; }
 .field-popup { width: max-content; min-width: 180px; max-width: 320px; padding: 8px; }
 .field-popup-title { font-size: .78rem; font-weight: 600; color: var(--muted); }
 .field-popup :is(input:not([type=checkbox], [type=radio]), select) { width: 100%; }
-/* A vászon helyi menüje: csak ikonok egy sorban (a felirat súgóként). */
-.context-menu.icon-menu { width: auto; display: flex; gap: 4px; padding: 5px; }
+/* A vászon helyi menüje: csak ikonok (a felirat súgóként), egy sorban legfeljebb 6; a háttere tömör, mint a gomboké. */
+.context-menu.icon-menu { width: max-content; display: grid; grid-template-columns: repeat(6, auto); gap: 4px; padding: 5px; }
 .context-menu.icon-menu .button { justify-content: center; border-color: var(--btn-line); }
 /* Gyors eszközök (editor.js renderQuickTools, próba): jobb kattintásra a gombok sorai a mutatónál, alattuk a helyi
-   menü (ha a típuson be van kapcsolva); a gomboknak nincs közös háttere és kerete. Az elrendezést a
-   quick-tools.json adja. */
+   menü (ha a típuson be van kapcsolva); a gombok közös, tömör háttéren állnak (a vászon nem látszik ki közöttük), egy
+   sorban legfeljebb 6 (editor.js menuRows). Az elrendezést a quick-tools.json adja. */
 .quick-tools { position: fixed; z-index: 8; display: flex; flex-direction: column; align-items: flex-start; gap: 10px; width: max-content; }
 .quick-tools-above, .quick-tools-opposite { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; width: max-content; }
+.quick-tools > :is(.quick-tools-above, .quick-tools-opposite) { padding: 5px; background: var(--panel-surface, #fff); box-shadow: 0 10px 25px #1c315326; }
 /* A túloldali blokk (leíró: opposite) külön rögzített helyen áll, a helyét a fit adja. */
 .quick-tools-opposite { position: fixed; left: 0; top: 0; }
 /* A sorok nem törnek: az ablak szélénél a blokk tükröződik, nem rendeződik egy oszlopba. */
@@ -2038,6 +2039,8 @@ svg text { text-rendering: geometricPrecision; }
   box-shadow: inset 0 1px var(--glass-highlight), inset 0 -1px #ffffff1f, 0 12px 36px var(--glass-shadow);
   -webkit-backdrop-filter: blur(26px) saturate(185%); backdrop-filter: blur(26px) saturate(185%);
 }
+/* A helyi menü háttere itt is tömör: a vászon nem látszhat ki a gombok között. */
+.context-menu[data-effects="liquid"] { background: var(--panel-surface, #fff); -webkit-backdrop-filter: none; backdrop-filter: none; }
 .editor-workspace[data-effects="liquid"] :is(.canvas-controls, .canvas-people > .participants:not(:empty)) { border-radius: 16px; }
 .editor-workspace[data-effects="liquid"] :is(.inspector, .canvas-controls) .button { transition: transform .16s ease, background-color .16s ease; }
 .editor-workspace[data-effects="liquid"] :is(.inspector, .canvas-controls) .button:active { transform: scale(.94); }
@@ -2210,8 +2213,8 @@ svg text { text-rendering: geometricPrecision; }
 /* Csak függőlegesen és jobbra: a bal margó (auto) tartja a sort a jobb alsó sarokban. */
 .canvas-people > .participants { padding: 3px; margin-block: -3px; margin-inline-end: -3px; }
 
-/* Átméretező fogók (editor.js resizeHandle): alak a téma szerint, szín itt. Az egyedül kijelölt doboz jobb alsó fogója
-   csak akkor látszik, ha a mutató a sarok közelében van. */
+/* Átméretező fogók (editor.js resizeHandle): alak a téma szerint, szín itt. Az egyedül kijelölt doboz sarokfogói
+   csak akkor látszanak, ha a mutató a sarok közelében van. */
 .node-handle { fill: #fff; stroke: var(--accent, #4168e9); }
 .node-handle.handle-dot { fill: var(--select, #4168e9); stroke: #fff; }
 [data-effects="liquid"] .node-handle { fill: #ffffffe6; stroke: var(--fx-accent, #0a84ff); }
@@ -2811,6 +2814,8 @@ body:has(> .site-footer) > * { flex-shrink: 0; }
   .node-file-name, .node-rest, .fx-sheen, .node-halo, .node-shadow, .fx-shadow),
 .world[data-lod] .node-html:not(.own-selected) :is(.node-comment, .node-below, .node-file-name, .node-rest),
 .world[data-lod] .wire-text { display: none; }
+/* Felirat nélkül a vonal a felirat helyén sem szakad meg (renderEdge, AnimatedWires: a kivágás clip-path attribútum). */
+.world[data-lod] .wire [clip-path] { clip-path: none; }
 .world[data-lod="2"] [data-node]:not(.own-selected) .node-text-big { display: none; }
 /* tnPerf.textLines (editor.js): az elrejtett szöveg helyén soronként egy sáv, mint a bélyegképen. */
 .node-text-bars { display: none; }

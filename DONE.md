@@ -1,3 +1,12 @@
+- 2026-12-16 · Távoli nézetben a feliratos vonal a felirat helyén is folytonos.
+- 2026-12-16 · Lapléptető gombok a listában rejtett főlapon is megjelennek.
+- 2026-12-16 · A doboz szövegének margója a szélesség, illetve a magasság 5%-a (struktúra-konténeren fix maradt).
+- 2026-12-16 · Helyi menü: soronként legfeljebb 6 gomb, tömör háttér, a példány gombjai az utolsó sorban.
+- 2026-12-16 · Kijelölt doboz: mind a négy sarka fogható, a fogó korong.
+- 2026-12-16 · Példány: `[összes/sorszám]` jel a név után, külön kurzor a létrehozásakor.
+- 2026-12-16 · Esc befejezi az írást a vonal és a csomópont feliratánál is.
+- 2026-12-16 · Új doboz írás közben lefelé nő a soraival.
+- 2026-12-16 · Vonalvég dobozra húzva: Ctrl nélkül a dobozon belülre, Ctrl-lal a doboz szélére kötődik.
 - 2026-12-16 · Élő `.web` doboz (Safari): a pásztázás, a jobb kattintás és a nyugalom közbeni megállások oka az üres, lapnyi rétegek memóriája volt; élő oldal mellett ezek rejtettek.
 - 2026-12-16 · Élő `.web` doboz (Chrome): nagyítás közben itt is színes keret áll az oldal helyén, a görgős nagyítás 4–19 helyett 51–60 fps.
 - 2026-12-16 · Élő `.web` doboz mérései Safariban pótolva (használat utáni nagyítás, két felhasználó, 12 élő oldal; `PERF.md`).

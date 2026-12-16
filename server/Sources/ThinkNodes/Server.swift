@@ -904,12 +904,18 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
         // Lapléptető a fejléc bal oldalán, az útvonal után: a mappa előző / következő lapja ábécérendben, körbe. Két lapnál csak a jobbra nyíl
         // (a másik lapra), egy lapnál nincs. A súgóban a lap címe.
         let sheetNav: String = {
-            guard siblings.count > 1, let index = siblings.firstIndex(where: { $0.path.url == path.url }) else { return "" }
-            func arrow(_ offset: Int, _ symbol: String, _ label: String) -> String {
-                let item = siblings[(index + offset + siblings.count) % siblings.count]
-                return "<a class=\"\(headerButtonClass) sheet-step\" data-sheet-nav href=\"\(item.path.address)\" title=\"\(label): \(escaped(item.worksheet.title))\" aria-label=\"\(label): \(escaped(item.worksheet.title))\">\(uiIcon(symbol))</a>"
+            // A megnyitott lap akkor is a sorban van, ha a listában nem látszik (rejtett főlap a mappa címén).
+            var pages = siblings.map { (path: $0.path, title: $0.worksheet.title) }
+            if !pages.contains(where: { $0.path.url == path.url }) {
+                pages.append((path, worksheet.title))
+                pages.sort { ($0.path.sheet ?? "").localizedStandardCompare($1.path.sheet ?? "") == .orderedAscending }
             }
-            return "<nav class=\"sheet-nav\" aria-label=\"Lapok a mappában\">" + (siblings.count > 2 ? arrow(-1, "left", "Előző lap") : "") + arrow(1, "right", "Következő lap") + "</nav>"
+            guard pages.count > 1, let index = pages.firstIndex(where: { $0.path.url == path.url }) else { return "" }
+            func arrow(_ offset: Int, _ symbol: String, _ label: String) -> String {
+                let item = pages[(index + offset + pages.count) % pages.count]
+                return "<a class=\"\(headerButtonClass) sheet-step\" data-sheet-nav href=\"\(item.path.address)\" title=\"\(label): \(escaped(item.title))\" aria-label=\"\(label): \(escaped(item.title))\">\(uiIcon(symbol))</a>"
+            }
+            return "<nav class=\"sheet-nav\" aria-label=\"Lapok a mappában\">" + (pages.count > 2 ? arrow(-1, "left", "Előző lap") : "") + arrow(1, "right", "Következő lap") + "</nav>"
         }()
         // A lap oldaltérképes nézete: ide mutat a bezárás.
         let viewAddress = path.mapAddress

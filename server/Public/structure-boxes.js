@@ -16,7 +16,7 @@
 // vonalai, kézzel állított színe és betűbeállításai nem változnak. Új doboz azonosítója a konténerből és az útvonalból
 // képzett hash. A helyet és a méretet mindig az elrendezés adja.
 
-import {boxLabelMargin, nameLayout, textWidth, wrappedRows} from "./geometry.js?v=76";
+import {containerLabelMargin, labelMarginRatio, nameLayout, textWidth, wrappedRows} from "./geometry.js?v=77";
 import {schemaTree, schemaSource} from "./schema-boxes.js?v=3";
 import {validate} from "./schema-validate.js?v=1";
 
@@ -525,15 +525,15 @@ function rowsIn(text, fontSize, room) {
 }
 // A téma alap betűtípusa rögzített szélességű-e (generateBoxes `monospace`; a tördelés becslője ettől függ).
 let monospace = false;
-// A levél szövegének margója (geometry.js labelArea): téglalapon oldalanként fix (a levél középre igazított: 12), rombuszon
-// a forma aránya (0,50 / 0,47) és 16 / 12 egység.
-const leafMargin = item => boxLabelMargin({alignment: item.align ?? "center"});
+// A levél szövegének helye (geometry.js labelArea): téglalapon a méret 90%-a (oldalanként 5% margó), rombuszon a forma
+// aránya (0,50 / 0,47) és 16 / 12 egység.
+const leafRoom = 1 - 2 * labelMarginRatio;
 function fitLeaf(item, width) {
   const fontSize = item.fields.fontSize ?? leafFontSize;
-  const diamond = (item.fields.shape ?? item.previous?.shape) === "diamond", margin = leafMargin(item);
+  const diamond = (item.fields.shape ?? item.previous?.shape) === "diamond";
   item.width = width;
-  const rows = rowsIn(item.text, fontSize, diamond ? width * .5 - 16 : width - 2 * margin);
-  const needed = diamond ? (rows * lineHeight(fontSize) + 12) / .47 + 6 : rows * lineHeight(fontSize) + 2 * margin + 1;
+  const rows = rowsIn(item.text, fontSize, diamond ? width * .5 - 16 : width * leafRoom);
+  const needed = diamond ? (rows * lineHeight(fontSize) + 12) / .47 + 6 : rows * lineHeight(fontSize) / leafRoom + 1;
   // Kézzel nagyobbra húzott doboz (`layoutHeight`): a magassága is marad (a felesleges hely nem vész el).
   item.height = Math.min(sizeLimits.height[1], Math.max(diamond ? 64 : 40, Math.ceil(needed), Math.round(item.previous?.layoutHeight ?? 0)));
   item.nameHeight = nameSpace(item, width);
@@ -544,14 +544,14 @@ function measure(item) {
   if (!item.children?.length) {
     const {natural} = textSize(item.text, fontSize);
     const nameWidth = item.name ? Math.min(300, textWidth((item.note ? item.note + " " : "") + item.name, 13, {bold: true}) + 12) : 0;
-    // Címketerület (geometry.js labelArea): rombusznál szélesség × 0,50 − 16, egyébként a szélesség oldalanként fix
+    // Címketerület (geometry.js labelArea): rombusznál szélesség × 0,50 − 16, egyébként a szélesség oldalanként 5%
     // margóval; a leghosszabb sor elfér egy sorban, ha a 300-as szélességbe belefér.
-    const diamond = (item.fields.shape ?? item.previous?.shape) === "diamond", margin = leafMargin(item);
+    const diamond = (item.fields.shape ?? item.previous?.shape) === "diamond";
     // Kézzel átméretezett doboz (`layoutWidth`): a szélessége marad, a szöveg ahhoz tördel.
     const fixed = item.previous?.layoutWidth;
     item.width = fixed ? Math.min(sizeLimits.width[1], Math.max(sizeLimits.width[0], Math.round(fixed)))
       : diamond ? Math.min(420, Math.max(120, Math.ceil(Math.max((natural + 16) / .5, nameWidth))))
-      : Math.min(300, Math.max(80, Math.ceil(Math.max(natural + 30, natural + 2 * margin + 2, nameWidth))));
+      : Math.min(300, Math.max(80, Math.ceil(Math.max(natural + 30, natural / leafRoom + 2, nameWidth))));
     fitLeaf(item, item.width);
     item.naturalWidth = item.width;
     return item;
@@ -581,7 +581,7 @@ function measure(item) {
   item.width = Math.min(sizeLimits.width[1], Math.max(Math.ceil(innerWidth + 2 * pad), item.target ? Math.round(item.target) : 0));
   item.wanted = {width: Math.ceil(innerWidth + 2 * pad)};
   // A konténer saját szövege (ha van) fölül, a címketerület fix margójával (geometry.js labelArea; a konténer balra zárt).
-  const margin = boxLabelMargin({alignment: item.align ?? "left"});
+  const margin = containerLabelMargin({alignment: item.align ?? "left"});
   const title = rowsIn(item.text, fontSize, item.width - 2 * margin) * lineHeight(fontSize);
   const body = item.layout.height;
   item.header = title ? Math.ceil(margin + title + 14) : pad - 4;

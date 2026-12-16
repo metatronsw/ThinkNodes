@@ -576,7 +576,8 @@ Nincs külön típus: a külső linkes doboz, ha a cím YouTube-videó (youtube.
 Vonal két doboz, csomópont vagy szabad pont között.
 
 **Mai állapot:**
-- Létrehozás: Ctrl+húzás dobozról (dobozra vagy üres helyre → szabad végpont). Végpont húzással áthelyezhető,
+- Létrehozás: Ctrl+húzás dobozról (dobozra vagy üres helyre → szabad végpont). Dobozra engedve Ctrl nélkül a dobozon
+  belüli ponthoz, Ctrl-lal a doboz széléhez kötődik. Végpont húzással áthelyezhető,
   jobb kattintással leválasztható / újraköthető. Ctrl+húzás a vonal belsejében csomópontot szúr be.
 - Tulajdonságok: címke (felirat, 120 karakter), szín, alapvastagság, vonaltípus (egyenes, S-forma, villám,
   zigzag, íves, kötél), megjelenés (sima, vastag, szaggatott, pontozott), felirat a vonalban, animáció,

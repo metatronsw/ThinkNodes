@@ -7,7 +7,7 @@
 //   StaticBoxes.swift   staticBelowHeight, plainCommentLayout, sansLetter, sansWidth (a `sansWidths` táblával)
 //   DrawingModel.swift  Idea / Connection / Worksheet init(from:)        → decodeNode, decodeEdge, decodeSheet
 // A név és a megjegyzés tördelése a geometry.js közös függvényeivel megy (nameLayout, commentRows, textWidth, wrapRuns).
-import {nameLayout, textWidth, commentRows, wrapRuns} from "./geometry.js?v=76";
+import {nameLayout, textWidth, commentRows, wrapRuns} from "./geometry.js?v=77";
 
 // Az elrendezések a Swift sorrendjében (OutlineLayout.allCases).
 export const arrangeLayouts = ["down", "right", "grid", "radial", "playful", "layered"];
@@ -123,7 +123,7 @@ function staticBelowHeight(node, includeLink) {
 // occupiedTextBoxes (benne outsideTextBoxes): a név fölül, a megjegyzés alul; a doboz közepéhez mérve.
 function occupiedTextBoxes(node) {
   const boxes = [];
-  const name = nameLayout(node, node.no ?? 0);
+  const name = nameLayout(node);
   if (name) {
     const half = most(name.lines.map(line => textWidth(line, 13, {bold: true}))) / 2 + 3;
     boxes.push({x0: -half, x1: half, y0: -node.height / 2 - name.height, y1: -node.height / 2});

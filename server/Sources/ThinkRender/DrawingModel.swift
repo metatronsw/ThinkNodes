@@ -434,8 +434,12 @@ package struct Idea: Codable, Equatable, Sendable {
     /// (minden, ami nem saját: `Idea.keepingOwn`) egyeznek; a lapfájlban a közös rész csoportonként egyszer áll
     /// (`Worksheet` kódolása). Csak sima dobozon (`type == "box"`), gyermek és struktúra nélkül.
     package var instance: String?
-    /// A példány sorszáma a csoportban (a fájlban `no`): a név után zárójelben látszik; létrehozás után nem változik.
+    /// A példány sorszáma a csoportban (a fájlban `no`); létrehozás után nem változik.
     package var instanceNo: Int?
+    /// Hány tagja van a csoportnak: csak megjelenítéshez, nem tárolt mező (`Worksheet.rankedInstances` tölti ki).
+    package var instanceTotal: Int? = nil
+    /// A név után látszó jel: `[összes/sorszám]`; csak a `rankedInstances` után, legalább két példánynál.
+    package var instanceMark: String? { instanceTotal.flatMap { total in instanceNo.map { "[\(total)/\($0)]" } } }
     package var hasFrame: Bool { isImage ? frame == true : type == "preview" && frame != false }
     /// Az élő .web ablak aloldala (`webPage`): a .web címéhez képest relatív, kifelé nem mutathat.
     package static func validWebPage(_ value: String) -> Bool {
@@ -1262,7 +1266,10 @@ extension Worksheet {
         var result = self
         for indices in members.values {
             let ordered = indices.sorted { (nodes[$0].instanceNo ?? 0, $0) < (nodes[$1].instanceNo ?? 0, $1) }
-            for (rank, index) in ordered.enumerated() { result.nodes[index].instanceNo = ordered.count > 1 ? rank + 1 : nil }
+            for (rank, index) in ordered.enumerated() {
+                result.nodes[index].instanceNo = ordered.count > 1 ? rank + 1 : nil
+                result.nodes[index].instanceTotal = ordered.count > 1 ? ordered.count : nil
+            }
         }
         return result
     }

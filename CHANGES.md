@@ -1,5 +1,17 @@
 # Változások
 
+## 2026-12-16 – Szerkesztő: helyi menü, sarokfogók, vonalvég, példányok
+
+- **Vonal húzása dobozra fordítva működik:** a Ctrl / Command nélkül a vonalvég a dobozon belül bárhová köthető, a billentyűt nyomva tartva a doboz széléhez igazodik.
+- **Helyi menü:** egy sorban legfeljebb 6 gomb, a gombok mögött tömör háttér; a példány gombjai az utolsó sorban vannak.
+- **A kijelölt doboz mind a négy sarkánál átméretezhető,** ha az egér a sarokhoz ér; a fogó korong alakú.
+- **Új doboz írás közben lefelé nő,** így a sorai görgetés nélkül látszanak. Meglévő doboz mérete nem változik.
+- **A doboz szövegének margója arányos:** a szélesség, illetve a magasság 5%-a.
+- **Példányok:** a név után `[összes/sorszám]` áll (pl. `[10/9]`), és példány készítésekor (Shift + Alt + húzás) más a kurzor, mint sima másoláskor.
+- **Esc befejezi az írást** a vonal, a csomópont és a többi objektum feliratánál is; a beírt szöveg megmarad.
+- **Távoli nézetben a feliratos vonal folytonos,** nem marad rés a nem látszó felirat helyén.
+- **Lapléptető:** a listában rejtett főlapon is megjelenik az előző / következő lap gombja.
+
 ## 2026-12-16 – Élő `.web` doboz: gyors nagyítás Chrome-ban, megállások nélkül Safariban
 
 - **Nagyítás és kicsinyítés közben Chrome-ban is színes keret áll az élő weboldal helyén,** mint Safariban; a vászon megállása után rögtön visszajön az oldal.

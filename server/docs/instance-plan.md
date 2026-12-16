@@ -26,7 +26,7 @@ Eltérések a tervtől a megvalósításban:
 - A közös tartalom **külön, egyszer tárolható** a lapfájlban; a megjelenítésben és a szerkesztésben a dobozok
   egyenrangúak: bármelyiket szerkesztve mind változik. Az utolsó példány törlésével a közös tartalom is megszűnik.
 - **Saját** (példányonként külön): hely, vonalak, megjegyzés (a doboz alatti szöveg), címkék.
-- **Közös:** minden más, a név is. A név után zárójelben a példány sorszáma áll: `Szerver (2)`.
+- **Közös:** minden más, a név is. A név után az összes példány száma és a saját sorszám áll: `Szerver [10/9]` (2026-12-16).
 - Példány csak sima doboz lehet. **Konténer és vonal nem.**
 
 ## 2. A doboz szövegei – mi micsoda
@@ -34,7 +34,7 @@ Eltérések a tervtől a megvalósításban:
 | Elem | Hol látszik | Mező | Példánynál |
 |---|---|---|---|
 | szöveg | a dobozban (markdown) | `text` | közös |
-| név | a doboz fölött | `name` | közös, utána a sorszám: `Név (2)` |
+| név | a doboz fölött | `name` | közös, utána `[összes/sorszám]`: `Név [10/9]` |
 | megjegyzés | a doboz alatt, sima szöveg | `comment` | saját |
 | címkék | a vásznon nem látszanak; a Log köt velük dobozhoz | `tags` | saját |
 

@@ -1421,18 +1421,18 @@ await step("Kapcsolat húzása dobozra", async () => {
   typeInline("Új kapcsolat");
   await save();
   assert.equal(sheet.edges.at(-1).source, "outside");
-  // A Ctrl a húzás közben felengedve (a mozdulat Ctrl nélkül): a doboz széle.
-  assert.deepEqual(sheet.edges.at(-1).target, {node: "auto"});
+  // A Ctrl a húzás közben felengedve (a mozdulat Ctrl nélkül): kötés a dobozon belül, a mutató helyén (itt a közepén).
+  assert.deepEqual(sheet.edges.at(-1).target, {node: "auto", at: [0.5, 0.5]});
   assert.equal(sheet.edges.at(-1).label, "Új kapcsolat");
   await press("Visszavonás"); await save();
   await press("Visszavonás"); await save();
-  // A Ctrl a végéig nyomva: kötés a dobozon belül, a mutató helyén (itt a közepén).
+  // A Ctrl a végéig nyomva: a doboz széle.
   graphic("outside").props.onPointerdown(event(graphic("outside"), 180, 30, {ctrlKey: true}));
   const held = event(canvas(), -420, 0, {ctrlKey: true});
   canvas().props.onPointermove(held); await tick();
   canvas().props.onPointerup(held); await tick(); await save();
   assert.equal(sheet.edges.at(-1).source, "outside");
-  assert.deepEqual(sheet.edges.at(-1).target, {node: "auto", at: [0.5, 0.5]});
+  assert.deepEqual(sheet.edges.at(-1).target, {node: "auto"});
   await press("Visszavonás"); await save();
 });
 
@@ -1628,8 +1628,8 @@ await step("Átméretezés", async () => {
     canvas().props.onPointermove(event(canvas(), x, y));
     toggle("Alt", true); await tick();
     assert.equal(find(n => n.props.cursor === "nwse-resize", graphic(id === "auto" ? "outside" : "auto")), undefined);
-    const corner = find(n => n.props.cursor === "nwse-resize" && n.props.x > 0, graphic(id));
-    const cx = x + corner.props.x + 5, cy = y + corner.props.y + 5;
+    const corner = find(n => n.props.cursor === "nwse-resize" && n.props.cx > 0, graphic(id));
+    const cx = x + corner.props.cx, cy = y + corner.props.cy;
     const sent = [];
     socket.readyState = 1;
     socket.send = text => sent.push(longFrame(JSON.parse(text)));
@@ -2155,8 +2155,8 @@ await step("Beillesztés és link", async () => {
     const {x, y} = linkedBox.position;
     canvas().props.onPointermove(event(canvas(), x, y));
     toggle("Alt", true); await tick();
-    const corner = find(n => n.props.cursor === "nwse-resize" && n.props.x > 0, box(linkedBox.id));
-    const cx = x + corner.props.x + 5, cy = y + corner.props.y + 5;
+    const corner = find(n => n.props.cursor === "nwse-resize" && n.props.cx > 0, box(linkedBox.id));
+    const cx = x + corner.props.cx, cy = y + corner.props.cy;
     corner.props.onPointerdown(event(corner, cx, cy, {altKey: true}));
     canvas().props.onPointermove(event(canvas(), cx + 40, cy + 30));
     await tick();

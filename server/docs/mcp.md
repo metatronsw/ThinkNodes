@@ -161,7 +161,7 @@ letölteni. Ha egy közös mező módosítása több példányt érint, az `edit
 
 **Új doboz meglévő konténerbe.** Az `add_to_sheet` dobozának `inside` mezője a lap egy meglévő sima dobozára is
 mutathat: az új doboz a konténer meglévő tartalma alá kerül, a konténer hozzá nő. Fa-elrendezésben (`right`, `down`) a
-konténerbe futó vonal a konténer szélének közepéhez kötődik. Az `instance_no` a név után zárójelben látszó sorszám (mindig 1..N, a létrehozás sorrendjében; törléskor a többi előrébb lép).
+konténerbe futó vonal a konténer szélének közepéhez kötődik. Az `instance_no` a név után `[összes/sorszám]` alakban látszó sorszám (mindig 1..N, a létrehozás sorrendjében; törléskor a többi előrébb lép).
 
 ## 2. Fájlok: képek és adatok
 

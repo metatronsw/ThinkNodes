@@ -1268,9 +1268,12 @@ func polygonBoxesRoundTrip(shape: Shape, corners: Int, borderX: String) throws {
     let right = halfCapsuleVertices(100, 40, left: false)
     #expect(abs((right.map(\.x).max() ?? 0) - 100) < 0.001 && right.contains { $0.x == -100 && $0.y == 40 })
     let area = labelArea(Idea(id: "t", position: Point(x: 0, y: 0), width: 600, height: 80, shape: .rectangle))
-    #expect(area.width == 600 - 24 && area.height == 80 - 24)
+    #expect(abs(area.width - 540) < 1e-9 && abs(area.height - 72) < 1e-9)
     var aligned = Idea(id: "l", position: Point(x: 0, y: 0), width: 600, height: 80, shape: .rounded)
     aligned.alignment = .left
+    #expect(labelArea(aligned) == area)
+    // Struktúra-konténer: fix margó (a cím a konténer tetején marad).
+    aligned.list = false
     #expect(labelArea(aligned).width == 600 - 20 && labelArea(aligned).height == 80 - 20)
 }
 

@@ -754,11 +754,11 @@ private func roundTripAdminAndDelete(_ browser: some TestingApplicationTester, s
     var alone = sheet
     alone.nodes.removeAll { $0.id == "a" || $0.id == "b" }
     #expect((try JSONSerialization.jsonObject(with: JSONEncoder().encode(alone)) as? [String: Any])?["instances"] == nil)
-    // Példányba nem tehető doboz; a név után a sorszám áll a képen.
+    // Példányba nem tehető doboz; a név után az [összes/sorszám] áll a képen.
     var nested = sheet
     nested.nodes[2].parent = "a"
     #expect(throws: RenderError.self) { try nested.validate() }
-    #expect(nameLayout(second)?.lines.joined(separator: " ") == "Szerver (2)")
+    #expect(sheet.rankedInstances().nodes.first { $0.id == "b" }.flatMap { nameLayout($0) }?.lines.joined(separator: " ") == "Szerver [2/2]")
     // A látszó sorszám a létrehozás sorrendje szerinti hely (1..N): törlés után a többi előrébb lép; egyedül nincs jel.
     var four = sheet
     for (id, number) in [("e", 3), ("f", 4)] { var more = first; more.id = id; more.instanceNo = number; four.nodes.append(more) }

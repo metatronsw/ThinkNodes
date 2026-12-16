@@ -114,19 +114,33 @@ const labelRatios = {
   capsuleRight: [.86, .90, .86],
 };
 export const shapeLabelRatios = shape => labelRatios[displayShape(shape)] ?? [.94, .94, .94];
-// Téglalap alakú dobozon (lekerekített, téglalap) a szöveg margója minden oldalon ugyanannyi, a doboz méretétől
-// függetlenül: 10, középre igazított szövegnél 12 (kísérleti, 2026-12-10; Rendering.swift boxLabelMargin).
-export const boxLabelMargin = node => (node.alignment ?? "center") === "center" ? 12 : 10;
+// Téglalap alakú dobozon (lekerekített, téglalap) a szöveg margója a doboz méretével arányos: két oldalt a szélesség,
+// fent és lent a magasság 5%-a (2026-12-16; Rendering.swift boxLabelMargin). Kivétel a struktúra-konténer (`list`,
+// `structure`): a magas konténer arányos felső margója a címét a tartalmára tolná, ott a margó marad fix.
+export const labelMarginRatio = .05;
+export const containerLabelMargin = node => (node.alignment ?? "center") === "center" ? 12 : 10;
+export const boxLabelMargin = node => {
+  if (node.list == null && !node.structure) return {x: node.width * labelMarginRatio, y: node.height * labelMarginRatio};
+  const margin = containerLabelMargin(node);
+  return {x: margin, y: margin};
+};
 // A doboz szövegének területe (címketerület): téglalapon oldalanként `boxLabelMargin`, más formán a forma aránya,
 // oldalanként 8 / 6 egység margóval. Keret nélküli dobozon
 // (`backgroundMode: "free"`: se keret, se háttér) a forma nem számít, a szöveg a dobozt oldalanként 1 egységnyi
 // margóval tölti ki (Rendering.swift labelArea párja).
 export const freeLabelPadding = 1;
+// A labelArea fordítottja: mekkora doboz kell, hogy a szöveg területe legalább ekkora legyen (editor.js: új doboz növekedése).
+export function boxSizeForLabel(node, width, height) {
+  if (node.backgroundMode === "free") return {width: width + 2 * freeLabelPadding, height: height + 2 * freeLabelPadding};
+  if (!labelRatios[displayShape(node.shape)]) return {width: width / (1 - 2 * labelMarginRatio), height: height / (1 - 2 * labelMarginRatio)};
+  const [widthRatio, heightRatio] = shapeLabelRatios(node.shape);
+  return {width: (width + 16) / widthRatio, height: (height + 12) / heightRatio};
+}
 export function labelArea(node) {
   if (node.backgroundMode === "free") return {width: Math.max(12, node.width - 2 * freeLabelPadding), height: node.height - 2 * freeLabelPadding};
   if (!labelRatios[displayShape(node.shape)]) {
     const margin = boxLabelMargin(node);
-    return {width: Math.max(12, node.width - 2 * margin), height: node.height - 2 * margin};
+    return {width: Math.max(12, node.width - 2 * margin.x), height: node.height - 2 * margin.y};
   }
   const [widthRatio, heightRatio] = shapeLabelRatios(node.shape);
   return {width: Math.max(12, node.width * widthRatio - 16), height: node.height * heightRatio - 12};
@@ -1427,12 +1441,14 @@ export const nameStyle = {size: 13, line: 17, gap: 4};
 // Előnézetes (linkes) dobozon a doboz fölött a link felirata áll: a név fölötte, `lift` képponttal feljebb
 // (Rendering.swift nameLayout).
 export const previewNameLift = 20;
-// `rank`: példány sorszáma a csoportjában (a szerkesztő számolja; 0: nincs jel). Alapértelmezése a tárolt `no`.
-export function nameLayout(node, rank = node?.instance ? node.no : 0) {
+// `rank`: példány jele: {total, rank} – hány példány van, és ez hányadik (a szerkesztő számolja; null: nincs jel).
+// Alapértelmezése a tárolt `no`-ból becsült jel: csak helyfoglaláshoz (rendezés, a lap határa).
+const roughRank = node => node?.instance && node.no ? {total: node.no, rank: node.no} : null;
+export function nameLayout(node, rank = roughRank(node)) {
   if (node?.type !== "box" && node?.type !== "preview") return null;
   const name = (node.name ?? "").trim(), note = (node.nameNote ?? "").trim() || null;
-  // Példány: a név után halványan a sorszáma, zárójelben (Rendering.swift nameLayout).
-  const marker = node.list != null ? (node.list ? "[]" : "{}") : node.type === "box" && rank ? "(" + rank + ")" : null;
+  // Példány: a név után halványan [összes/sorszám] (Rendering.swift nameLayout).
+  const marker = node.list != null ? (node.list ? "[]" : "{}") : node.type === "box" && rank ? "[" + rank.total + "/" + rank.rank + "]" : null;
   if (!name && !marker && !note) return null;
   const display = [note, name, marker].filter(Boolean).join(" ");
   const rows = wrapRuns([{text: display, format: undefined}], Math.max(24, node.width - 8), false, letterMeasure(nameStyle.size, true, false));

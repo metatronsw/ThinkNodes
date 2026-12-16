@@ -25,11 +25,11 @@ import {justifyRows, justifyShifts} from "./justify.js?v=7";
 import {forfeitNodes, liveConnection, rebaseEntity, rebaseWorksheet, scopedChange} from "./collaboration.js?v=23";
 import {worksheetLink, linkIcons, openExternalLink} from "./links.js";
 import {indentLines} from "./text-indent.js?v=1";
-import {centeringShift, commandGhost, commandRows as listCommandRows, completeCommand, duplicateGroups, isolatedBoxes, linesOf, objectKinds, objectsOfKind, parseCommand, shiftSheet, shortestPaths} from "./commands.js?v=14";
+import {centeringShift, commandGhost, commandRows as listCommandRows, completeCommand, duplicateGroups, isolatedBoxes, linesOf, objectKinds, objectsOfKind, parseCommand, shiftSheet, shortestPaths} from "./commands.js?v=15";
 import {youtubeCommand, youtubeEmbedURL, youtubeID, youtubeListen, youtubeOrigin, youtubeThumbURL} from "./youtube.js?v=4";
-import {hopSplit, isRoutedType, orthoRoute, orthoBox, circuitRoute, splitOrthoPath, lineBundles as bundlesOf, bundleShape, displayShape, useWorksheetGeometry, visibleComment, outsideTextBoxes, commentText, automaticBorder, automaticGridColor, defaultGridSpacing, anchorBox, anchoredBox, placedBox, edgeEndpoint, edgeGeometry, wireHeads, reverseWidth, wireRoutes, edgeInRectangle, edgePaint, labelLayout, editLabelLayout, sourceLabelLayout, limit, linkCaption, nameLayout, nameStyle, previewNameLift, fitCaption, textWidth, isMonospaceFont, lineAppearances, lineTypes, maximumLineWidth, isDataLink, isGridType, isStructureFileNode, plugPath, plugTransform, polygonVertices, selectionOutline, shapeDistance, shapeGeometry, shapeLabelRatios, labelArea, capsuleVertices, junctionLabelPlacement, freeLabelPadding, shapes, taperedArc, lineSize, wireLabelLayout, wireLabelExtent, bundleLook, arrowLength} from "./geometry.js?v=76";
+import {hopSplit, isRoutedType, orthoRoute, orthoBox, circuitRoute, splitOrthoPath, lineBundles as bundlesOf, bundleShape, displayShape, useWorksheetGeometry, visibleComment, outsideTextBoxes, commentText, automaticBorder, automaticGridColor, defaultGridSpacing, anchorBox, anchoredBox, placedBox, edgeEndpoint, edgeGeometry, wireHeads, reverseWidth, wireRoutes, edgeInRectangle, edgePaint, labelLayout, editLabelLayout, sourceLabelLayout, limit, linkCaption, nameLayout, nameStyle, previewNameLift, fitCaption, textWidth, isMonospaceFont, lineAppearances, lineTypes, maximumLineWidth, isDataLink, isGridType, isStructureFileNode, plugPath, plugTransform, polygonVertices, selectionOutline, shapeDistance, shapeGeometry, shapeLabelRatios, labelArea, capsuleVertices, junctionLabelPlacement, boxSizeForLabel, shapes, taperedArc, lineSize, wireLabelLayout, wireLabelExtent, bundleLook, arrowLength} from "./geometry.js?v=77";
 
-import {ancestors, layerOrder, overlapFraction} from "./containers.js?v=33";
+import {ancestors, layerOrder, overlapFraction} from "./containers.js?v=34";
 import {glowFilter, glowId, glowMargin, glowVNode} from "./glow.js?v=3";
 import {actLimit, actLog, boxLimits, fitBoxSize, frameAttributes, liveFrames, liveSlots, pageCost, validAct, validSelector} from "./web-live.js?v=6";
 import {captureFrame, forgetStoredPreviews, rasterize, selfContained} from "./web-snapshot.js?v=4";
@@ -2504,10 +2504,10 @@ createApp({
     }
     function layoutJob(kind, request, onProgress, text = JSON.stringify(request)) {
       if (typeof Worker === "undefined") {
-        return {cancel() {}, promise: import("./layout-task.js?v=15").then(module => module.layoutTask(kind, JSON.parse(text), {progress: onProgress}))};
+        return {cancel() {}, promise: import("./layout-task.js?v=16").then(module => module.layoutTask(kind, JSON.parse(text), {progress: onProgress}))};
       }
       if (!layoutWorker) {
-        layoutWorker = new Worker(new URL("./layout-worker.js?v=15", import.meta.url), {type: "module"});
+        layoutWorker = new Worker(new URL("./layout-worker.js?v=16", import.meta.url), {type: "module"});
         layoutWorker.onmessage = ({data}) => {
           const job = layoutJobs.get(data.id);
           if (!job) return;
@@ -3986,13 +3986,13 @@ createApp({
     });
     const instanceSiblings = node => node.instance ? (instanceGroups.value.get(node.instance) ?? []).filter(other => other.id !== node.id) : [];
     const nextInstanceNo = group => Math.max(0, ...(instanceGroups.value.get(group) ?? []).map(node => node.no ?? 0)) + 1;
-    // A név utáni sorszám: a doboz helye a csoportjában a létrehozás sorrendjében (a tárolt `no` csak a sorrendet adja,
-    // törléskor nem íródik át), így mindig 1..N. Egyedül maradt példányon nincs jel.
+    // A név utáni jel ([összes/sorszám]): a sorszám a doboz helye a csoportjában a létrehozás sorrendjében (a tárolt `no`
+    // csak a sorrendet adja, törléskor nem íródik át), így mindig 1..N. Egyedül maradt példányon nincs jel.
     const instanceRanks = computed(() => {
       const ranks = new Map();
       for (const members of instanceGroups.value.values()) {
         if (members.length < 2) continue;
-        [...members].sort((a, b) => (a.no ?? 0) - (b.no ?? 0)).forEach((node, index) => ranks.set(node.id, index + 1));
+        [...members].sort((a, b) => (a.no ?? 0) - (b.no ?? 0)).forEach((node, index) => ranks.set(node.id, {total: members.length, rank: index + 1}));
       }
       return ranks;
     });
@@ -6141,9 +6141,10 @@ createApp({
       if (inspector.value?.kind === "node" && !nodeMap.value.has(inspector.value.id)) inspectNothing();
     }
 
-    // Vonalvég kötése: Ctrl-lal (a húzás végéig nyomva) a dobozon belül (arányos hely, élő weboldalon az oldal eleme),
-    // nélküle a doboz széle. Húzás közben a Ctrl váltása azonnal újraszámolja a véget (`modifiers`).
-    const insideBinding = () => ctrl.value;
+    // Vonalvég kötése: alapból a dobozon belül (arányos hely, élő weboldalon az oldal eleme), Ctrl-lal (a húzás végéig
+    // nyomva) a doboz széle (2026-12-16 óta; előtte fordítva). Húzás közben a Ctrl váltása azonnal újraszámolja a véget
+    // (`modifiers`).
+    const insideBinding = () => !ctrl.value;
     function snap(point, exclude, releaseFrom, inside) {
       const padding = 8 / zoomScale.value, band = 18 / zoomScale.value;
       const node = orderedNodes.value.findLast(node => {
@@ -6155,7 +6156,7 @@ createApp({
         if (shapeDistance(drawn, point, pad) > 1) return false;
         // Konténer, amiben van doboz: csak a széle körüli sávban cél. A belsejében a nyíl a benne lévő dobozokra ugrik
         // (vagy szabadon áll), így a belső dobozból kifelé és a kívülről befelé húzott nyíl sem ragad a konténerre.
-        // Kötés a dobozon belül (Ctrl-lal: szabad hely vagy az élő oldal eleme): a konténer belseje is cél; Ctrl nélkül a
+        // Kötés a dobozon belül (Ctrl nélkül: szabad hely vagy az élő oldal eleme): a konténer belseje is cél; Ctrl-lal a
         // belsejében a nyíl szabadon áll.
         if (!containerIDs.value.has(node.id) || node.id === releaseFrom || insideBinding()) return true;
         return shapeDistance(drawn, point, -Math.min(band, drawn.width / 4, drawn.height / 4)) > 1;
@@ -6562,11 +6563,11 @@ createApp({
       }
       const target = snap(point, opposite, releaseFrom, inside);
       if (inside && !target) return {point, blocked: "A dobozon belül egy belső dobozt válassz."};
-      // Kötés a dobozon belül (Ctrl-lal; elengedéskor a Ctrl állapota számít, húzás közben váltva azonnal látszik): élő
+      // Kötés a dobozon belül (Ctrl nélkül; elengedéskor a Ctrl állapota számít, húzás közben váltva azonnal látszik): élő
       // (futó) .web doboz fölött a vég az oldal alatta lévő eleméhez kötődik – nagy elemen (kártya, kép, blokk: legalább
       // 80×40 képpont) a mutató helyén, az elemen belüli arányos helyen (`anchor` + `at`), kisebben (gomb, link, mező) az
       // elem közepén; más dobozon, statikus képes webdobozon, vagy ha nincs elem a mutató alatt, a mutató helyén rögzül a
-      // dobozon belül (`at`). Ctrl nélkül a hagyományos kötés: a doboz széle. Csomóponton nincs belső hely.
+      // dobozon belül (`at`). Ctrl-lal a hagyományos kötés: a doboz széle. Csomóponton nincs belső hely.
       const binding = insideBinding() && !isJunction(nodeMap.value.get(target?.node));
       const anchor = pickAnchor(binding ? target?.node : null, point);
       if (target?.node && anchor) {
@@ -6586,7 +6587,7 @@ createApp({
       return target ?? {point: gridPoint(point)};
     }
 
-    // `direct`: az egyedül kijelölt doboz jobb alsó fogója (Alt nélkül).
+    // `direct`: az egyedül kijelölt doboz sarokfogói (Alt nélkül).
     function pressCorner(event, node, sx, sy, direct = false) {
       if (readOnly) return;
       finishField();
@@ -8098,7 +8099,7 @@ createApp({
     }
 
     function modifiers(event) {
-      // A Ctrl váltása húzás közben (vonal, vonalvég): a vég azonnal a doboz szélére ugrik, vagy vissza a mutatóhoz.
+      // A Ctrl váltása húzás közben (vonal, vonalvég): lenyomva a vég a doboz szélére ugrik, felengedve vissza a mutatóhoz.
       // Macen a ⌘ (macCommand; a vászon egéreseményeiben a ctrlKey már átfordítva érkezik).
       // A belső, összerakott események (updatePointer({… ctrlKey: ctrl.value})) metaKey nélkül jönnek: azoknál a ctrlKey.
       const control = macCommand && "metaKey" in event ? event.metaKey : event.ctrlKey;
@@ -8111,7 +8112,7 @@ createApp({
     }
     function clearModifiers() { ctrl.value = false; alt.value = false; shift.value = false; panning.value = false; }
     // A Ctrl / Alt kurzora a dobozon, vonalon és szövegsoron: csak a mutató alatti elem kap inline kurzort (célkereszt,
-    // másolás, szöveg). Korábban a vászon osztályához kötött CSS-szabályok a lap minden dobozát és vonalát érintették, és a
+    // másolás, Shift + Alt: példány, szöveg). Korábban a vászon osztályához kötött CSS-szabályok a lap minden dobozát és vonalát érintették, és a
     // Ctrl lenyomása p1000-en ~70 ms stílusszámolás volt (a Ctrl+Z és a Ctrl+húzás előtt, 2026-12-07; app.css).
     // Alt alatt a vonal végpontfogantyúja nem fog egeret (alatta a doboz Alt+húzással másolható): csak az a fogantyú kapja
     // meg, amely fölé a mutató ér, és az Alt felengedéséig úgy marad. A vászon osztályához kötött CSS-szabály mind a
@@ -8135,7 +8136,9 @@ createApp({
         else {
           element = target.closest(".node, .node-html");
           if (element?.classList.contains("occupied")) element = null;
-          cursor = "copy";
+          // Shift + Alt: a másolat példány lesz (commitInsertion) – más kurzor, mint a sima másolásé.
+          const id = shift.value && (element?.dataset?.node ?? element?.dataset?.nodePart);
+          cursor = id && canInstance(nodeMap.value.get(id)) ? "alias" : "copy";
         }
       }
       if (cursorElement && cursorElement !== element) cursorElement.style.removeProperty("cursor");
@@ -8143,7 +8146,7 @@ createApp({
       if (element && element.style.cursor !== cursor) element.style.cursor = cursor;
     }
     // A rajzolás után: a Vue stílusfrissítése (pl. a húzás `cursor: move`-ja) ne írja felül.
-    watch([ctrl, alt, gesture], modifierCursor, {flush: "post"});
+    watch([ctrl, alt, shift, gesture], modifierCursor, {flush: "post"});
     function trackHover(event) {
       hoverTarget = event.type === "pointerleave" ? null : event.target;
       if (ctrl.value || alt.value || cursorElement || passedHandles.size) modifierCursor();
@@ -8602,12 +8605,11 @@ createApp({
     // alá nem megy, setGrowWidth), a bal széle helyben marad, így jobbra nő; írás közben a szerkesztő egyenközű betűjéhez, a végén a
     // megjelenített szöveghez mérve. Az első sortörés után a szélesség marad.
     function lineWidthFor(node, text, monospace) {
-      const [ratio] = shapeLabelRatios(node.shape), size = Math.round(node.fontSize ?? 16);
+      const size = Math.round(node.fontSize ?? 16);
       const shown = node.uppercase && !monospace ? text.toLocaleUpperCase("hu") : text;
       const need = textWidth(shown, size, {monospace: monospace || isMonospaceFont(fontFamily(node.font))});
-      // Keret nélkül a margó oldalanként 1 egység (labelArea), egyébként 8 és egy kis ráhagyás, a forma arányában.
-      const outer = node.backgroundMode === "free" ? need + 2 * freeLabelPadding : (need + 24) / (ratio || 1);
-      return Math.min(boxLimits.side, Math.max(boxLimits.width, Math.ceil(outer)));
+      // A margó a címketerületé (geometry.js labelArea), egy kis ráhagyással.
+      return Math.min(boxLimits.side, Math.max(boxLimits.width, Math.ceil(boxSizeForLabel(node, node.backgroundMode === "free" ? need : need + 4, 0).width)));
     }
     // Az új doboz kezdeti szélessége alá nem megy (a doboz aránya nem ugrik át): csak akkor nő, ha a sor nem fér el.
     function setGrowWidth(node, width) {
@@ -8620,6 +8622,18 @@ createApp({
     function growToLine(node, text) {
       if (text.includes("\n")) { codeEdit.grow = false; return; }
       setGrowWidth(node, lineWidthFor(node, text, markdownSource.value));
+    }
+    // Új doboz sorai: amíg a létrehozás utáni első írás tart, a doboz lefelé annyit nő, hogy minden sor görgetés nélkül
+    // látsszon (a teteje helyben marad; sor törlésekor visszahúzódik, a kezdeti magasság alá nem megy). Meglévő doboz
+    // szerkesztésekor a magasság nem változik.
+    function growToRows(node, made) {
+      if (node.fitText) return false;
+      const rows = made.rows.reduce((sum, row) => sum + row.step + row.gap, 0);
+      const height = Math.min(boxLimits.side, Math.max(codeEdit.growHeight, Math.ceil(boxSizeForLabel(node, 0, rows + 1).height)));
+      if (height === node.height) return false;
+      node.position = {...node.position, y: codeEdit.growTop + height / 2};
+      node.height = height;
+      return true;
     }
     function stopTextEdit() {
       const id = textEdit.value;
@@ -8873,7 +8887,9 @@ createApp({
         if (!node) return;
         if (codeEdit.grow) growToLine(node, text);
         const source = markdownSource.value;
-        const made = editLabelLayout(node, text, node.textFlow !== false ? flowObstacles.value.get(node.id) ?? [] : [], {source});
+        const layRows = () => editLabelLayout(node, text, node.textFlow !== false ? flowObstacles.value.get(node.id) ?? [] : [], {source});
+        let made = layRows();
+        if (codeEdit.growRows && growToRows(node, made)) made = layRows();
         const tokens = highlightTokens(text, "md") ?? [];
         el.classList?.toggle("md-source", source);
         // Keret nélküli illesztett szöveg: a betűk mind kiférnek, de a sorköz (1,25 em) a dobozon túlnyúlik – a keret ne
@@ -9283,7 +9299,7 @@ createApp({
         },
         onVnodeMounted: ({el}) => {
           Object.assign(codeEdit, {el, id: node.id, ext, code, coloured, box, text, nodes: null, lines: null, undo: [], redo: [], kind: null, stamp: 0, composing: false, goalX: null,
-            grow: box && growNext === node.id, growLeft: node.position.x - node.width / 2, growWidth: node.width});
+            grow: box && growNext === node.id, growRows: box && growNext === node.id, growTop: node.position.y - node.height / 2, growHeight: node.height, growLeft: node.position.x - node.width / 2, growWidth: node.width});
           growNext = null;
           renderCodeEdit();
           el.focus({preventScroll: true});
@@ -9741,6 +9757,8 @@ createApp({
           onKeydown: e => {
             e.stopPropagation();
             if (e.key === "Enter" && !e.isComposing && (!e.shiftKey || single)) { e.preventDefault(); e.target.blur(); return; }
+            // Esc: vége az írásnak, a beírt szöveg megmarad – mint a doboz szövegénél (codeEditKey).
+            if (e.key === "Escape" && !e.isComposing) { e.preventDefault(); e.target.blur(); return; }
             // Változatlan mezőben a Ctrl/Cmd+Z (Shift-tel: újra) a lapé: új vonal után a felirat mezője kap fókuszt, és a
             // visszavonás eddig a mezőben maradt, a vonal megmaradt (2026-12-07).
             if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === "z" && !inlineTyped && e.target.value === (item[key] || "")) {
@@ -9804,7 +9822,7 @@ createApp({
     // A doboz neve (docs/node-types.md „Név”): SVG-szöveg a doboz fölött, mindig középre zárva (mint a fájlnév);
     // struktúra-konténernél utána halvány [] / {} jel (Rendering.swift nameSVG).
     function renderBoxName(node, drawn) {
-      const layout = nameLayout(drawn, instanceRanks.value.get(node.id) ?? 0);
+      const layout = nameLayout(drawn, instanceRanks.value.get(node.id) ?? null);
       if (!layout) return null;
       const [x, anchor] = [0, "middle"];
       const count = layout.lines.length;
@@ -10260,7 +10278,7 @@ createApp({
     let structureTypeColors = null;
     function loadStructureModule() {
       structureLoading ??= Promise.all([
-        import("./structure-boxes.js?v=26"),
+        import("./structure-boxes.js?v=27"),
         fetch("/structure-types.json", {cache: "no-cache"}).then(response => response.json()).catch(() => ({})),
       ]).then(([module, types]) => {
         structureTypeColors = {...module.defaultTypeColors, ...(types?.types ?? {})};
@@ -11936,7 +11954,7 @@ createApp({
     // ezek is sávok. A szín soronként nem válik szét: az első soré. Írás közben az adott szövegnek nincs sávja.
     function outsideTextBars(node, drawn, commentEditing) {
       const bars = [], draw = (key, lines, ink) => { const d = textLinesPath(lines); if (d) bars.push(h("path", {key, class: "node-text-bars", d, fill: ink, "fill-opacity": textLinesOpacity, "pointer-events": "none"})); };
-      const name = isBox(node) && nameEdit.value !== node.id ? nameLayout(drawn, instanceRanks.value.get(node.id) ?? 0) : null;
+      const name = isBox(node) && nameEdit.value !== node.id ? nameLayout(drawn, instanceRanks.value.get(node.id) ?? null) : null;
       if (name) {
         const top = index => -drawn.height / 2 - nameStyle.gap - (name.lines.length - 1 - index) * nameStyle.line - 4 - name.lift;
         draw("name-bars", name.lines.map((text, index) => ({text, size: nameStyle.size, weight: 600, anchor: "middle", x: 0, y: top(index),
@@ -12190,27 +12208,27 @@ createApp({
         ...(layered ? [] : nodeHandles(drawn, ui)),
       ]);
     }
-    // A doboz átméretező fogói: Alt lenyomva a négy sarokban; egyedül kijelölt dobozon a jobb alsó sarokban.
+    // A doboz átméretező fogói a négy sarokban: Alt lenyomva mind látszik; egyedül kijelölt dobozon az, amelyikhez közel a mutató.
     function nodeHandles(drawn, ui) {
       const node = drawn, junction = isJunction(node);
       return [
         ...(ui.resize && gesture.value?.type !== "rectangle" && !ui.occupied
           ? [[-1,-1], [1,-1], [1,1], [-1,1]].map(([sx, sy]) => resizeHandle(sx*drawn.width/2, sy*drawn.height/2, {
               cursor: sx === sy ? "nwse-resize" : "nesw-resize", onPointerdown: e => pressCorner(e, node, sx, sy)})) : []),
-        // Egyedül kijelölt doboz: a jobb alsó sarka billentyű nélkül is fogható (átméretezés, mint Alt+húzással); a fogó
-        // látszik, a fogható terület a jelnél nagyobb.
-        // Alt lenyomva az Alt+húzásos fogók látszanak (a mutató alatti dobozon), ez a fogó nem.
+        // Egyedül kijelölt doboz: a sarkai billentyű nélkül is foghatók (átméretezés, mint Alt+húzással); a fogható
+        // terület a jelnél nagyobb.
+        // Alt lenyomva az Alt+húzásos fogók látszanak (a mutató alatti dobozon), ezek nem.
         ...(ui.single && !ui.resize && !alt.value && !junction && !ui.occupied && !ui.texting && !ui.editing && gesture.value?.type !== "rectangle"
           && !(gesture.value?.type === "move" && gesture.value.moved) ? (() => {
             // A fogó csak akkor látszik, ha a mutató a sarok közelében van (app.css .node-grip-hit:hover + .node-grip).
-            const k = zoomScale.value, reach = 14 / k, x = drawn.width / 2, y = drawn.height / 2;
-            return [
-              h("rect", {key: "grip-hit", "data-editor-only": "", class: "node-grip-hit", x: x - reach, y: y - reach, width: 2 * reach, height: 2 * reach,
+            const k = zoomScale.value, reach = 14 / k;
+            return [[-1,-1], [1,-1], [-1,1], [1,1]].flatMap(([sx, sy]) => { const x = sx * drawn.width / 2, y = sy * drawn.height / 2; return [
+              h("rect", {key: "grip-hit" + sx + sy, "data-editor-only": "", class: "node-grip-hit", x: x - reach, y: y - reach, width: 2 * reach, height: 2 * reach,
                 // "dom" rajzoló: a fogható terület nem festődik (kitöltés nélkül, `pointer-events: all`), így kicsinyítve sem
                 // növeli a doboz festési egységének határát (lásd renderNode: rögzítő pontok).
-                fill: "none", "pointer-events": "all", cursor: "nwse-resize", onPointerdown: e => pressCorner(e, node, 1, 1, true)}),
-              resizeHandle(x, y, {key: "grip", class: "node-grip", "pointer-events": "none"}),
-            ];
+                fill: "none", "pointer-events": "all", cursor: sx === sy ? "nwse-resize" : "nesw-resize", onPointerdown: e => pressCorner(e, node, sx, sy, true)}),
+              resizeHandle(x, y, {key: "grip" + sx + sy, class: "node-grip", "pointer-events": "none"}),
+            ]; });
           })() : []),
       ];
     }
@@ -12257,11 +12275,11 @@ createApp({
       };
     }
 
-    // Átméretező fogó a téma szerint (graphics.handle, ennek híján: Liquid Glass – kör, szabadkézi – telt pötty,
-    // tervrajz – rombusz, üveg – lekerekített négyzet, alap – négyzet). Nagyítástól független méretű; a színét az app.css adja.
+    // Átméretező fogó: korong minden témában (szabadkézi témában telt pötty; a téma a `graphics.handle`-lel mást is kérhet).
+    // Nagyítástól független méretű; a színét az app.css adja.
     function resizeHandle(x, y, attributes) {
-      const k = zoomScale.value, r = 5 / k, {glass, grid} = graphics.value;
-      const kind = graphics.value.handle ?? (liquid() ? "circle" : sketching() ? "dot" : grid === "drafting" ? "diamond" : glass ? "rounded" : "square");
+      const k = zoomScale.value, r = 5 / k;
+      const kind = graphics.value.handle ?? (sketching() ? "dot" : "circle");
       const common = {"data-editor-only": "", ...attributes, class: ["node-handle", "handle-" + kind, attributes.class], "stroke-width": 1.4 / k};
       if (kind === "circle" || kind === "dot") return h("circle", {...common, cx: x, cy: y, r: r * 1.1});
       if (kind === "diamond") return h("path", {...common, d: `M${x} ${y - r * 1.3}L${x + r * 1.3} ${y}L${x} ${y + r * 1.3}L${x - r * 1.3} ${y}Z`});
@@ -13990,6 +14008,8 @@ createApp({
       if (active?.type === "rectangle") return "crosshair";
       if (active?.type === "move") return active.locked || (perfOptions.shield && !active.moved) ? undefined : "move";
       if (active?.moved && !active.locked && !active.waiting) {
+        // Alt + húzás: sima másolat; Shift is nyomva: példány (elengedéskor a Shift állapota számít, commitInsertion).
+        if (active.type === "clone" && shift.value && canInstance(nodeMap.value.get(active.nodeID))) return "alias";
         return ["move", "batch", "clone", "text", "split"].includes(active.type) ? "move" : "grabbing";
       }
       return panning.value ? "grabbing" : undefined;
@@ -14330,6 +14350,9 @@ createApp({
     // elrendezés lehet egyszerű sorlista is (= `rows`). A leíró csoportjaiba tartozó gombok egy lenyíló gombbá állnak
     // össze. `actions`: a panelen nem szereplő műveletek gombjai (Törlés, Ping …). Egy sor eleme: gomb vagy
     // {group, buttons}; ami az objektumon éppen nem érvényes, kimarad.
+    // Általános szabály (2026-12-16): egy menüsorban legfeljebb 6 gomb áll; ami nem fér ki, új sorba kerül.
+    const menuColumns = 6;
+    const menuRows = row => Array.from({length: Math.ceil(row.length / menuColumns)}, (_, i) => row.slice(i * menuColumns, (i + 1) * menuColumns));
     function quickRows(panels, type, actions) {
       const groups = quickLayout.groups ?? {};
       const entry = quickLayout.layouts?.[type] ?? quickLayout.layouts?.["*"] ?? {};
@@ -14377,7 +14400,7 @@ createApp({
           main[row] = [...(main[row] ?? []), {group: "more", buttons}];
         }
       }
-      return {main, opposite: resolve(spec.opposite)};
+      return {main: main.flatMap(menuRows), opposite: resolve(spec.opposite).flatMap(menuRows)};
     }
     // A gyors eszközökben minden gomb egyforma (a panel saját elrendezéséből kiemelt gombok, pl. az igazítás, is), a
     // színválasztó listája pedig rögzített rétegként nyílik.
@@ -14429,7 +14452,8 @@ createApp({
           ...groupTrigger(name)},
           [...face, h("span", {class: "quick-flyout-mark", "aria-hidden": "true"})]),
         open ? h("div", {class: ["quick-flyout-list", "open-" + mode], role: "group", "aria-label": label,
-          style: mode === "grid" ? {gridTemplateColumns: "repeat(" + Math.max(1, group.columns ?? 3) + ", 32px)"} : undefined,
+          style: mode === "grid" || (mode === "row" && buttons.length > menuColumns)
+            ? {display: "grid", gridTemplateColumns: "repeat(" + (mode === "grid" ? limit(group.columns ?? 3, 1, menuColumns) : menuColumns) + ", 32px)"} : undefined,
           onVnodeMounted: place, onVnodeUpdated: place, onClick: () => { openFlyout.value = null; }}, buttons.map(quickButton)) : null,
       ]);
     }
@@ -14606,9 +14630,9 @@ createApp({
       return h("div", {class: "quick-tools", "data-effects": graphics.value.effects, role: "toolbar", "aria-label": "Gyors eszközök",
         style: {left: open.x + "px", top: open.y + "px"}, onVnodeMounted: fit, onVnodeUpdated: fit,
         onPointerdown: stop, onDblclick: stop, onContextmenu: event => { event.preventDefault(); event.stopPropagation(); }}, [
-        main.length ? h("div", {class: "quick-tools-above"}, block(main)) : null,
+        main.length ? h("div", {class: "quick-tools-above panel"}, block(main)) : null,
         list,
-        opposite.length ? h("div", {class: "quick-tools-opposite"}, block(opposite)) : null,
+        opposite.length ? h("div", {class: "quick-tools-opposite panel"}, block(opposite)) : null,
       ]);
     }
 

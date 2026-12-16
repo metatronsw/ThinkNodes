@@ -196,17 +196,22 @@ private extension Shape {
     }
 }
 
-/// A doboz szövegének területe (címketerület): téglalapon (lekerekített, téglalap) oldalanként `boxLabelMargin` (minden
-/// irányban ugyanannyi, a mérettől függetlenül: 10, középre igazított szövegnél 12; kísérleti, 2026-12-10), más formán a forma aránya, oldalanként 8 / 6 egység
+/// A doboz szövegének területe (címketerület): téglalapon (lekerekített, téglalap) oldalanként `boxLabelMargin` (két oldalt
+/// a szélesség, fent és lent a magasság 5%-a; struktúra-konténeren fix 10 / 12), más formán a forma aránya, oldalanként 8 / 6 egység
 /// margóval. Keret nélküli dobozon (se keret, se háttér) a forma nem számít, a szöveg a dobozt oldalanként 1 egységnyi
 /// margóval tölti ki (geometry.js labelArea).
 package let freeLabelPadding = 1.0
-package func boxLabelMargin(_ node: Idea) -> Double { node.alignment == .center ? 12 : 10 }
+package let labelMarginRatio = 0.05
+package func boxLabelMargin(_ node: Idea) -> (x: Double, y: Double) {
+    if node.list == nil && node.structure == nil { return (node.width * labelMarginRatio, node.height * labelMarginRatio) }
+    let margin = node.alignment == .center ? 12.0 : 10.0
+    return (margin, margin)
+}
 package func labelArea(_ node: Idea) -> (width: Double, height: Double) {
     if node.backgroundMode == .free { return (max(12, node.width - 2 * freeLabelPadding), node.height - 2 * freeLabelPadding) }
     if node.shape == .rounded || node.shape == .rectangle {
         let margin = boxLabelMargin(node)
-        return (max(12, node.width - 2 * margin), node.height - 2 * margin)
+        return (max(12, node.width - 2 * margin.x), node.height - 2 * margin.y)
     }
     let (widthRatio, heightRatio, _) = node.shape.labelRatios
     return (max(12, node.width * widthRatio - 16), node.height * heightRatio - 12)
@@ -676,8 +681,8 @@ package func nameLayout(_ node: Idea) -> (lines: [String], height: Double, marke
     let name = (node.boxName ?? "").trimmingCharacters(in: .whitespaces)
     let noteText = (node.nameNote ?? "").trimmingCharacters(in: .whitespaces)
     let note: String? = noteText.isEmpty ? nil : noteText
-    // Példány: a név után halványan a sorszáma, zárójelben (geometry.js nameLayout).
-    let marker: String? = node.list.map { $0 ? "[]" : "{}" } ?? (node.type == "box" ? node.instanceNo.map { "(\($0))" } : nil)
+    // Példány: a név után halványan [összes/sorszám] (geometry.js nameLayout).
+    let marker: String? = node.list.map { $0 ? "[]" : "{}" } ?? (node.type == "box" ? node.instanceMark : nil)
     guard !name.isEmpty || marker != nil || note != nil else { return nil }
     let display = [note, name.isEmpty ? nil : name, marker].compactMap { $0 }.joined(separator: " ")
     let measure = letterMeasure(size: nameFontSize, bold: true, monospace: false)
