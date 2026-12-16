@@ -91,16 +91,13 @@ const webLiveEnabled = perfOptions.webLive !== false;
 // Élő ablakot csak a kijelölt és az interaktív doboz kap; a kijelölésből kikerült felfüggesztve marad (lásd lent), a többi
 // a képét mutatja. A felfüggesztett ablak oldala áll: animáció, képkocka-visszahívás, időzítő, videó és hang szünetel
 // (web-bridge.js `freeze`). A kijelölt fut (a saját görgetősávval görgethető is); a vászon görgetése (pásztázás, nagyítás)
-// és az objektumok mozgatása (dobozra nyomástól felengedésig) alatt a kijelölt is áll, az interaktív nem.
-// Felfüggesztett élő ablakok (docs/web-alvo-allapot-plan.md „Felfüggesztés memóriakerettel”): a kijelölésből kikerült
-// ablak a memóriában marad megállítva és **láthatóan** (nincs újratöltés, nincs képcsere; a görgetés és az aloldal
-// megmarad); újra kijelölve azonnal fut. Megnyitáskor minden élő doboz betöltődik. Korlát a betöltött ablakok becsült
-// memóriája (`webBudget` MB, alapból a gép memóriájából; ablakonként web-live.js pageCost az oldal elemszámából) – efölött
-// a legrégebben használt passzív lesz (kép). docs/web-kep-ujragondolas-plan.md.
-// `tnPerf.webSuspended`: a felfüggesztettek legnagyobb száma (alapból 24; 0 – a kijelölésből kikerült azonnal kiürül).
-const webSuspended = Number.isInteger(perfOptions.webSuspended) && perfOptions.webSuspended >= 0 && perfOptions.webSuspended <= 64 ? perfOptions.webSuspended : 24;
-const webBudget = Number(perfOptions.webBudget) > 0 ? Number(perfOptions.webBudget)
-  : Math.min(800, Math.max(200, (typeof navigator !== "undefined" && Number(navigator.deviceMemory) || 4) * 100));
+// alatt minden élő oldal áll, az objektumok mozgatása (dobozra nyomástól felengedésig) alatt az interaktív kivételével.
+// Az élő oldal egyszer töltődik be, a lap megnyitásakor (2026-12-16): a kijelölésből kikerült ablak a memóriában marad,
+// megállítva és **láthatóan** (a görgetés és az aloldal megmarad); újra kijelölve azonnal fut. Élőről csak a LIVE / PASSIVE
+// kapcsoló vált. Mérésekhez korlátozható: `tnPerf.webSuspended` (a felfüggesztettek száma), `tnPerf.webBudget` (a betöltött
+// ablakok becsült memóriája MB-ban, web-live.js pageCost) – efölött a legrégebben használt ablak kiürül.
+const webSuspended = Number.isInteger(perfOptions.webSuspended) && perfOptions.webSuspended >= 0 ? perfOptions.webSuspended : Infinity;
+const webBudget = Number(perfOptions.webBudget) > 0 ? Number(perfOptions.webBudget) : Infinity;
 // Réteg transzformja újrarétegezés nélkül. A Chrome-ban a JS-ből írt `transform` – saját rétegen (will-change) is – a teljes
 // lap újrarétegezését váltja ki (PaintArtifactCompositor::Update: a lap minden rajzelemét újra bejárja; p300-on 25–50 ms
 // képkockánként, PERF.md). Kivétel, ha az elemen transzform-animáció van: ezért a transzformot egy szüneteltetett
@@ -108,12 +105,19 @@ const webBudget = Number(perfOptions.webBudget) > 0 ? Number(perfOptions.webBudg
 // stílus közvetlen írása olcsó, ott az marad. Kapcsoló: tnPerf.steady = false (mindenhol stílus).
 const steadyAnimations = new WeakMap();
 const chromeEngine = typeof navigator !== "undefined" && /\bChrome\//.test(navigator.userAgent ?? "");
-// Safari: nagyítás / kicsinyítés közben az élő ablak helyett a doboz képe látszik (zoomLivePictures; PERF.md „Élő weboldal
-// kicsinyítés közben”). Kapcsoló: tnPerf.webZoomPicture (true / false); alapból csak Safariban (Chrome-ban nem lassú).
-const webZoomPicture = typeof perfOptions.webZoomPicture === "boolean" ? perfOptions.webZoomPicture : !chromeEngine;
-// Az interaktív (éppen használt) ablak is képre vált (2026-12-11; tnPerf.webZoomActive), amíg a felhasználó nem érintette
-// meg (kattintás, billentyű, mező): addig a kép a látott állapot (Safari, G9, lassú kicsinyítés: 37 → 59 fps).
-const webZoomActive = perfOptions.webZoomActive !== false;
+// Automatikus kép az élő weboldalról (első / elavult pillanatkép, a görgetett állapot és a kiszoruló ablak helyi képe).
+// Ideiglenesen kikapcsolva (2026-12-16, felhasználói döntés): összetett oldalnál a képkészítés a szerkesztő szálát fogja,
+// és a következő nagyítást, pásztázást akasztja. A meglévő képek megmaradnak. Vissza: tnPerf.webPictures = true.
+const webPictures = perfOptions.webPictures === true;
+// Élő weboldal a vászon mozgása közben (2026-12-16, felhasználói döntés; PERF.md „Élő weboldal használata után akadó vászon”):
+// nyugalomban minden léptékben maga az oldal látszik, kép soha nincs a helyén. Pásztázás és nagyítás közben minden élő
+// oldal áll (syncLiveRun). Safari az oldalt a szerkesztő szálán rajzolja, ezért ott léptékváltáskor:
+// - `webEffects`: az oldal elmosásai és szűrői szünetelnek (a híd `effects` üzenete);
+// - `webCover`: "color" – az oldal helyén a háttérszínével kitöltött keret; "none" – az oldal látszik.
+// A vászon megállása után `webCalm` ms-mal ablakonként állnak vissza. Kapcsolók: tnPerf.webEffects, webCover, webCalm.
+const webEffects = typeof perfOptions.webEffects === "boolean" ? perfOptions.webEffects : !chromeEngine;
+const webCover = ["none", "color"].includes(perfOptions.webCover) ? perfOptions.webCover : chromeEngine ? "none" : "color";
+const webCalm = Number.isFinite(perfOptions.webCalm) && perfOptions.webCalm >= 0 && perfOptions.webCalm <= 5000 ? perfOptions.webCalm : 400;
 const steadyEngine = perfOptions.steady !== false && chromeEngine;
 // A húzott elem saját rétege (will-change) és a mozgó vonalak rétegének állandósága motoronként. Chrome: a húzott elem
 // saját rétegen mozog (nincs újrafestés), a mozgó vonalak rétege csak a mozdulat alatt létezik. Safari: egy réteg
@@ -7506,7 +7510,7 @@ createApp({
     function zoomScaled(k) {
       if (zoomStartK === null || zoomPictured || Math.abs(k / zoomStartK - 1) < .002) return;
       zoomPictured = true;
-      if (webZoomPicture) zoomLivePictures(true);
+      suspendLive();
       preparePlainZoom(true);
       plainZoomPictures(true);
     }
@@ -7527,7 +7531,13 @@ createApp({
         if (world?.toggleAttribute && perfOptions.pauseView !== false && world.hasAttribute("data-view-moving") !== active)
           world.toggleAttribute("data-view-moving", active);
         if (active) { zoomStartK = pendingView?.k ?? view.value.k; zoomPictured = false; }
-        else { if (zoomPictured) { if (webZoomPicture) zoomLivePictures(false); plainZoomPictures(false); } zoomStartK = null; zoomPictured = false; refreshPlainLevels(); }
+        else {
+          const pictured = zoomPictured;
+          zoomStartK = null; zoomPictured = false;
+          if (pictured) plainZoomPictures(false);
+          settleLive();
+          refreshPlainLevels();
+        }
       }
       if (perfOptions.moving === "none") return;
       if (source === "zoom" && perfOptions.moving !== "all" && !graphics.value.glass) return;
@@ -11160,6 +11170,7 @@ createApp({
     // Dobozonként legfeljebb háromszor próbálkozik (hiányos kép, hiba); a visszavonás előzményébe nem kerül.
     const autoShots = new Map(), autoPending = new Set();
     async function autoSnapshot(id) {
+      if (!webPictures) return;
       const wanted = () => { const node = nodeMap.value.get(id);
         return !readOnly && online.value && liveWebNode(node) && (!node.webSnapshot || snapshotLost.has(id) || snapshotStale(node)) && liveStates.get(id) === "ready" ? node : null; };
       // A próbálkozások dobozméretenként számolódnak (átméretezés után újra készülhet kép).
@@ -11789,13 +11800,13 @@ createApp({
     // A pillanatkép horgony-helyei (a kép kísérője): változatonként egyszer kérjük le.
     const snapshotAnchors = reactive(new Map());   // doboz → {version, anchors, width, height}
     // A pillanatkép más oldalarányú, mint a doboz (a dobozt a kép készülte óta átméretezték): a kép a dobozban vágva /
-    // nagyítva látszana, ezért nem helyettesíti az élő ablakot (livePictured), és új kép készül (autoSnapshot).
+    // nagyítva látszana, ezért új kép készül (autoSnapshot).
     function snapshotStale(node) {
       const side = node?.webSnapshot ? snapshotAnchors.get(node.id) : null;
       if (!side || side.version !== node.webSnapshot || !(side.width > 0) || !(side.height > 0) || !(node.width > 0) || !(node.height > 0)) return false;
       // Böngészőben készült (gyengébb: Safariban csúnya árnyékok, hiányzó képek) pillanatkép bekapcsolt szerveres
       // raszterezésnél: a szerver újrakészíti.
-      if (serverRasterOn && !serverRasterOff && side.server === false) return true;
+      if (webPictures && serverRasterOn && !serverRasterOff && side.server === false) return true;
       return Math.abs(side.width / side.height / (node.width / node.height) - 1) > .02;
     }
     function trackSnapshot(node) {
@@ -12704,9 +12715,7 @@ createApp({
     }
     const webScaleOf = node => { const scale = Number(node.webScale); return scale >= .25 && scale <= 2 ? scale : 1; };
     const liveNodes = computed(() => orderedNodes.value.filter(liveWebNode));
-    const liveTouched = new Set();   // interaktív ablakok, amelyeket a felhasználó azóta megérintett (web-bridge.js `touched`)
     const webFrames = liveFrames({
-      onTouched: id => liveTouched.add(id),
       onActive: noteWebActivity,
       onState: (id, state) => {
         if (state === "sleep") {
@@ -12748,9 +12757,12 @@ createApp({
           deltaX: message.delta[0], deltaY: message.delta[1], deltaMode: message.mode, ctrlKey: message.ctrl, metaKey: message.meta, shiftKey: message.shift}));
       },
       onMetrics: (id, message) => {
-        refreshLocalView(id);
         liveScroll.set(id, markRaw({scroll: message.scroll, size: message.size, viewport: message.viewport}));
         if (Number.isFinite(message.elements)) liveElements.set(id, message.elements);
+        if (typeof message.color === "string" && /^rgb\(\d{1,3}, \d{1,3}, \d{1,3}\)$/.test(message.color) && liveColors.get(id) !== message.color) {
+          liveColors.set(id, message.color);
+          covered.get(id)?.style.setProperty("--web-color", message.color);
+        }
         const known = liveSizes.get(id);
         if (!known || known.size.some((value, axis) => value !== message.size[axis]) || known.viewport.some((value, axis) => value !== message.viewport[axis]))
           liveSizes.set(id, markRaw({size: message.size, viewport: message.viewport}));
@@ -12836,8 +12848,6 @@ createApp({
     // Az oldal tudja, interaktív-e: csak akkor görgethető a görgővel (web-bridge.js lockWheel – Safariban a nem interaktív
     // iframe a `pointer-events: none` ellenére is megkapta a görgőt, és görgetett).
     watch(liveActive, (now, before) => {
-      // Az érintés az interaktív szakaszé: újra interaktívvá váláskor a híd is nulláz (`touched`).
-      if (now) liveTouched.delete(now);
       if (before) webFrames.send(before, "interactive", {on: false});
       if (now) webFrames.send(now, "interactive", {on: true});
     }, {flush: "sync"});
@@ -12872,6 +12882,8 @@ createApp({
     // Csak változáskor küld (`liveFrozenNow`: az ablaknak utoljára küldött állapot).
     const liveFrozenNow = new Map();
     const liveObjectPress = ref(false);
+    // Léptékváltáskor szüneteltetett (effekt nélküli, takart) ablakok, amíg a vászon meg nem nyugszik (suspendLive, settleLive).
+    const liveUnsettled = reactive(new Set());
     const objectGestures = new Set(["move", "batch", "clone", "resize"]);
     function syncLiveRun() {
       if (!webLiveEnabled) return;
@@ -12879,7 +12891,7 @@ createApp({
       const active = liveActive.value, pressing = liveObjectPress.value || liveViewMoving.value || moving;
       for (const id of liveAwake.value) {
         if (liveStates.get(id) !== "ready") continue;
-        const still = id !== active && (pressing || !selectedLive(id) && ledLive.value !== id);
+        const still = liveViewMoving.value || liveUnsettled.has(id) || id !== active && (pressing || !selectedLive(id) && ledLive.value !== id);
         // Olyan ablak, amelyben más műveletei játszódnak le: a saját mozdulat alatt a lejátszás is áll (`pause`).
         const frozen = still && pressing && replayed.has(id) ? "pause" : still;
         if (liveFrozenNow.get(id) === frozen) continue;
@@ -12902,6 +12914,7 @@ createApp({
     // A helyek kiosztása (web-live.js liveSlots): a nézet rögzítésekor, a kijelölés és az élő dobozok változásakor –
     // mozdulat közben nem. Nincs időzítő.
     const liveUsed = new Map();                     // doboz → mikor volt utoljára kijelölve / interaktív (a felfüggesztés sorrendje)
+    const liveColors = new Map();                   // doboz → az oldal háttérszíne (a híd `metrics` üzenetéből; coverLive)
     const liveElements = new Map();                 // doboz → az oldal elemszáma (a híd `metrics` üzenetéből): a memóriabecsléshez
     const liveHidden = reactive(new Set());         // felfüggesztett ablakok, amelyek állapotáról kép készült: nem rajzolódnak
     const liveAway = ref(false);                    // (a háttérben töltött idő utáni kiürítés megszűnt: a betöltött ablak marad)
@@ -12911,6 +12924,7 @@ createApp({
       return [webFrames.frames.get(id)?.path, ...scroll.map(Math.round), node?.width, node?.height, webScaleOf(node ?? {})].join("|");
     }
     function wantsLocalView(id) {
+      if (!webPictures) return false;   // kép nélkül: a kiszoruló ablak rögtön kiürül, a doboz a meglévő képét mutatja
       const node = nodeMap.value.get(id), entry = webFrames.frames.get(id), metrics = liveScroll.get(id);
       if (!node || liveStates.get(id) !== "ready" || !entry) return false;
       // Felfüggesztés mellett (webSuspended) a kiszoruló ablakról mindig kép készül: a passzív doboz azt mutatja, amit a
@@ -12920,63 +12934,52 @@ createApp({
       const home = linkDestination(node.link)?.href;
       return (!!entry.path && !!home && entry.path !== home) || !!metrics?.scroll.some(value => Math.abs(value) > 1);
     }
-    // Safari az élő oldal saját rétegeit (backdrop-filter, filter, will-change) minden léptékváltáskor újrarajzolja (a
-    // szerkesztővel közös szálon): egy ilyen oldal kicsinyítéskor 12–20 fps, 1–2 mp-es képkockákkal (2026-12-09, G9).
-    // Ezért nagyítás / kicsinyítés közben az ablak rejtve van, és alatta a doboz képe látszik – de csak ha a kép a látott
-    // állapotot mutatja (livePictured): a látott állapot helyi képe (localViews), vagy a kezdőoldal tetején a doboz
-    // pillanatképe. A nem interaktív ablaknál a meglévő, korábbi állapotú kép is elég (zoomPicture): a friss kép csak
-    // 2,5 mp nyugalom után készül el, addig az élő oldal minden nagyítást akasztana. Az éppen használt ablak élő marad.
-    // A jelző a csomagolón (`data-zooming`, app.css), Vue-újrarajzolás nélkül.
-    const zoomHidden = new Set();
-    function livePictured(id) {
-      const node = nodeMap.value.get(id), entry = webFrames.frames.get(id), metrics = liveScroll.get(id);
-      if (!node || !entry || liveStates.get(id) !== "ready" || (liveActive.value === id && (!webZoomActive || liveTouched.has(id)))) return false;
-      const scroll = (metrics?.scroll ?? [0, 0]).map(Math.round), local = localViewOf(node);
-      if (local) return local.path === entry.path && local.scroll.map(Math.round).every((value, axis) => value === scroll[axis]);
-      const home = linkDestination(node.link)?.href;
-      return !!node.webSnapshot && !snapshotLost.has(id) && !snapshotStale(node) && entry.path === home && scroll.every(value => Math.abs(value) <= 1);
-    }
-    function zoomPicture(id) {
-      if (liveActive.value === id) return livePictured(id);
-      const node = nodeMap.value.get(id);
-      return !!node && liveStates.get(id) === "ready" && (!!localViewOf(node) || (!!node.webSnapshot && !snapshotLost.has(id) && !snapshotStale(node)));
-    }
-    function zoomLivePictures(on) {
-      // A rejtett (visibility) ablak elveszti a fókuszt: az interaktív ablak a zoom végén visszakapja.
-      let refocus = null;
-      for (const element of zoomHidden) { element.removeAttribute("data-zooming"); if (element.dataset.live === liveActive.value) refocus = liveActive.value; }
-      zoomHidden.clear();
-      if (refocus) focusLive(refocus);
-      if (!on) return;
+    // Safari az élő oldal saját rétegeit (backdrop-filter, filter, will-change) minden léptékváltáskor újrarajzolja a
+    // szerkesztővel közös szálon (1–3 mp-es képkockák). Ezért léptékváltáskor az ablakok effektjei szünetelnek, és (`webCover`)
+    // a helyükön az oldal háttérszíne áll. A vászon megállása után egyenként térnek vissza, elöl a használt és a kijelölt;
+    // közben induló pásztázás megszakítja a sort. A jelző a csomagolón van (`data-zooming`, app.css), Vue-újrarajzolás nélkül.
+    const covered = new Map();     // doboz → a takart csomagoló
+    const livePainting = id => liveParting.has(id) || plainRendering.has(id) || plainWarm.has(id) || peerRendering.has(id);
+    let settleTimer = 0;
+    function suspendLive() {
+      if (!webLiveEnabled || (webCover === "none" && !webEffects)) return;
+      clearTimeout(settleTimer);
       for (const element of canvas.value?.querySelectorAll?.(".web-live[data-live]") ?? []) {
-        if (!zoomPicture(element.dataset.live)) continue;
+        const id = element.dataset.live;
+        if (liveStates.get(id) !== "ready" || livePainting(id)) continue;
+        if (webEffects && !liveUnsettled.has(id)) webFrames.send(id, "effects", {on: false});
+        liveUnsettled.add(id);
+        if (webCover === "none" || covered.has(id)) continue;
+        element.style.setProperty("--web-color", liveColors.get(id) ?? "#fff");
         element.setAttribute("data-zooming", "");
-        zoomHidden.add(element);
+        covered.set(id, element);
       }
     }
-    // A görgetett / aloldalon álló (nem interaktív) ablak látott állapotáról tétlen pillanatban helyi kép készül (egyszer
-    // állapotonként): a következő nagyításkor is a kép látszik helyette (zoomLivePictures). Csak ahol ez a mód él (Safari).
-    // Amíg más vezeti az ablakot (ledHere), nem készül: a néző tétlen, ezért a másik minden görgetése új képet indítana
-    // (egyenként fél–egy mp a szerkesztő szálán). Az elengedés után egyszer, a végső állapotról.
-    const localPending = new Set();
-    function refreshLocalView(id) {
-      if (!webZoomPicture || localPending.has(id) || ledHere(id)) return;
-      localPending.add(id);
-      idle(2500, true).then(() => {
-        localPending.delete(id);
-        const node = nodeMap.value.get(id), entry = webFrames.frames.get(id);
-        if (!node || !entry || liveActive.value === id || liveStates.get(id) !== "ready" || liveParting.has(id) || ledHere(id) || livePictured(id)) return;
-        const home = linkDestination(node.link)?.href, metrics = liveScroll.get(id);
-        if (entry.path === home && !metrics?.scroll.some(value => Math.abs(value) > 1)) return;
-        const key = localViewKey(id);
-        if (localCaptured.get(id) === key) return;
-        localCaptured.set(id, key);
-        captureLocalView(id);
-      });
+    function restoreLive(id) {
+      if (!liveUnsettled.delete(id)) return;
+      const element = covered.get(id);
+      element?.removeAttribute("data-zooming");
+      covered.delete(id);
+      if (webEffects) webFrames.send(id, "effects", {on: true});
+      // A rejtett iframe elveszti a fókuszt: az interaktív ablak visszakapja.
+      if (element && liveActive.value === id) focusLive(id);
     }
-    watch(() => [...new Set([...peerLed, ledLive.value])].filter(Boolean), (now, before) => {
-      for (const id of before) if (!now.includes(id) && nodeMap.value.has(id)) refreshLocalView(id);
-    });
+    function settleLive(delay = webCalm) {
+      clearTimeout(settleTimer);
+      if (!liveUnsettled.size) return;
+      settleTimer = setTimeout(() => {
+        if (liveViewMoving.value || gesture.value || liveObjectPress.value) return settleLive();
+        const waiting = [...liveUnsettled];
+        restoreLive(waiting.find(id => id === liveActive.value) ?? waiting.find(selectedLive) ?? waiting[0]);
+        settleLive(100);
+      }, delay);
+    }
+    // Belépéskor és képkészítéskor az ablak nem vár; a törölt vagy újratöltődő ablak kikerül a sorból.
+    if (webLiveEnabled) {
+      watch(() => [...liveUnsettled].filter(id => liveStates.get(id) !== "ready" || livePainting(id)), ids => ids.forEach(restoreLive), {flush: "post"});
+      watch(liveActive, id => { if (id && !liveViewMoving.value) restoreLive(id); }, {flush: "post"});
+      onUnmounted(() => clearTimeout(settleTimer));
+    }
     function captureLocalView(id, parked = false) {
       const node = nodeMap.value.get(id), entry = webFrames.frames.get(id), metrics = liveScroll.get(id);
       liveParting.add(id);
@@ -13053,9 +13056,7 @@ createApp({
       // elengedéskor indul – a húzás indulása nem vár az oldal betöltésére (PERF.md 11. szabály), és a húzott doboz elemei
       // (a görgetősáv is) a mozdulat elején összegyűjtöttek maradnak (nodeElements).
       if (gesture.value && objectGestures.has(gesture.value.type)) return;
-      // LowPerformance módban csak a kijelölt (vagy interaktív) élő doboz ablaka fut, a többi a képét mutatja (2026-12-09).
-      const wanted = id => id === liveActive.value || (selected.value?.kind === "node" ? selected.value.id === id : !!batch.value?.nodes?.includes(id));
-      const nodes = benchMotionOff ? [] : lowPerformance.value ? liveNodes.value.filter(node => wanted(node.id)) : liveNodes.value, {width, height} = size.value;
+      const nodes = benchMotionOff ? [] : liveNodes.value, {width, height} = size.value;
       let awake = [];
       if (nodes.length && width && height) {
         const t = view.value, [centerX, centerY] = center(), now = performance.now();

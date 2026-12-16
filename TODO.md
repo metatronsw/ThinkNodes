@@ -106,6 +106,9 @@ Közös fájlok / .web / lomtár – hátralévő (2026-11-23):
 * A tanulmány további javaslatai (4., 6–10.) közül melyik készüljön el; a 8. (a mentési sor bontása) külön tervet kér.
 - A tanulmány mérései (Chrome-nyomkövetés, Safari, két résztvevő, szerver zárnapló); előtte szólni kell.
 
+# Élő weboldal képe (`server/Public/editor.js` `webPictures`, 2026-12-16)
+- **Bélyegkép:** `.web` doboz létrehozásakor és átméretezése után a háttérben mindig készüljön kép, hogy a külső oldaltérképen (és a lap elhagyásakor készülő bélyegképen) soha ne legyen web doboz kép nélkül. Görgetés és a belső tartalom változása után nem kell új kép (elfogadott eltérés). Ma ez ki van kapcsolva (`webPictures`); a készítése nem foghatja a vásznat (pl. a lap elhagyásakor, tétlenül vagy a szerveren).
+
 # Élő `.web` doboz követése prezentáció nélkül (`server/docs/web-kovetes-prezentacio-nelkul-plan.md`, 2026-12-15)
 * 4. fázis: eltérés jelzése (az oldal szövegének ujjlenyomata); csak ha a próbák szerint gyakori az eltérés.
 

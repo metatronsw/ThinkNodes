@@ -531,12 +531,20 @@
   // egyszer) megy a szerkesztőnek (`metrics`), a saját sáv húzása `scroll` üzenettel jön vissza. Csak a dokumentum
   // görgetése; az oldal belső görgethető elemei a sajátjukat tartják.
   let lastMetrics = "", metricsQueued = false;
+  // Az oldal háttérszíne (a törzsé, annak híján a gyökéré): a szerkesztő ezt mutatja, amikor az ablakot nem rajzolja és nincs képe.
+  function pageColor() {
+    for (const element of [document.body, document.documentElement]) {
+      const color = element ? getComputedStyle(element).backgroundColor : "";
+      if (/^rgb\(/.test(color)) return color;
+    }
+    return "rgb(255, 255, 255)";
+  }
   function tellMetrics() {
     metricsQueued = false;
     const root = document.scrollingElement ?? document.documentElement;
     // `elements`: az oldal elemszáma (kerekítve, hogy ne küldjön minden apró változásra) – a szerkesztő ebből becsüli az ablak memóriáját.
     const body = {scroll: [window.scrollX, window.scrollY], size: [root.scrollWidth, root.scrollHeight], viewport: [window.innerWidth, window.innerHeight],
-      elements: Math.ceil(document.getElementsByTagName("*").length / 250) * 250};
+      elements: Math.ceil(document.getElementsByTagName("*").length / 250) * 250, color: pageColor()};
     const key = JSON.stringify(body);
     if (key === lastMetrics) return;
     lastMetrics = key;
@@ -926,6 +934,30 @@
     for (const callback of timers) nativeTimeout(callback, 0);
   }
 
+  // --- Effektek szüneteltetése (`effects`): a vászon nagyítása közben az oldal elmosásai, szűrői és saját rétegei kikapcsolnak
+  // (Safari ezeket minden léptékváltáskor a szerkesztő szálán rajzolja újra; editor.js suspendLive). Visszakapcsoláskor az
+  // oldal `transition: all` szabálya ne animálja vissza az elmosást: az áttűnések a csere idejére tiltva.
+  const suspendedRule = "backdrop-filter: none !important; -webkit-backdrop-filter: none !important; filter: none !important; will-change: auto !important;";
+  let effectSheet = null;
+  function effects(on) {
+    if (on === !effectSheet) return;
+    const apply = body => effectSheet.replaceSync("*, *::before, *::after { " + body + " transition: none !important; }");
+    const flush = () => { if (document.body) getComputedStyle(document.body).transitionProperty; document.getAnimations?.(); };
+    try {
+      if (!on) {
+        effectSheet = new CSSStyleSheet();
+        apply(suspendedRule);
+        document.adoptedStyleSheets = [...document.adoptedStyleSheets, effectSheet];
+        return;
+      }
+      const sheet = effectSheet;
+      apply("");
+      flush();
+      effectSheet = null;
+      document.adoptedStyleSheets = document.adoptedStyleSheets.filter(other => other !== sheet);
+    } catch { effectSheet = null; }
+  }
+
   window.addEventListener("message", event => {
     if (renderer || event.source !== parent) return;
     const message = event.data;
@@ -944,6 +976,7 @@
     }
     // `pause`: a szerkesztő mozdulata alatt a lejátszás is vár.
     if (message.type === "freeze") { nativeClearTimeout(thawTimer); thawTimer = 0; freeze(message.on === true); replayPaused = message.pause === true; resumeReplay(); return; }
+    if (message.type === "effects") { effects(message.on !== false); return; }
     if (message.type === "scroll") {
       if (Array.isArray(message.to) && message.to.length === 2 && message.to.every(Number.isFinite)) window.scrollTo({left: message.to[0], top: message.to[1], behavior: "instant"});
       return;
@@ -969,6 +1002,7 @@
     if (message.type === "anchor") { anchoring = message.on === true; if (Number(message.pace) >= 16) navPace = Math.min(1000, Number(message.pace)); return; }
     if (message.type === "replay") { queueReplay(message); return; }
     if (message.type === "capture") {
+      effects(true);
       const anchors = Array.isArray(message.anchors) ? message.anchors.filter(selector => typeof selector === "string" && selector.length <= 256).slice(0, 64) : [];
       // A kép a pillanatnyi állapotról (görgetés, elrendezés); a betűk utána jönnek (első alkalommal letöltés).
       const done = async () => {

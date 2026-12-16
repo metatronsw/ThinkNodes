@@ -103,6 +103,8 @@ kapcsolós indítóra mutat; valódi GPU, 60 képkocka / mp, 2026-12-15 ellenőr
 | `idle.mjs`, `trace-idle.mjs`, `layers.mjs` | fej nélküli Chromium: csak trend és nyomkövetés, abszolút szám nem | – |
 | `safari-idle.py`, `safari-url-idle.py` | WebDriver nélkül (csak ha a Safari elöl van) / tetszőleges címek | – |
 | `safari-web-states.py`, `remote-drag.mjs` | Safari, **működési** ellenőrzés: a .web három állapota (aktív / felfüggesztett / passzív), kiszorítás képpel, Esc, képkészítés; egy Chrome-résztvevő (`remote-drag.mjs`) dobozt húz, a Safari képkockánként követi (simítás) | változik a `__webProbe` felület, a `webSuspended` vagy a mozgásüzenetek simítása |
+| `safari-web-cover.py` | Safari, **működési** ellenőrzés: nyugalomban élő oldal minden léptékben, zoom közben színes keret, egyszeri betöltés | a `suspendLive` / `settleLive` változik |
+| `safari-web-select.py LAP [tnPerf]` | Safari: élő doboz kijelölése, használata, megszüntetése álló vászonnál, majd nagyítás és visszatérés – fps, leghosszabb képkocka szakaszonként | az élő ablak útja változik |
 | `web-states-probe.mjs` | élő weboldal a vásznon – **működési** ellenőrzés (nem mérés) valódi Chrome-ban a `web-live` próbalapon: saját előnézet (a böngésző tárában, feltöltés nélkül), a három állapot (aktív / felfüggesztett / passzív, kiszorítás képpel, Esc), előadás-követés két résztvevővel | változik a `__webProbe` felület, a `webSuspended`, az előnézet tárolása vagy a próbalap (`make-data.mjs webLive`) |
 | `chrome-offline.mjs` (`TN_RETURN=1`, `TN_SEQ=1`), `safari-offline.py` | kapcsolatvesztés: DOM-változások, képbetöltések, kérések a szerver leállítása alatt és visszatérése után (a szervert kívülről kell leállítani / elindítani) | a jelenlévők sávjának osztályai (`.participants`, `.connection-lost`) változnak |
 
@@ -219,8 +221,12 @@ lenyomástól a következő kirajzolt képkockáig.
 | `cull` | `true` | `false`: a képernyőtől távoli dobozok is rajzolódnak. |
 | `contentRest` | `"html"` | `"img"`: a tartalmas dobozok (szöveg-, kód-, CSV-, táblázatfájl, grafikon) nyugalomban a szerver képét mutatják (`/api/box-svg`), élő HTML csak kijelölve / szerkesztve. Lásd „Tartalmas dobozok nyugalmi képe”. |
 | `webLive` | `true` | `false`: nincs élő weboldal a vásznon – minden .web doboz az előnézeti képet mutatja. |
-| `webSuspended` | `24` | A felfüggesztett (memóriában tartott, megállított, rejtett) .web ablakok legnagyobb száma; `0`: a kijelölésből kikerült ablak azonnal kiürül (kép). |
-| `webBudget` | a gép memóriájából | A betöltött .web ablakok becsült memóriakerete MB-ban (alapból `navigator.deviceMemory` × 100, 200–800; Safariban 400). Ablakonként 25 MB + 20 MB / 1000 elem; efölött a legrégebben használt passzív lesz. |
+| `webPictures` | `false` | `true`: az élő weboldalról magától kép készül (első / elavult pillanatkép, görgetett állapot, kiszoruló ablak). 2026-12-16 óta ideiglenesen kikapcsolva. |
+| `webCover` | Safariban `"color"`, máshol `"none"` | Léptékváltáskor az élő oldal helyén a háttérszínével kitöltött keret; `"none"`: az oldal látszik. |
+| `webEffects` | Safariban `true` | Léptékváltáskor az élő oldal elmosásai, szűrői és saját rétegei szünetelnek a megállásig. |
+| `webCalm` | `400` | A vászon megállása után ennyi ms-mal jön vissza az első élő oldal. |
+| `webSuspended` | nincs korlát | Csak méréshez: a felfüggesztett (memóriában tartott) élő ablakok legnagyobb száma; `0`: a kijelölésből kikerült azonnal kiürül. |
+| `webBudget` | nincs korlát | Csak méréshez: a betöltött élő ablakok becsült memóriakerete MB-ban (25 MB + 20 MB / 1000 elem); efölött a legrégebben használt kiürül. |
 | `motionLerp` | `true` | `false`: más felhasználó dobozmozgatása simítás nélkül, üzenetenként ugrik (a 2026-12-03 előtti működés). |
 | `rate` | – | A mozgásüzenetek üteme ms-ban ezen a kliensen (próbához; alapból a szerver `--rate` értéke). |
 | `syncCheck` | `true` | `false`: nincs szinkronellenőrzés (a lap tartalomkódja nem megy a hosszú lekérdezéssel, eltérésnél nincs csendes újratöltés). |
@@ -1463,6 +1469,8 @@ interaktív ablak is képre vált, amíg a felhasználó nem érintette meg (kat
 `touched`; görgetés és aloldal után amúgy sincs a látott állapotot mutató kép). A rejtett ablak elveszti a fókuszt: a zoom
 végén visszakapja (`focusLive`). Kapcsoló: `tnPerf.webZoomActive` (alapból be, ahol a `webZoomPicture` él: Safari).
 
+(2026-12-16 óta elavult: a képre váltást a színes keret váltotta, lent; a szkript a régi `data-zooming` képcserét vizsgálja.)
+
 Mérés: `python3 -u Tests/Perf/safari-web-zoom-active.py 2` (debug szerver tesztmódban, `TN_FRONT=1`), 2 kör:
 
 | Interaktív G9 ablak | lassú kicsinyítés | gyors kicsinyítés | p95 | leghosszabb képkocka |
@@ -1473,9 +1481,51 @@ Mérés: `python3 -u Tests/Perf/safari-web-zoom-active.py 2` (debug szerver tesz
 
 A fókusz mindhárom esetben az oldalnál maradt, az ablak interaktív maradt. Szemmel (villanás) nincs megnézve.
 
-## Élő weboldal több felhasználónál – Safari (2026-12-16, a kódból; **nincs megmérve**)
+## Élő weboldal használata után akadó vászon – Safari (2026-12-16)
 
 **Tünet (felhasználói jelzés):** munka egy élő `.web` dobozban, a kijelölés megszüntetése, majd kicsinyítés: a vászon sokáig akad.
+Az 1.97 próbája (felhasználó, éles szerver, 2026-12-16): egy felhasználóval is akad, tehát nem a közös munka a fő ok. Ezért az élő
+weboldal automatikus képkészítése (`webPictures`) ideiglenesen, a zoom közbeni képcsere csak a mérés idejére volt kikapcsolva.
+
+**Mérés** (`safari-human.py test/flexpont/kezelo_felulet 1 1 … wheel`, debug szerver, 2520×1380, vendégként, kattintás nélkül; egy felhasználó,
+futásonként 1 kör, azonos mozgás; a FlexPont lap helyi másolata, két élő oldal):
+
+| | összes akadás | leghosszabb képkocka | hol |
+|---|---|---|---|
+| kép nélkül, végig élő (a próba) – 1. / 4. futás | 23,3 / 10,3 mp | 2998 / 1818 ms | zoom közben és utána is |
+| képcserével (1.97) – 2. / 3. futás | 8,6 / 8,1 mp | 2759 / 3276 ms | a zoom sima; az utána induló pásztázás akad |
+| élő oldal nélkül, csak a képek (`webLive: false`) – 5. futás | 0,3 mp | 36 ms | sehol |
+
+(Az 1. futás elején a Safari-ablak nem volt fókuszban, és ez volt az első betöltés: a két „kép nélkül” futás szórása nagy.)
+
+**Ok:** az **élő oldal** újrarajzolása a szerkesztővel közös szálon (a hosszú képkockákban nincs szkript) – ugyanaz a jelenség, mint a G9
+oldalnál (fent). A képek nem okoznak akadást: csak képpel 0,3 mp, és képcserével a zoom sima. A képcsere csak elhalasztja a munkát: amikor
+a mozdulat után az élő ablak visszajön, egyszerre rajzolódik újra (akár 3 mp), és a már induló pásztázást fogja meg. A képkészítés ezen a
+lapon nem játszott szerepet. Hogy az oldal melyik eleme drága (elmosás, árnyék, animáció), nincs kizárással megmérve.
+
+**Háttérszál – nem lehet** (Safari 18.6, macOS 13.7, igen/nem próba): egy lefoglalt iframe a szülőlapot is megállítja, azonos címről, másik
+címről (`127.0.0.1` ↔ `localhost`) és `sandbox`-ban betöltve is, tehát az élő oldal mindig a szerkesztő szálán fut. Workerben nincs DOM.
+
+**Megoldás (felhasználói döntés, 2026-12-16):** nyugalomban minden léptékben az élő oldal látszik, egy kattintással interaktív; kép nincs a
+helyén. Pásztázás és nagyítás közben minden élő oldal áll, az interaktív is (`freeze`). Léptékváltáskor Safariban az oldal helyén a saját
+háttérszínével kitöltött keret áll (`webCover`), az oldal elmosásai és szűrői szünetelnek (`webEffects`, a híd `effects` üzenete); a vászon
+megállása után 0,4 mp-cel (`webCalm`) ablakonként jönnek vissza (`suspendLive`, `settleLive`), közben induló pásztázás ezt elhalasztja.
+Az élő oldal egyszer töltődik be: nincs memóriakeret és darabkorlát, LowPerformance módban sem ürül ki.
+
+Mérés ugyanazzal a bejárással (egy kör futásonként, nem interaktív oldalak):
+
+| | összes akadás | leghosszabb képkocka | 33 ms fölötti képkocka |
+|---|---|---|---|
+| színes keret + szüneteltetett effektek (**alap**), 2 futás | 1,3 / 0,9 mp | 195 / 114 ms (megálláskor), zoom közben 69 / 55 ms | 21 / 11 a ~1440-ből |
+| élő oldal látszik, effektek szünetelnek, 2 futás | 8,3 / 8,7 mp | 1750 / 2474 ms | 40 / 47 |
+| élő oldal látszik, minden effekt megy, 1 futás | 12,6 mp | 1503 ms | 43 |
+
+Az effektek szüneteltetése tehát önmagában kevés, a keret a döntő. Keret mellett, megállás utáni visszatéréskor nem látszott különbség
+(`safari-web-select.py`, 1-1 futás: leghosszabb 90 ms szüneteltetve, 76 ms nélküle). Álló vászonnál az asztaltérkép kijelölése, használata és a
+kijelölés megszüntetése 60 fps (leghosszabb 27 ms): a teljes oldalas elmosás mint ok nem igazolódott. Nincs megmérve: zoom az interaktív oldal
+fölött, munka közben (kattintgatás után), több felhasználóval. Működési ellenőrzés: `safari-web-cover.py`.
+
+Korábbi, a kódból levezetett javítások (1.97, több felhasználó; külön nem mérve):
 
 - A friss helyi kép csak 2,5 mp nyugalom után készül; addig a görgetett / aloldalon álló oldal élőben nagyítódott. Most a nem
   interaktív ablaknál a meglévő, korábbi állapotú kép is elég (`zoomPicture`); az éppen használt ablakra a szigorú szabály maradt (`livePictured`).

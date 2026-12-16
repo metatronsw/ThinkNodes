@@ -1,5 +1,12 @@
 # Változások
 
+## 2026-12-16 – Élő `.web` doboz: folyamatos nagyítás és pásztázás Safariban
+
+- **Nagyítás és kicsinyítés közben az élő weboldal helyén az oldal háttérszínével kitöltött keret áll** (Safari), nem kép. Amikor a vászon megáll, rögtön visszajön az élő oldal – bármilyen nagyításon használható.
+- **Pásztázás és nagyítás közben minden élő oldal megáll,** az is, amelyiket éppen használod; utána onnan folytatja.
+- **Az élő oldal egyszer töltődik be,** és betöltve marad, amíg a lap nyitva van – LowPerformance módban és sok doboznál is. Képre csak a módváltó gomb vált.
+- **Az élő oldalról egyelőre nem készül magától kép:** új `.web` doboz bélyegképéhez a fényképezőgép gomb kell.
+
 ## 2026-12-16 – Élő `.web` doboz: simább vászon közös munkánál
 
 - **Kicsinyítés élő weboldal használata után (Safari):** a kijelölés megszüntetése után a zoom azonnal a doboz meglévő képével megy, nem az élő oldallal. A kép zoom közben korábbi állapotot is mutathat; utána az élő oldal jön vissza.

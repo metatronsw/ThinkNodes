@@ -312,8 +312,9 @@ input[type="color"] { height: 37px; padding: 3px; cursor: pointer; }
   font: 600 calc(12px / var(--world-k, 1)) / 1.2 system-ui, sans-serif; white-space: nowrap; }
 /* Felfüggesztett, képre vett ablak: a memóriában marad, de nem rajzolódik (a doboz képe látszik alatta). */
 .web-live.parked { visibility: hidden; }
-/* Safari, nagyítás / kicsinyítés közben: az ablak helyett a doboz (a látott állapotot mutató) képe (editor.js zoomLivePictures). */
-.web-live[data-zooming] { visibility: hidden; }
+/* Safari, nagyítás / kicsinyítés közben: az oldal helyén a háttérszínével kitöltött keret (editor.js suspendLive). */
+.web-live[data-zooming] { background: var(--web-color, #fff); }
+.web-live[data-zooming] iframe { visibility: hidden; }
 /* Interaktív (kijelölt) élő ablak: az egér és a billentyű az oldalé; külön jelzése nincs, csak a kijelölés kerete. */
 .web-live.active { pointer-events: auto; }
 /* Az élő ablak kijelölése (editor.js LiveFrame): az ablak fölötti réteg, a doboz kijelölő keretével (saját vagy más színével). */

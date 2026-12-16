@@ -7,9 +7,9 @@ Jelölés – minden tétel ezzel kezdődik:
 ## Nyitott
 
 ### Élő `.web` közös használata (2026-12-15; `server/docs/web-kovetes-prezentacio-nelkul-plan.md`)
-+ **Lassú kicsinyítés és pásztázás élő oldal használata után, több felhasználónál, Safariban** (felhasználói jelzés 2026-12-16): három javítás elkészült (DONE.md), de a hibát nem idéztük elő és nem mértük; két felhasználóval, a Fedora szerveren ellenőrizendő (görgetett oldal, kattintás, kijelölés megszüntetése, azonnali kicsinyítés; közben a másik görget). Összevetés: `?tnPerf={"webZoomPicture":false}`.
-+ Nagyítás közben a doboz korábbi állapotú képe is látszhat (pl. aloldalon állva a kezdőoldal) – szemmel: zavaró-e a váltás.
-- Ha az élő dobozról még semmilyen kép nincs, Safariban nagyítás közben továbbra is az élő oldal látszik (lassú lehet).
++ **Lassú kicsinyítés és pásztázás élő weboldal mellett, Safariban** (felhasználói jelzés 2026-12-16; `test/flexpont/?page=kezelo_felulet`, PERF.md „Élő weboldal használata után akadó vászon”): a színes keretes megoldás helyben megmérve jó (az összes akadás 8–12 mp helyett ~1 mp). Ellenőrizendő a valódi használatban: kattintgatás az oldalon, kijelölés megszüntetése, kicsinyítés, pásztázás.
+- Az élő oldalnak nincs memóriakorlátja: sok, nagy élő oldalt tartalmazó lap memóriaigénye nincs megmérve.
+- Amíg az élő weboldal képkészítése ki van kapcsolva (`webPictures`): új élő doboznak nincs képe (bélyegkép, betöltés előtti kép, export), a meglévő kép nem frissül.
 - A követő húzása és pásztázása, miközben a másik az oldalon dolgozik, nincs megmérve (a mérés a felhasználó jelzésére vár).
 - A „Nem teljes állapot” jelzés (200-nál több művelet vagy 64 KB után későn érkezőnél) böngészőben nincs kipróbálva.
 - A szerkesztő fejlécének linkjei (pl. a × bezárás) a vászonra húzva linkdobozt hoznak létre a lapon (a `.web` próbája közben derült ki).
