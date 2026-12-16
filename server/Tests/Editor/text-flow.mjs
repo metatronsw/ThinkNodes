@@ -30,6 +30,9 @@ const setups = {
   // A szavak közti több szóköz megmarad (wrapRuns), a tördelés helyén és a sor elején nem.
   "több szóköz a szavak között": [box("kontener", 0, 0, 300, 240, {text: "Két  szóköz,   három szóköz és    négy, majd egy hosszabb    sor, amely    átfordul a következőbe.", container: true, align: "center", vAlign: "top"})],
   // Keret nélkül (se keret, se háttér): a szöveg oldalanként 1 egységnyi margóval tölti ki a dobozt (labelArea).
+  "félkapszula balra zárt": [box("kontener", 0, 0, 300, 160, {text: lorem, shape: "capsuleRight", align: "left"})],
+  "félkapszula jobbra zárt": [box("kontener", 0, 0, 300, 160, {text: lorem, shape: "capsuleLeft", align: "right"})],
+  "félkapszula középre": [box("kontener", 0, 0, 300, 160, {text: lorem, shape: "capsuleLeft"})],
   "keret nélkül, kis margó": [box("kontener", 0, 0, 240, 120, {text: lorem, container: true, align: "left", vAlign: "top", backgroundMode: "free"})],
   // Keret nélkül, a dobozhoz illesztve: a betűk látható része tölti ki a dobozt (inkSpan), nem a sormagasság.
   "keret nélkül illesztett A": [box("kontener", 0, 0, 544, 544, {text: "A", fitText: true, backgroundMode: "free"})],

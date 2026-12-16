@@ -1,5 +1,19 @@
 # Változások
 
+## 2026-12-16 – Szerkesztő: vágólap, egységes feliratszerkesztés, ping
+
+- **Másolás, kivágás, beillesztés a szokásos billentyűkkel** (macOS: Command, máshol: Ctrl + C / X / V) kijelölt dobozra, képre, önálló (sehova nem kötött) vonalra és csoportra; másik munkalapra is beilleszthető. Szöveg írása közben a szövegre vonatkozik.
+- **A klónozott, másolt és beillesztett objektum nem nyílik szerkesztésre,** csak ki van jelölve.
+- **Új vonalnál és csomópontnál nem jelenik meg szövegmező és kurzor:** a felirat az első leütött betűvel nyílik meg.
+- **A dobozon kívüli szövegek egyformán szerkeszthetők** (doboz neve, fájlnév, megjegyzés, vonal és csomópont felirata): sima szöveg, a vászontól elütő színű szaggatott keretben. Enter és Esc is befejezi az írást, a beírt szöveg megmarad.
+- **A doboz szövegének margója nagyobb:** a szélesség, illetve a magasság 8%-a (eddig 5%).
+- **Keret nélküli doboz:** a szöveg margója minden oldalon 12 egység (eddig 1).
+- **Paralelogramma:** feleakkora dőlés, szélesebb hely a szövegnek; az átméretező fogók a tényleges sarkain állnak.
+- **Fél kapszula:** a szöveg az egyenes oldaltól ugyanolyan messze van, mint fent és lent.
+- **A ping kerete mindig teljes egészében, minden fölött látszik.**
+- **Új doboz írás közben soronként nő;** az üres új doboz nem tűnik el, és nem viszi magával a vonalakat (az 1.101 hibája).
+- **A helyi menü háttere a gombsorok alakját követi,** nem téglalap. A vászon menüje ugyanolyan méretű gombokból áll, és ugyanúgy a mutatónál nyílik, mint az objektumoké.
+
 ## 2026-12-16 – Szerkesztő: helyi menü, sarokfogók, vonalvég, példányok
 
 - **Vonal húzása dobozra fordítva működik:** a Ctrl / Command nélkül a vonalvég a dobozon belül bárhová köthető, a billentyűt nyomva tartva a doboz széléhez igazodik.

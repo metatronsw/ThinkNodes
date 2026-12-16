@@ -1,3 +1,14 @@
+- 2026-12-16 · Keret nélküli doboz szövegmargója 12 egység minden oldalon.
+- 2026-12-16 · Paralelogramma: fele dőlés, az átméretező fogók a valódi sarkokon (Safariban kipróbálva).
+- 2026-12-16 · Fél kapszula: az egyenes oldali szövegmargó a fenti és lenti margóval egyezik.
+- 2026-12-16 · A doboz belső margója 5% helyett 8% (szerkesztő és szerveroldali rajz).
+- 2026-12-16 · Új doboz dupla kattintásra: nem tűnik el, nem akad be a lap (érvénytelen magasság, 1.101), és új soroknál magától nő.
+- 2026-12-16 · Helyi menü: a háttér a gombsorok körvonala (`menu-shape.js`); a vászon menüje az objektumokéval azonos gombokkal, a mutatónál.
+- 2026-12-16 · Ping: a keret a legfelső, saját rétegben rajzolódik, semmi nem vágja le.
+- 2026-12-16 · Klónozott, másolt, beillesztett objektum nem nyílik szerkesztésre.
+- 2026-12-16 · Másolás / kivágás / beillesztés dobozra, képre, önálló vonalra és csoportra (Safariban kipróbálva).
+- 2026-12-16 · Új vonal és csomópont: nincs villogó kurzor és mezősarok, a felirat az első betűvel nyílik.
+- 2026-12-16 · Dobozon kívüli szövegek közös, formázás nélküli mezője szaggatott kerettel.
 - 2026-12-16 · Távoli nézetben a feliratos vonal a felirat helyén is folytonos.
 - 2026-12-16 · Lapléptető gombok a listában rejtett főlapon is megjelennek.
 - 2026-12-16 · A doboz szövegének margója a szélesség, illetve a magasság 5%-a (struktúra-konténeren fix maradt).

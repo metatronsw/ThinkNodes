@@ -17,7 +17,8 @@ import {clientRect, fontZoom} from "./font-zoom.js";
 import {textFromReader, textToReader} from "./text-scroll.js";
 import {sharedChat} from "./chat.js?v=8";
 import {worksheetChanges, replayChanges, mergeWorksheet, patchEntity, sameValue} from "./editor-history.js?v=5";
-import {flashNode, flashPoint, pingOffscreen, playPingSound, visibleBounds} from "./ping.js?v=6";
+import {flashPing, pingOffscreen, playPingSound, visibleBounds} from "./ping.js?v=7";
+import {fitMenuShape} from "./menu-shape.js?v=1";
 import {sketchSeed, sketchOutline, sketchPaths, sketchShift, stickyColor} from "./sketch.js?v=3";
 import {showTooltip, hideTooltip} from "./tooltip.js";
 import "./peer-popup.js?v=3";
@@ -25,11 +26,11 @@ import {justifyRows, justifyShifts} from "./justify.js?v=7";
 import {forfeitNodes, liveConnection, rebaseEntity, rebaseWorksheet, scopedChange} from "./collaboration.js?v=23";
 import {worksheetLink, linkIcons, openExternalLink} from "./links.js";
 import {indentLines} from "./text-indent.js?v=1";
-import {centeringShift, commandGhost, commandRows as listCommandRows, completeCommand, duplicateGroups, isolatedBoxes, linesOf, objectKinds, objectsOfKind, parseCommand, shiftSheet, shortestPaths} from "./commands.js?v=15";
+import {centeringShift, commandGhost, commandRows as listCommandRows, completeCommand, duplicateGroups, isolatedBoxes, linesOf, objectKinds, objectsOfKind, parseCommand, shiftSheet, shortestPaths} from "./commands.js?v=16";
 import {youtubeCommand, youtubeEmbedURL, youtubeID, youtubeListen, youtubeOrigin, youtubeThumbURL} from "./youtube.js?v=4";
-import {hopSplit, isRoutedType, orthoRoute, orthoBox, circuitRoute, splitOrthoPath, lineBundles as bundlesOf, bundleShape, displayShape, useWorksheetGeometry, visibleComment, outsideTextBoxes, commentText, automaticBorder, automaticGridColor, defaultGridSpacing, anchorBox, anchoredBox, placedBox, edgeEndpoint, edgeGeometry, wireHeads, reverseWidth, wireRoutes, edgeInRectangle, edgePaint, labelLayout, editLabelLayout, sourceLabelLayout, limit, linkCaption, nameLayout, nameStyle, previewNameLift, fitCaption, textWidth, isMonospaceFont, lineAppearances, lineTypes, maximumLineWidth, isDataLink, isGridType, isStructureFileNode, plugPath, plugTransform, polygonVertices, selectionOutline, shapeDistance, shapeGeometry, shapeLabelRatios, labelArea, capsuleVertices, junctionLabelPlacement, boxSizeForLabel, shapes, taperedArc, lineSize, wireLabelLayout, wireLabelExtent, bundleLook, arrowLength} from "./geometry.js?v=77";
+import {hopSplit, isRoutedType, orthoRoute, orthoBox, circuitRoute, splitOrthoPath, lineBundles as bundlesOf, bundleShape, displayShape, parallelogramCorner, useWorksheetGeometry, visibleComment, outsideTextBoxes, commentText, automaticBorder, automaticGridColor, defaultGridSpacing, anchorBox, anchoredBox, placedBox, edgeEndpoint, edgeGeometry, wireHeads, reverseWidth, wireRoutes, edgeInRectangle, edgePaint, labelLayout, editLabelLayout, sourceLabelLayout, limit, linkCaption, nameLayout, nameStyle, previewNameLift, fitCaption, textWidth, isMonospaceFont, lineAppearances, lineTypes, maximumLineWidth, isDataLink, isGridType, isStructureFileNode, plugPath, plugTransform, polygonVertices, selectionOutline, shapeDistance, shapeGeometry, shapeLabelRatios, labelArea, capsuleVertices, junctionLabelPlacement, boxSizeForLabel, shapes, taperedArc, lineSize, wireLabelLayout, wireLabelExtent, bundleLook, arrowLength} from "./geometry.js?v=78";
 
-import {ancestors, layerOrder, overlapFraction} from "./containers.js?v=34";
+import {ancestors, layerOrder, overlapFraction} from "./containers.js?v=35";
 import {glowFilter, glowId, glowMargin, glowVNode} from "./glow.js?v=3";
 import {actLimit, actLog, boxLimits, fitBoxSize, frameAttributes, liveFrames, liveSlots, pageCost, validAct, validSelector} from "./web-live.js?v=6";
 import {captureFrame, forgetStoredPreviews, rasterize, selfContained} from "./web-snapshot.js?v=4";
@@ -631,6 +632,10 @@ function normalizePreview(node) {
 function boxShapeGeometry(node, width = node.width, height = node.height) {
   return node.type === "preview" || isImage(node) || isGridType(node.type) ? ["rect", {x: -width/2, y: -height/2, width, height, rx: 5}] : shapeGeometry(node.shape, width, height);
 }
+// Az átméretező fogó vízszintes helye a fél szélesség arányában: a paralelogramma bal felső és jobb alsó fogója a
+// tényleges sarkán áll, nem a befoglaló téglalapén.
+const cornerReach = (node, sx, sy) => sx === sy && displayShape(node.shape) === "parallelogram" && node.type !== "preview" && !isImage(node) && !isGridType(node.type)
+  ? parallelogramCorner : 1;
 const isImage = node => rootType(node?.type) === "image";
 const isTextFile = node => rootType(node?.type) === "text";
 // A doboz saját szövege a dobozon szerkeszthető (előnézettel kitöltött linkes doboznál nem: ott a szöveg nem látszik).
@@ -638,7 +643,7 @@ const editsOnBox = node => node?.type === "box" && !(node.link && (node.link.kin
 // A doboz szövegének helye (címketerület) a doboz közepéhez mérve (geometry.js labelLayout / editLabelLayout).
 function boxEditArea(node) {
   const area = labelArea(node), width = area.width, height = Math.max(0, area.height);
-  return {x: -width / 2, y: -height / 2, width, height};
+  return {x: area.x - width / 2, y: -height / 2, width, height};
 }
 
 // Doboz animációja CSS-ből (app.css „Tartalom-animációk”, 20 lépés/mp); a letölthető SVG ugyanezt SMIL-lel rajzolja
@@ -1597,8 +1602,7 @@ createApp({
       if (typeof frame.grab === "string") frame = {node: "@" + frame.grab, revision: frame.revision, delta: frame.delta};
       else if (frame.ping && frame.revision !== board.value?.revision) return;
       if (frame.ping) {
-        if (frame.point) flashPoint(canvas.value?.querySelector("[data-scene]"), frame.point, 24, 24, "node-ping", frame.color || undefined);
-        else flashNode(canvas.value, frame.node, frame.color || undefined);
+        flashTarget(frame, frame.color || undefined);
         playPingSound();
         flashParticipant(frame.peer);
         // A vásznon kívül eső ping felé nyíl mutat a vászon szélén; rákattintva a nézet odaugrik.
@@ -2504,10 +2508,10 @@ createApp({
     }
     function layoutJob(kind, request, onProgress, text = JSON.stringify(request)) {
       if (typeof Worker === "undefined") {
-        return {cancel() {}, promise: import("./layout-task.js?v=16").then(module => module.layoutTask(kind, JSON.parse(text), {progress: onProgress}))};
+        return {cancel() {}, promise: import("./layout-task.js?v=17").then(module => module.layoutTask(kind, JSON.parse(text), {progress: onProgress}))};
       }
       if (!layoutWorker) {
-        layoutWorker = new Worker(new URL("./layout-worker.js?v=16", import.meta.url), {type: "module"});
+        layoutWorker = new Worker(new URL("./layout-worker.js?v=17", import.meta.url), {type: "module"});
         layoutWorker.onmessage = ({data}) => {
           const job = layoutJobs.get(data.id);
           if (!job) return;
@@ -3820,6 +3824,7 @@ createApp({
       if (item) inspector.value = {kind: item.kind === "node" ? "node" : "edge", id: item.id};
     });
     function clearSelection() {
+      typeReady = null;
       finishField();
       selected.value = null;
       inspectNothing();
@@ -5400,7 +5405,8 @@ createApp({
     // csomópontnál a felirat a kör mellett, háttér nélküli mezőben (editOverlay).
     function openForWriting(node) {
       if (editsOnBox(node)) startTextEdit(node, {grow: node.type === "box" && !node.text});
-      else openProperties("node", node.id, hasComment(node) || isJunction(node) ? "text" : false);
+      else if (isJunction(node) || node.type === undefined) readyToType("node", node.id);
+      else openProperties("node", node.id, hasComment(node) ? "text" : false);
     }
 
     function selectedBox() {
@@ -5419,10 +5425,24 @@ createApp({
       catch { return null; }
     }
 
-    function addLinkBox(href, position) {
+    // Másolt, beillesztett objektumok: kijelölve látszanak, szerkesztésre nem nyílnak.
+    async function showPlaced(nodes, edges = []) {
+      if (nodes.length + edges.length !== 1) { selectMembers({nodes: new Set(nodes), edges: new Set(edges)}); return; }
+      if (edges.length) { openProperties("edge", edges[0]); return; }
+      const id = nodes[0];
+      await selectNode(id);
+      if (held.value === id) { selected.value = {kind: "node", id}; inspector.value = {kind: "node", id}; }
+    }
+    // Beillesztett új doboz.
+    function pasteNode(position, properties) {
+      const node = addNode(position, properties, false);
+      if (node) showPlaced([node.id]);
+    }
+
+    function addLinkBox(href, position, add = addNode) {
       // YouTube-videó: 16:9-es doboz, a bélyegkép kitölti (youtube.js).
       const size = youtubeID(href) ? {width: 320, height: 180} : {width: 220, height: 90};
-      addNode(position, {link: {kind: "url", target: href}, ...size});
+      add(position, {link: {kind: "url", target: href}, ...size});
     }
 
     async function pasteText(text, position) {
@@ -5451,7 +5471,7 @@ createApp({
             const own = folder.split("/").slice(1).map(decodeURIComponent).join("/");
             const source = item.file.source ?? sourceFolder.split("/").slice(1).map(decodeURIComponent).join("/");
             // Ha a fájl éppen ennek a lapnak a mappájában van, a megszokott saját hivatkozás lesz belőle.
-            addNode(position, {...copied, file: {...item.file, source: source === own ? undefined : source}});
+            pasteNode(position, {...copied, file: {...item.file, source: source === own ? undefined : source}});
             return;
           }
           if (sourcePath !== path) {
@@ -5459,24 +5479,24 @@ createApp({
             const blob = await (await checked(await fetch(url))).blob();
             const imported = await importFile(new File([blob], fileName(item.file, isImage(item)), {type: blob.type}), path, csrf, {htmlAsWeb: false, source: ownSource});
             if (!imported) return;
-            addNode(position, {...imported, ...copied, type: imported.type});
+            pasteNode(position, {...imported, ...copied, type: imported.type});
             return;
           }
-          addNode(position, {...copied, file: {...item.file}});
+          pasteNode(position, {...copied, file: {...item.file}});
           return;
         }
       }
       const href = externalURL(text);
-      if (href) { addLinkBox(href, position); return; }
+      if (href) { addLinkBox(href, position, pasteNode); return; }
       checkText(text);
       const box = selectedBox();
       if (isBox(box) && held.value === box.id && !occupied(box.id)) updateItem(box, "text", checkText([box.text,text].filter(Boolean).join("\n")));
       // Táblázatból másolt tartomány (legalább 2×2, tabulátorral): táblázat doboz (docs/EXCEL.md 7. fejezet).
-      else if (looksTabular(text)) addNode(position, tableBoxProperties(await createTableFromTSV(path, csrf, text)));
-      else addNode(position, {text, width: 260, height: 140});
+      else if (looksTabular(text)) pasteNode(position, tableBoxProperties(await createTableFromTSV(path, csrf, text)));
+      else pasteNode(position, {text, width: 260, height: 140});
     }
 
-    async function importFiles(files, position, belowButton = false) {
+    async function importFiles(files, position, belowButton = false, add = addNode) {
       if (!online.value) throw Error("A beillesztéshez aktív szerkesztői kapcsolat szükséges.");
       const failures = [];
       let bottom = position.y;
@@ -5493,7 +5513,7 @@ createApp({
           if (!properties) continue;
           if (!online.value) throw Error(connectionLost);
           const y = bottom + (belowButton || bottom !== position.y ? properties.height / 2 : 0);
-          addNode({x: position.x, y}, properties);
+          add({x: position.x, y}, properties);
           bottom = y + properties.height / 2 + 46;
         } catch (error) { failures.push((blob.name || "Vágólap") + " · " + error.message); }
       }
@@ -5594,24 +5614,138 @@ createApp({
       if (editingText(event.target) || !online.value) return;
       const files = Array.from(event.clipboardData.files);
       const text = event.clipboardData.getData("text/plain") || event.clipboardData.getData("text/markdown");
-      if (!files.length && !text) return;
+      const objects = copiedObjects(event.clipboardData, text);
+      if (!objects && !files.length && !text) return;
       event.preventDefault();
       const position = pastePosition();
-      transfer(() => files.length ? importFiles(files, position) : pasteText(text, position));
+      transfer(() => objects ? pasteObjects(objects, position) : files.length ? importFiles(files, position, false, pasteNode) : pasteText(text, position));
     }
-    function copyBox(node) {
-      if (!node) return;
-      if (isImage(node) && navigator.clipboard?.write && window.ClipboardItem) {
-        return navigator.clipboard.write([new ClipboardItem({"image/png": pngForClipboard(fileURL(path, node.file))})]);
-      }
-      return writeText(node.file ? objectURL(path,node.id) : node.text);
+    // --- Másolás, kivágás, beillesztés (Ctrl / ⌘ + C, X, V) ---
+    // A kijelölt dobozok (a konténer a tartalmával), a köztük futó és az önálló – sehova nem kötött – vonalak a vágólapra
+    // saját típussal kerülnek; mellettük sima szöveg is, más programnak. Képnél a vágólap a képet (PNG) is viszi: azt csak
+    // az aszinkron vágólap tudja, amely saját típust nem enged – ilyenkor a kép hivatkozása azonosítja a másolt objektumot.
+    const objectType = "application/x-thinknodes-objects";
+    let copiedImage = null;   // {text, data}: a képpel együtt vágólapra tett hivatkozás és a másolt objektum
+    function selectedObjects() {
+      const members = selectionMembers(), ids = new Set();
+      for (const id of members.nodes) if (nodeMap.value.has(id)) for (const member of moveGroup(nodeMap.value.get(id))) ids.add(member.id);
+      const edges = board.value.edges.filter(edge => {
+        const ends = [edge.source, edge.target.node].filter(Boolean);
+        return ends.every(id => ids.has(id)) && (ends.length || members.edges.has(edge.id));
+      });
+      // A csomópont csak a vonalaival együtt másolható (legalább kettővel; kevesebbel a lapról is eltűnne).
+      const lines = id => edges.filter(edge => edge.source === id || edge.target.node === id).length;
+      const dropped = new Set([...ids].filter(id => isJunction(nodeMap.value.get(id)) && lines(id) < 2));
+      return {nodes: board.value.nodes.filter(node => ids.has(node.id) && !dropped.has(node.id)),
+        edges: edges.filter(edge => !dropped.has(edge.source) && !dropped.has(edge.target.node))};
     }
+    const objectText = node => node.file ? objectURL(path, node.id) : node.link?.kind === "url" && !node.text ? node.link.target : node.text;
+    function writeObjects(clipboard, {nodes, edges}) {
+      const data = JSON.stringify({path, folder, nodes: nodes.map(node => toRaw(node)), edges: edges.map(edge => toRaw(edge))});
+      const text = nodes.length ? nodes.map(objectText).filter(Boolean).join("\n") : edges.map(edge => edge.label).filter(Boolean).join("\n");
+      clipboard.setData(objectType, data);
+      clipboard.setData("text/plain", text);
+      copiedImage = null;
+      const image = nodes.length === 1 && isImage(nodes[0]) ? nodes[0] : null;
+      if (!image || !navigator.clipboard?.write || !window.ClipboardItem) return;
+      copiedImage = {text, data};
+      // Ha a kép nem tehető ki (pl. nincs engedély), az objektum a fenti módon már a vágólapon van.
+      navigator.clipboard.write([new ClipboardItem({"image/png": pngForClipboard(fileURL(path, image.file)),
+        "text/plain": new Blob([text], {type: "text/plain"})})]).catch(() => {});
+    }
+    const ownClipboard = event => event.defaultPrevented || editingText(event.target) || textEdit.value || tableEdit.value || window.getSelection()?.toString();
     function onCopy(event) {
-      const node = selectedBox();
-      if (!node || editingText(event.target) || window.getSelection()?.toString()) return;
+      if (ownClipboard(event) || !board.value || !(selected.value || batch.value)) return;
+      const objects = selectedObjects();
+      if (!objects.nodes.length && !objects.edges.length) {
+        event.preventDefault();
+        warnNotice("Bekötött vonal és csomópont magában nem másolható; jelöld ki a dobozaival együtt.");
+        return false;
+      }
       event.preventDefault();
-      event.clipboardData.setData("text/plain", node.file ? objectURL(path,node.id) : node.text);
-      if (isImage(node)) transfer(() => copyBox(node));
+      writeObjects(event.clipboardData, objects);
+      return objects;
+    }
+    // Kivágás: mint a másolás, utána a kijelölés törlődik a lapról. A fájl (kép, dokumentum) a mappában marad.
+    function onCut(event) {
+      if (readOnly || !online.value || gesture.value || ownClipboard(event) || !(selected.value || batch.value)) return;
+      const objects = selectedObjects(), ids = new Set(objects.nodes.map(node => node.id));
+      if (ids.size && batchBlocked(ids)) { event.preventDefault(); return; }
+      if (!onCopy(event)) return;
+      removeObjects(ids, false, new Set(objects.edges.map(edge => edge.id)));
+    }
+    // Safari a másolást és a kivágást szövegkijelölés nélkül csak akkor engedi, ha ezeket az előzetes eseményeket a lap elfogadja.
+    function beforeClipboard(event) {
+      if (!ownClipboard(event) && (event.type === "beforepaste" ? !readOnly : selected.value || batch.value)) event.preventDefault();
+    }
+    // A vágólapon lévő objektumok, vagy `null`. A vágólapot más oldal is írhatja: csak a várt alakú tartalom érvényes.
+    function copiedObjects(clipboard, text) {
+      let found = null;
+      try { found = JSON.parse(clipboard.getData(objectType) || (copiedImage && text === copiedImage.text ? copiedImage.data : "null")); } catch { return null; }
+      const point = value => Number.isFinite(value?.x) && Number.isFinite(value?.y);
+      const valid = Array.isArray(found?.nodes) && Array.isArray(found.edges) && typeof found.path === "string" && typeof found.folder === "string"
+        && found.nodes.every(node => typeof node?.id === "string" && typeof node.type === "string" && point(node.position) && node.width > 0 && node.height > 0)
+        && found.edges.every(edge => typeof edge?.id === "string" && (edge.source || point(edge.sourcePoint)) && (edge.target?.node || point(edge.target?.point)));
+      return valid && (found.nodes.length || found.edges.length) ? found : null;
+    }
+    // Másik lapról másolt doboz fájlja: a projekten belül (és a közös könyvtárból) hivatkozás, más projektből feltöltött másolat.
+    async function adoptCopiedFile(node, from) {
+      if (!node.file || from.path === path) return true;
+      const within = value => value.split("/").slice(1).map(decodeURIComponent).join("/");
+      if (from.path.split("/")[0] === path.split("/")[0] || isCommonFile(node.file)) {
+        const source = node.file.source ?? within(from.folder);
+        node.file = {...node.file, source: source === within(folder) ? undefined : source};
+        return true;
+      }
+      const url = ["image", "audio"].includes(rootType(node.type)) ? fileURL(from.path, node.file) : "/api/box-file/" + from.path + "?id=" + encodeURIComponent(node.copiedID);
+      const blob = await (await checked(await fetch(url))).blob();
+      const imported = await importFile(new File([blob], fileName(node.file, isImage(node)), {type: blob.type}), path, csrf, {htmlAsWeb: false, source: ownSource});
+      if (!imported) return false;
+      node.type = imported.type; node.file = imported.file;
+      return true;
+    }
+    // Beillesztés a kurzorhoz (a másolt csoport közepe kerül oda), új azonosítókkal, egy visszavonható lépésben.
+    async function pasteObjects(from, position) {
+      const tooMany = () => board.value.nodes.length + from.nodes.length > 2000 || board.value.edges.length + from.edges.length > 4000;
+      if (tooMany()) throw Error("A művelettel a munkalap túllépné a dobozok vagy vonalak számának korlátját.");
+      const foreign = from.path.split("/")[0] !== path.split("/")[0], ids = new Map(), nodes = [];
+      for (const item of from.nodes) {
+        // Más projekt weboldala itt nem érhető el.
+        if (foreign && item.link?.kind === "web") { warnNotice("Más projekt weboldala nem illeszthető be."); continue; }
+        const node = {...copy(item), copiedID: item.id};
+        delete node.instance; delete node.no;
+        if (!await adoptCopiedFile(node, from)) continue;
+        delete node.copiedID;
+        node.id = id();
+        ids.set(item.id, node.id);
+        nodes.push(node);
+      }
+      for (const node of nodes) node.parent = ids.get(node.parent);
+      const edges = from.edges.filter(edge => [edge.source, edge.target.node].every(end => !end || ids.has(end))).map(item => {
+        const edge = {...copy(item), id: id()};
+        if (edge.source) edge.source = ids.get(edge.source);
+        if (edge.target.node) edge.target.node = ids.get(edge.target.node);
+        return edge;
+      });
+      if (!nodes.length && !edges.length) return;
+      if (!online.value) throw Error(connectionLost);
+      if (tooMany()) throw Error("A művelettel a munkalap túllépné a dobozok vagy vonalak számának korlátját.");
+      const points = edges.flatMap(edge => [edge.sourcePoint, edge.target.point]).filter(Boolean);
+      const xs = [...nodes.flatMap(node => [node.position.x - node.width / 2, node.position.x + node.width / 2]), ...points.map(point => point.x)];
+      const ys = [...nodes.flatMap(node => [node.position.y - node.height / 2, node.position.y + node.height / 2]), ...points.map(point => point.y)];
+      const dx = position.x - (Math.min(...xs) + Math.max(...xs)) / 2, dy = position.y - (Math.min(...ys) + Math.max(...ys)) / 2;
+      const move = point => clampPoint({x: point.x + dx, y: point.y + dy});
+      for (const node of nodes) node.position = move(node.position);
+      for (const edge of edges) {
+        if (edge.sourcePoint) edge.sourcePoint = move(edge.sourcePoint);
+        if (edge.target.point) edge.target.point = move(edge.target.point);
+      }
+      finishField();
+      board.value.nodes.push(...nodes);
+      board.value.edges.push(...edges);
+      for (const node of nodes) if (!node.parent) dropParent(nodeMap.value.get(node.id), new Set(ids.values()));
+      modified();
+      await showPlaced(nodes.map(node => node.id), nodes.length ? [] : edges.map(edge => edge.id));
     }
 
     // Új munkalap a lap mappájába (`Lapnev.thnode`), vagy új almappa (`kind: "folder"`, a főlapjával; eddig csak az
@@ -5671,24 +5805,9 @@ createApp({
       updateItem(target, pending.key, value);
       return true;
     }
-    // A megjegyzés és a doboznév helyben szerkesztője (renderComment, renderBoxNameEdit) is a gépelés ütemében írja a
-    // piszkozatot a lapba (a többiek élő keretből látják); Escape-nél az eredeti érték áll vissza (cancelInline).
-    let inlineOriginal = null;   // {id, key, value}: a mező értéke az első leütés előtt
-    function cancelInline(id, key) {
-      clearTimeout(inlineTimer);
-      inlineTimer = inlinePending = null;
-      const original = inlineOriginal;
-      inlineOriginal = null;
-      if (!original || original.id !== id || original.key !== key) return;
-      const target = key === "label" ? edgeMap.value.get(id) : nodeMap.value.get(id);
-      if (!target || (target[key] ?? "") === (original.value ?? "")) return;
-      editingField = true;
-      updateItem(target, key, original.value);
-    }
+    // A dobozon kívüli szövegek mezője (outsideField) is a gépelés ütemében írja a piszkozatot a lapba (a többiek élő
+    // keretből látják).
     function draftInline(id, key, value) {
-      if (!inlineTyped || inlineOriginal?.id !== id || inlineOriginal.key !== key) {
-        inlineOriginal = {id, key, value: (key === "label" ? edgeMap.value.get(id) : nodeMap.value.get(id))?.[key]};
-      }
       inlineTyped = true;
       inlinePending = {id, key, value};
       inlineTimer ??= setTimeout(() => {
@@ -6284,8 +6403,10 @@ createApp({
       else board.value.edges.push(...edges);
       if (!attachments) dropParent(root);
       modified();
-      // Új csomópont (vonalból húzva) felirata és másolt doboz szövege / megjegyzése rögtön írható (openForWriting).
-      if (!attachments) openForWriting(root);
+      // Új csomópont (vonalból húzva): a felirata az első betűvel nyílik (readyToType); a másolat csak kijelölve lesz.
+      if (attachments) return;
+      if (draft.original) openForWriting(root);
+      else showPlaced([root.id]);
     }
 
     // A fókusz a doboz csoportjáé (billentyűk), akkor is, ha a lenyomás a HTML-rétegén történt.
@@ -6698,6 +6819,8 @@ createApp({
         dx = snapped.x - corner.x;
         dy = snapped.y - corner.y;
       }
+      // A paralelogramma beljebb álló sarka a szélesség változásának csak egy részével mozdul: így marad a mutató alatt.
+      dx *= 2 / (1 + cornerReach(node, sx, sy));
       // A területkorlátnál az az oldal rövidül, amelyik arányaiban jobban nőne.
       const wanted = {width: width + sx * dx, height: height + sy * dy};
       // „Tartalom a dobozhoz” táblázat (döntés: 2026-12-08): arányzár – a doboz a táblázat arányát tartja, így a táblázat
@@ -6963,8 +7086,7 @@ createApp({
           setEndpoint(edge, "target", endpoint);
           board.value.edges.push(edge);
           modified();
-          // Az új vonal címkéje rögtön írható, háttér nélküli mezőben a címke helyén.
-          openProperties("edge", edge.id, true);
+          readyToType("edge", edge.id);
         }
       } else if (operation.type === "endpoint" && operation.moved) {
         const edge = edgeMap.value.get(operation.edgeID);
@@ -7664,6 +7786,7 @@ createApp({
         && (event.button === 2 || (event.button === 0 && perfOptions.pressFlush !== "left"));
       if (deferred) deferView(); else flushView();
       rightPress = null;
+      typeReady = null;
       // Szerkesztett táblázaton belül a táblázat kezeli a kattintást (cellakijelölés, Shift+kattintás tartomány).
       if (event.target?.closest?.("[data-table-editor]")) return;
       if (event.pointerType === "touch" && (!event.isPrimary || touchView)) {
@@ -7799,8 +7922,7 @@ createApp({
       // Objektum fölött a helyi menü mellett a tulajdonságpanel gombjai is megjelennek (quickTools, renderQuickTools).
       if (quickTools && kind !== "canvas") { openQuickTools(event, kind, itemID); return; }
       menu.value = {
-        kind, id: itemID, x: Math.max(8, Math.min(event.clientX, innerWidth - 244)),
-        y: Math.max(8, Math.min(event.clientY, innerHeight - 195)), position: world(event),
+        kind, id: itemID, x: event.clientX, y: event.clientY, position: world(event),
       };
     }
 
@@ -8160,8 +8282,7 @@ createApp({
     const typingIn = target => target?.isContentEditable || !!target?.closest?.("input, textarea, select");
     function activeTextEditor() {
       if (textEdit.value && codeEdit.el?.isConnected) return codeEdit.el;
-      if (nameEdit.value) return document.querySelector(".node-name-edit");
-      if (editingObject.value != null) return document.querySelector(".comment-edit, .inline-edit :is(input, textarea)");
+      if (nameEdit.value || editingObject.value != null) return document.querySelector(".outside-edit, .inline-edit :is(input, textarea)");
       return null;
     }
     function writingGuard(event) {
@@ -8245,6 +8366,7 @@ createApp({
         return;
       }
       if (event.key !== "Escape" && typingIn(event.target)) return;
+      if (typeFirst(event)) return;
       // Eszköztár-csoportok billentyűi. „Rács és megjelenítés”: S rácsra igazítás, G rács, L LowPerformance mód.
       // „Mind”: H a teljes vászon, Ctrl+H 100%, Ctrl+F teljes képernyő (Macen a keresés a ⌘F; Windowson a Ctrl+F a
       // böngésző keresőjét, a Ctrl+H az előzményeket írja felül).
@@ -8344,7 +8466,9 @@ createApp({
     let audioControls;
     onMounted(async () => {
       window.addEventListener("copy", onCopy);
+      window.addEventListener("cut", onCut);
       window.addEventListener("paste", onPaste);
+      for (const type of ["beforecopy", "beforecut", "beforepaste"]) window.addEventListener(type, beforeClipboard);
       window.addEventListener("keydown", writingGuard, true);
       window.addEventListener("keydown", keyboard);
       window.addEventListener("keyup", modifiers);
@@ -8453,7 +8577,9 @@ createApp({
       window.removeEventListener("pageshow", restore);
       resizeObserver?.disconnect();
       window.removeEventListener("copy", onCopy);
+      window.removeEventListener("cut", onCut);
       window.removeEventListener("paste", onPaste);
+      for (const type of ["beforecopy", "beforecut", "beforepaste"]) window.removeEventListener(type, beforeClipboard);
       window.removeEventListener("keydown", writingGuard, true);
       window.removeEventListener("keydown", keyboard);
       window.removeEventListener("keyup", modifiers);
@@ -8628,9 +8754,10 @@ createApp({
     // szerkesztésekor a magasság nem változik.
     function growToRows(node, made) {
       if (node.fitText) return false;
-      const rows = made.rows.reduce((sum, row) => sum + row.step + row.gap, 0);
+      // Sormagasság: 1,25 em (az editLabelLayout sorai a betűméretet adják).
+      const rows = made.rows.reduce((sum, row) => sum + row.size * 1.25 + row.gap, 0);
       const height = Math.min(boxLimits.side, Math.max(codeEdit.growHeight, Math.ceil(boxSizeForLabel(node, 0, rows + 1).height)));
-      if (height === node.height) return false;
+      if (!Number.isFinite(height) || height === node.height) return false;
       node.position = {...node.position, y: codeEdit.growTop + height / 2};
       node.height = height;
       return true;
@@ -9286,7 +9413,7 @@ createApp({
         onCopy: event => {
           event.stopPropagation(); event.preventDefault();
           const [start, end] = codeSelection();
-          event.clipboardData?.setData("text/plain", codeEdit.text.slice(start, end));
+          if (start !== end) event.clipboardData?.setData("text/plain", codeEdit.text.slice(start, end));
         },
         onDrop: event => { event.stopPropagation(); event.preventDefault(); },
         onPointerdown: codePointerDown, onPointermove: codePointerMove, onPointerup: codePointerUp, onPointercancel: codePointerUp,
@@ -9658,8 +9785,99 @@ createApp({
       openForWriting(node);
     }
 
-    // Megjegyzés szerkesztése a helyén (fájl-, előnézetes és grafikondoboz): maga a doboz alatti megjegyzés írható, egy
-    // rétegben – nincs fölé tett, kitöltött hátterű mező. Enter vagy a mező elhagyása ment, Shift + Enter új sor, Esc elveti.
+    // --- A dobozon kívüli szövegek (doboz neve, fájlnév, megjegyzés, csomópont és vonal felirata) közös mezője ---
+    // Maga a felirat írható a helyén, egy rétegben, háttér nélkül: sima szöveg (se formázás, se Markdown), a vászontól
+    // elütő színű szaggatott kerettel (app.css .outside-edit). Enter, Esc vagy a mező elhagyása befejezi, a beírt szöveg
+    // megmarad; Shift + Enter új sor (`multiline`). Nem textarea: annak Safariban saját görgetőrétege van.
+    // `live(szöveg)`: gépelés közben (draftInline); `finish(szöveg)`: a végén; `close()`: a mező lezárása.
+    const outsideText = el => (el?.innerText ?? el?.textContent ?? "").replace(/\r/g, "").replace(/\n$/, "");
+    const editFrame = ink => (contrastRatio(ink, "#000000") ?? 21) > 7 ? "#ffb020" : "#c2410c";
+    let typedSeed = null;   // {id, text}: az első leütött betű, amely a mezőt megnyitotta (typeFirst)
+    function outsideField({key, tag = "span", class: kind, id, label, text, color, style, multiline = false, limit = 100000, live, finish, close}) {
+      const stop = event => event.stopPropagation();
+      const select = (el, end) => {
+        const selection = window.getSelection?.(), range = document.createRange?.();
+        if (!selection || !range) return;
+        range.selectNodeContents(el);
+        if (end) range.collapse(false);
+        selection.removeAllRanges(); selection.addRange(range);
+      };
+      return h(tag, {key, class: ["outside-edit", kind, {"single-line": !multiline}], contenteditable: "plaintext-only", role: "textbox",
+        "aria-label": label, "aria-multiline": multiline ? "true" : undefined, spellcheck: false, style: {color, "--edit-frame": editFrame(color), ...style},
+        onPointerdown: stop, onMousedown: stop, onTouchstart: stop, onClick: stop, onDblclick: stop, onContextmenu: stop,
+        onKeydown: event => {
+          event.stopPropagation();
+          if (event.isComposing) return;
+          if (event.key === "Escape" || (event.key === "Enter" && (!event.shiftKey || !multiline))) { event.preventDefault(); event.target.blur(); return; }
+          if (!(event.ctrlKey || event.metaKey) || event.altKey) return;
+          const letter = event.key.toLowerCase();
+          if (["b", "i", "u"].includes(letter)) event.preventDefault();
+          // Érintetlen mezőben a Ctrl/Cmd+Z (Shift-tel: újra) a lapé, nem a mezőé.
+          else if (letter === "z" && !inlineTyped) { event.preventDefault(); event.target.blur(); replay(event.shiftKey); }
+        },
+        onInput: event => {
+          const el = event.target;
+          let value = outsideText(el);
+          if (value.length > limit || (!multiline && /\n/.test(value))) {
+            value = (multiline ? value : value.replace(/\n+/g, " ")).slice(0, limit);
+            el.textContent = value;
+            select(el, true);
+          }
+          live?.(value);
+        },
+        onBlur: event => {
+          const value = outsideText(event.target), typed = inlineTyped;
+          clearTimeout(inlineTimer);
+          inlineTimer = inlinePending = null;
+          inlineTyped = false;
+          close();
+          finish(value);
+          if (typed) finishField();
+        },
+        // A mező fókuszvesztés nélkül is megszűnhet (a szerkesztést más zárja le): a gépelés ekkor is lezárul.
+        onVnodeBeforeUnmount: () => {
+          if (!inlineTyped) return;
+          commitInline();
+          inlineTyped = false;
+          if (editingField) finishField();
+        },
+        onVnodeMounted: ({el}) => {
+          const seed = typedSeed?.id === id ? typedSeed.text : "";
+          typedSeed = focusOnMount = null;
+          inlineTyped = false;
+          el.textContent = seed || text;
+          el.focus?.({preventScroll: true});
+          select(el, !!seed);
+          if (seed) live?.(seed);
+        },
+      });
+    }
+    // Új vonal és új csomópont: csak kijelölve jelenik meg, mező és kurzor nélkül; a felirata az első leütött betűvel
+    // nyílik meg (keyboard). Kattintás, Esc vagy más kijelölés után a betűk újra a lap billentyűi.
+    let typeReady = null;   // {kind, id}
+    function readyToType(kind, id) {
+      const ready = {kind, id};
+      typeReady = ready;
+      openProperties(kind, id);
+    }
+    function typeFirst(event) {
+      const ready = typeReady;
+      if (!ready || event.ctrlKey || event.metaKey || event.altKey || event.repeat) return false;
+      // Holt billentyű (ékezet) és IME: a mező üresen nyílik meg.
+      const letter = event.key?.length === 1 && event.key !== " " ? event.key : "", composing = event.key === "Dead" || event.key === "Process";
+      if (!letter && !composing) return false;
+      const item = ready.kind === "edge" ? edgeMap.value.get(ready.id) : nodeMap.value.get(ready.id);
+      typeReady = null;
+      if (!item || (selected.value && selected.value.id !== ready.id)) return false;
+      event.preventDefault?.();
+      editKey.value = ready.kind === "edge" ? "label" : "text";
+      inlineDraft.value = item[editKey.value] ?? "";
+      typedSeed = {id: ready.id, text: letter};
+      menu.value = null;
+      editingObject.value = ready.id;
+      return true;
+    }
+    // Megjegyzés szerkesztése a helyén (fájl-, előnézetes, grafikon- és sima doboz): maga a doboz alatti megjegyzés írható.
     const editsCommentInPlace = node => (hasComment(node) ? editKey.value === "text" : node.type === "box" && editKey.value === "comment")
       && (!objectPanelOpen.value || forcedInline.value === node.id);
     // A megjegyzés mindig középre zárt (a doboz igazítása csak a doboz saját szövegére vonatkozik).
@@ -9668,56 +9886,42 @@ createApp({
       // Soronként egy blokk (a tördelés a geometry.js commentRows szerint); a sor nem törik tovább, ami nem fér ki, „…”-tal vágva.
       if (!editing) return commentText(node).trim() ? h("footer", {class: "node-comment plain-comment " + alignment},
         visibleComment(node).map(row => h("div", {class: "comment-row"}, row || "\u00a0"))) : null;
-      const stop = event => event.stopPropagation();
-      let cancelled = false;
-      return h("footer", {key: "comment-edit", class: "node-comment comment-edit " + alignment, contenteditable: "plaintext-only", role: "textbox",
-        "aria-label": "Megjegyzés", spellcheck: false,
-        onPointerdown: stop, onMousedown: stop, onTouchstart: stop, onClick: stop, onDblclick: stop, onContextmenu: stop,
-        onKeydown: event => {
-          event.stopPropagation();
-          if (event.isComposing) return;
-          if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); event.target.blur(); }
-          else if (event.key === "Escape") { event.preventDefault(); cancelled = true; event.target.blur(); }
-        },
-        // Gépelés közben a piszkozat a gépelés ütemében a lapba kerül: a többiek élőben látják (draftInline).
-        onInput: event => draftInline(node.id, hasComment(node) ? "text" : "comment", (event.target.innerText ?? "").replace(/\r/g, "").replace(/\n$/, "")),
-        onBlur: event => {
-          const value = (event.target.innerText ?? "").replace(/\r/g, "").replace(/\n$/, "");
-          if (editingObject.value === node.id) { editingObject.value = null; forcedInline.value = null; }
+      const key = hasComment(node) ? "text" : "comment";
+      return outsideField({key: "comment-edit", tag: "footer", class: "node-comment comment-edit " + alignment, id: node.id, label: "Megjegyzés", multiline: true,
+        text: inlineDraft.value ?? "", color: outsideInk(node, node.position.y + node.height / 2 + 15),
+        live: value => draftInline(node.id, key, value),
+        close: () => { if (editingObject.value === node.id) { editingObject.value = null; forcedInline.value = null; } },
+        // Sima dobozon a megjegyzés külön mező (`comment`); üresen a mező törlődik.
+        finish: value => {
           const target = nodeMap.value.get(node.id);
-          const key = target && hasComment(target) ? "text" : "comment";
-          if (cancelled) cancelInline(node.id, key);
-          else { clearTimeout(inlineTimer); inlineTimer = inlinePending = null; }
-          // Sima dobozon a megjegyzés külön mező (`comment`); üresen a mező törlődik.
-          if (!cancelled && target && held.value === node.id) {
-            if (hasComment(target)) updateItem(target, "text", value);
-            else updateItem(target, "comment", value.trim() ? value : undefined);
-          }
-          if (inlineTyped) { inlineTyped = false; finishField(); }
-        },
-        onVnodeMounted: ({el}) => {
-          el.textContent = inlineDraft.value ?? "";
-          el.focus?.({preventScroll: true});
-          const selection = window.getSelection?.(), range = document.createRange?.();
-          if (selection && range) { range.selectNodeContents(el); selection.removeAllRanges(); selection.addRange(range); }
-        },
-      });
+          if (!target || held.value !== node.id) return;
+          const next = key === "text" ? value : value.trim() ? value : undefined;
+          if ((target[key] ?? "") !== (next ?? "")) updateItem(target, key, next);
+        }});
+    }
+    // Csomópont vagy vonal feliratának mezője. A csomóponté egysoros.
+    function captionField(item, key, color, style) {
+      return outsideField({key: "caption-edit", class: "caption-edit", id: item.id, label: key === "label" ? "Vonal felirata" : "Csomópont felirata",
+        text: inlineDraft.value ?? "", color, style, multiline: key === "label", limit: key === "label" ? wireLabelLimit : 120,
+        live: value => draftInline(item.id, key, value),
+        close: () => { if (editingObject.value === item.id) { editingObject.value = null; forcedInline.value = null; } },
+        finish: value => {
+          const target = key === "label" ? edgeMap.value.get(item.id) : nodeMap.value.get(item.id);
+          if (!target || (key !== "label" && held.value !== item.id)) return;
+          if ((target[key] ?? "") !== value) updateItem(target, key, value);
+        }});
     }
 
-    // `plain`: háttér nélküli mező a megadott színnel és betűvel (vonal címkéje); a csomópont felirata szintén háttér nélkül.
-    function editOverlay(item, x, y, width, height, plain = null) {
+    // A doboz saját szövegének mezője a tulajdonságpanelről; a dobozon kívüli szövegeké: outsideField.
+    function editOverlay(item, x, y, width, height) {
       if (editingObject.value !== item.id) return null;
       const key = editKey.value, inline = !objectPanelOpen.value || forcedInline.value === item.id;
       if (!inline && key === "text") return null;
       if (key === "comment" || (key === "text" && hasComment(item))) return null;
-      // Többsoros: a doboz szövege és a vonal felirata (Shift+Enter új sor); egysoros: a csomópont címkéje és a nevek.
-      const single = !((key === "text" && !isJunction(item)) || key === "label");
+      const single = key !== "text";
       const background = automaticGridColor(paint(item.fill, 2));
       const light = parseInt(background.slice(1,3),16)*.299 + parseInt(background.slice(3,5),16)*.587 + parseInt(background.slice(5),16)*.114 > 150;
-      // Csomópont felirata: a mező háttér nélkül, a felirat betűjével és színével, a helyén (balra, a kör mellett).
-      const style = plain ? {background: "transparent", padding: "0 2px", ...plain}
-        : isJunction(item) ? {background: "transparent", color: paint(item.textColor, 1), textAlign: "left", fontSize: "14px", padding: "0 2px"}
-        : {background, color: light ? "#101010" : "white"};
+      const style = {background, color: light ? "#101010" : "white"};
       return htmlFrame({class: "inline-edit", x, y, width, height, "pointer-events": inline ? "all" : "none",
         onPointerdown: e => e.stopPropagation(), onClick: e => e.stopPropagation(), onDblclick: e => e.stopPropagation()}, [
         // Egysoros mező is textarea (sortörés nélkül): Safariban a vásznon álló szerkeszthető <input> fókuszálása a lap
@@ -9732,16 +9936,16 @@ createApp({
             }
             if (!inline) return;
             inlineDraft.value = e.target.value;
-            // A doboz szövege, megjegyzése és a vonal felirata gépelés közben is a lapba kerül (draftInline).
-            if (key === "text" || key === "label" || key === "comment") draftInline(item.id, key, e.target.value);
+            // A doboz szövege gépelés közben is a lapba kerül (draftInline).
+            if (key === "text") draftInline(item.id, key, e.target.value);
           },
-          maxlength: single ? 120 : key === "label" ? wireLabelLimit : 100000, style,
+          maxlength: single ? 120 : 100000, style,
           onChange: e => {
             if (!inline) return;
             clearTimeout(inlineTimer);
             inlineTimer = inlinePending = null;
-            const target = key === "label" ? edgeMap.value.get(item.id) : nodeMap.value.get(item.id);
-            if (!target || (key !== "label" && held.value !== item.id)) return;
+            const target = nodeMap.value.get(item.id);
+            if (!target || held.value !== item.id) return;
             const value = e.target.value;
             updateItem(target, key, value);
           },
@@ -9780,33 +9984,16 @@ createApp({
       return {...destination, preview: "/api/link-preview?url=" + encodeURIComponent(link.target)};
     }
 
-    // A fájlnév helyben szerkeszthető felirata (a kiterjesztés nélkül): Enter vagy a mező elhagyása átnevez, Esc elveti.
+    // A fájlnév helyben szerkeszthető felirata (a kiterjesztés nélkül): a befejezése átnevez.
     function renderFileNameEdit(node) {
       const {stem} = fileNameParts(node.file, isImage(node));
-      const stop = event => event.stopPropagation();
-      let cancelled = false;
-      return h("span", {key: "name-edit", class: "node-download node-name-edit", contenteditable: "plaintext-only", role: "textbox",
-        "aria-label": "Fájlnév", spellcheck: false,
-        onPointerdown: stop, onMousedown: stop, onClick: stop, onDblclick: stop, onContextmenu: stop,
-        onKeydown: event => {
-          event.stopPropagation();
-          if (event.isComposing) return;
-          if (event.key === "Enter") { event.preventDefault(); event.target.blur(); }
-          else if (event.key === "Escape") { event.preventDefault(); cancelled = true; event.target.blur(); }
-        },
-        onBlur: event => {
-          const name = (event.target.textContent ?? "").replace(/\s+/g, " ").trim();
-          nameEdit.value = null;
-          const current = nodeMap.value.get(node.id);
-          if (!cancelled && current && name && name !== stem) renameFile(current, name);
-        },
-        onVnodeMounted: ({el}) => {
-          el.textContent = stem;
-          el.focus?.({preventScroll: true});
-          const selection = window.getSelection?.(), range = document.createRange?.();
-          if (selection && range) { range.selectNodeContents(el); selection.removeAllRanges(); selection.addRange(range); }
-        },
-      });
+      return outsideField({key: "name-edit", class: "node-download node-name-edit", id: node.id, label: "Fájlnév", text: stem, limit: nameLimit,
+        color: outsideInk(node, node.position.y - node.height / 2 - 8),
+        close: () => { nameEdit.value = null; },
+        finish: value => {
+          const name = value.replace(/\s+/g, " ").trim(), current = nodeMap.value.get(node.id);
+          if (current && name && name !== stem) renameFile(current, name);
+        }});
     }
     // Rátakarás jelzése a struktúra-konténer jobb felső sarkában (csak a szerkesztőben); a súgó a rálógó dobozok neve.
     function renderOverlapMark(node, drawn) {
@@ -9842,7 +10029,7 @@ createApp({
       }));
     }
     // A név szerkesztése helyben: a felirat helyén szerkeszthető, tördelődő mező (egy réteg: az SVG-felirat ilyenkor nem
-    // látszik). Enter vagy a mező elhagyása menti, Esc elveti; legfeljebb 255 karakter, sortörés nélkül.
+    // látszik); legfeljebb 255 karakter, sortörés nélkül.
     const nameLimit = 255;
     async function startNameEdit(node) {
       if (readOnly) return;
@@ -9854,55 +10041,24 @@ createApp({
       nameEdit.value = node.id;
     }
     function renderBoxNameEdit(node, drawn) {
-      const stop = event => event.stopPropagation();
-      let cancelled = false;
       const area = 160;
       const lift = drawn.type === "preview" ? previewNameLift : 0;
+      // A név gépelés közben is a lapba kerül (a többiek élőben látják) – kivéve a fájldobozt (ott a név a fájl neve:
+      // félig begépelve nem nevezhető át a fájl a gépelés szünetbeli mentésénél) és az élő adatkapcsolatú struktúrát (ott a
+      // név a forrásfájl kulcsa).
+      const live = !node.file && !toRaw(board.value).nodes.some(item => item.structure);
       return htmlFrame({key: "box-name-edit", class: "box-name-frame", x: -drawn.width / 2, y: -drawn.height / 2 - area - lift, width: drawn.width, height: area}, [
         h("div", {class: "box-name-edit-wrap align-center"}, [
-          h("span", {class: "node-name-edit box-name-edit", contenteditable: "plaintext-only", role: "textbox", "aria-label": "Név", spellcheck: false,
-            style: {color: outsideInk(node, node.position.y - drawn.height / 2 - nameStyle.gap - 4 - nameStyle.size * .35)},
-            onPointerdown: stop, onMousedown: stop, onClick: stop, onDblclick: stop, onContextmenu: stop,
-            onKeydown: event => {
-              event.stopPropagation();
-              if (event.isComposing) return;
-              if (event.key === "Enter") { event.preventDefault(); event.target.blur(); }
-              else if (event.key === "Escape") { event.preventDefault(); cancelled = true; event.target.blur(); }
-            },
-            onInput: event => {
-              const el = event.target, text = el.textContent ?? "";
-              if (text.length > nameLimit || /[\r\n]/.test(text)) {
-                el.textContent = text.replace(/[\r\n]+/g, " ").slice(0, nameLimit);
-                const selection = window.getSelection?.(), range = document.createRange?.();
-                if (selection && range) { range.selectNodeContents(el); range.collapse(false); selection.removeAllRanges(); selection.addRange(range); }
-              }
-              // A név gépelés közben is a lapba kerül (a többiek élőben látják) – kivéve a fájldobozt (ott a név a fájl
-              // neve: félig begépelve nem nevezhető át a fájl a gépelés szünetbeli mentésénél) és az élő adatkapcsolatú
-              // struktúrát (ott a név a forrásfájl kulcsa).
-              if (!node.file && !toRaw(board.value).nodes.some(item => item.structure)) draftInline(node.id, "name", el.textContent ?? "");
-            },
-            onBlur: event => {
-              const name = (event.target.textContent ?? "").replace(/\s+/g, " ").trim().slice(0, nameLimit);
-              if (nameEdit.value === node.id) nameEdit.value = null;
-              if (cancelled) cancelInline(node.id, "name");
-              else { clearTimeout(inlineTimer); inlineTimer = inlinePending = null; }
-              const typed = inlineTyped;
-              inlineTyped = false;
-              const current = nodeMap.value.get(node.id);
-              if (!cancelled && current && name !== (current.name ?? "") && !occupied(current.id)) {
-                if (name) current.name = name; else delete current.name;
-                modified();
-              }
-              if (typed) finishField();
-            },
-            onVnodeMounted: ({el}) => {
-              inlineTyped = false;
-              el.textContent = node.name ?? "";
-              el.focus?.({preventScroll: true});
-              const selection = window.getSelection?.(), range = document.createRange?.();
-              if (selection && range) { range.selectNodeContents(el); selection.removeAllRanges(); selection.addRange(range); }
-            },
-          }),
+          outsideField({key: "name", class: "node-name-edit box-name-edit", id: node.id, label: "Név", text: node.name ?? "", limit: nameLimit,
+            color: outsideInk(node, node.position.y - drawn.height / 2 - nameStyle.gap - 4 - nameStyle.size * .35),
+            live: live ? value => draftInline(node.id, "name", value) : undefined,
+            close: () => { if (nameEdit.value === node.id) nameEdit.value = null; },
+            finish: value => {
+              const name = value.replace(/\s+/g, " ").trim().slice(0, nameLimit), current = nodeMap.value.get(node.id);
+              if (!current || name === (current.name ?? "") || occupied(current.id)) return;
+              if (name) current.name = name; else delete current.name;
+              modified();
+            }}),
         ]),
       ]);
     }
@@ -10278,7 +10434,7 @@ createApp({
     let structureTypeColors = null;
     function loadStructureModule() {
       structureLoading ??= Promise.all([
-        import("./structure-boxes.js?v=27"),
+        import("./structure-boxes.js?v=28"),
         fetch("/structure-types.json", {cache: "no-cache"}).then(response => response.json()).catch(() => ({})),
       ]).then(([module, types]) => {
         structureTypeColors = {...module.defaultTypeColors, ...(types?.types ?? {})};
@@ -11919,7 +12075,7 @@ createApp({
     // szokott szerkesztője áll a helyén.
     function renderGitHubLabel(node, drawn, color) {
       const area = labelArea(drawn), width = Math.max(10, area.width), height = Math.max(0, area.height);
-      return htmlFrame({key: "github", class: "node-github", x: -width / 2, y: -height / 2, width, height, "pointer-events": "none"}, [
+      return htmlFrame({key: "github", class: "node-github", x: area.x - width / 2, y: -height / 2, width, height, "pointer-events": "none"}, [
         h("div", {style: {width: width + "px", height: height + "px", overflow: "hidden", color, fontSize: node.fontSize + "px"}},
           [h(FormattedText, {source: node.text, breaks: true, justified: !!node.justified})])]);
     }
@@ -11989,10 +12145,11 @@ createApp({
     }
     // Felirat / szöveg mezője a vásznon (editOverlay) a doboz szövegének helyén; csomóponton a kör jobb oldalán.
     function nodeOverlay(node, layout = nodeLayout(node)) {
-      const junction = isJunction(node);
-      return editOverlay(node, junction ? node.width/2 + 2 : -node.width/2,
-        junction ? -14 : (layout.lines[0]?.y ?? (node.file ? node.height/2 - 20 : 0)) - 18,
-        junction ? 180 : node.width, editKey.value === "text" && !junction ? Math.max(34, node.height/2) : 28);
+      if (isJunction(node)) return editingObject.value !== node.id || editKey.value !== "text" ? null
+        : htmlFrame({key: "caption", class: "caption-frame", x: node.width / 2 + 4, y: -20, width: 600, height: 40, "pointer-events": "none"},
+          [captionField(node, "text", paint(node.textColor, 1), {fontSize: "14px"})]);
+      return editOverlay(node, -node.width/2, (layout.lines[0]?.y ?? (node.file ? node.height/2 - 20 : 0)) - 18,
+        node.width, editKey.value === "text" ? Math.max(34, node.height/2) : 28);
     }
     // A doboz kijelölésének színe (2026-12-14: egyféle jelzés): saját kijelölésnél a kijelölés színe, más felhasználóénál
     // az ő színe, a vonal-illesztés célpontján a saját szín; nincs kijelölve: null. Ha a dobozt a felhasználó és más is
@@ -12213,7 +12370,7 @@ createApp({
       const node = drawn, junction = isJunction(node);
       return [
         ...(ui.resize && gesture.value?.type !== "rectangle" && !ui.occupied
-          ? [[-1,-1], [1,-1], [1,1], [-1,1]].map(([sx, sy]) => resizeHandle(sx*drawn.width/2, sy*drawn.height/2, {
+          ? [[-1,-1], [1,-1], [1,1], [-1,1]].map(([sx, sy]) => resizeHandle(sx*cornerReach(drawn, sx, sy)*drawn.width/2, sy*drawn.height/2, {
               cursor: sx === sy ? "nwse-resize" : "nesw-resize", onPointerdown: e => pressCorner(e, node, sx, sy)})) : []),
         // Egyedül kijelölt doboz: a sarkai billentyű nélkül is foghatók (átméretezés, mint Alt+húzással); a fogható
         // terület a jelnél nagyobb.
@@ -12222,7 +12379,7 @@ createApp({
           && !(gesture.value?.type === "move" && gesture.value.moved) ? (() => {
             // A fogó csak akkor látszik, ha a mutató a sarok közelében van (app.css .node-grip-hit:hover + .node-grip).
             const k = zoomScale.value, reach = 14 / k;
-            return [[-1,-1], [1,-1], [-1,1], [1,1]].flatMap(([sx, sy]) => { const x = sx * drawn.width / 2, y = sy * drawn.height / 2; return [
+            return [[-1,-1], [1,-1], [-1,1], [1,1]].flatMap(([sx, sy]) => { const x = sx * cornerReach(drawn, sx, sy) * drawn.width / 2, y = sy * drawn.height / 2; return [
               h("rect", {key: "grip-hit" + sx + sy, "data-editor-only": "", class: "node-grip-hit", x: x - reach, y: y - reach, width: 2 * reach, height: 2 * reach,
                 // "dom" rajzoló: a fogható terület nem festődik (kitöltés nélkül, `pointer-events: all`), így kicsinyítve sem
                 // növeli a doboz festési egységének határát (lásd renderNode: rögzítő pontok).
@@ -13864,7 +14021,7 @@ createApp({
         return worldSvg("wires/animating", "wire-layer animating", [layerPins(), ...parts], true);
       },
     };
-    // A vonal címkéjének mezője (editOverlay) HTML-elemként a világban, a címke helyén, minden réteg fölött. Az SVG-ben
+    // A vonal címkéjének mezője (captionField) HTML-elemként a világban, a címke helyén, minden réteg fölött. Az SVG-ben
     // (foreignObject nélkül) a böngésző nem rajzolta ki és nem fókuszálta: új vonal után a címke nem volt írható, a fókusz
     // a dobozon maradt, és a Ctrl+Z-t a gépelésvédő elnyelte – a vonal nem volt visszavonható (2026-12-07).
     const EdgeLabelEdit = {
@@ -13872,13 +14029,12 @@ createApp({
         const id = editingObject.value, original = id == null ? null : edgeMap.value.get(id);
         if (!original) return null;
         const edge = displayedEdge(original), geometry = wireGeometry(edge), {paint} = cachedWireDrawing(edge, geometry);
-        // A mező a felirat sorainak számával nő (Shift+Enter új sor).
-        const rows = Math.max(1, String(inlineDraft.value ?? original.label ?? "").split("\n").length);
-        const height = Math.max(28, rows * (paint.labelSize ?? 14) * 1.25 + 10);
-        const field = editOverlay(original, geometry.labelPosition.x - 110, geometry.labelPosition.y - height + 2, 220, height,
-          {color: paint.color, fontSize: (paint.labelSize ?? 14) + "px", fontWeight: paint.labelWeight ?? 400, textAlign: "center"});
-        return field && h("div", {class: "node-html edge-html upper", "data-edge-part": original.id},
-          [h("div", {class: "node-html-origin"}, [field])]);
+        // A mező alja a címke helyén áll, a sorokkal felfelé nő.
+        const field = editKey.value === "label" && htmlFrame({key: "caption", class: "caption-frame wire-caption", x: geometry.labelPosition.x - 300,
+          y: geometry.labelPosition.y - 398, width: 600, height: 400, "pointer-events": "none"},
+          [captionField(original, "label", paint.color, {fontSize: (paint.labelSize ?? 14) + "px", fontWeight: paint.labelWeight ?? 400})]);
+        return field ? h("div", {class: "node-html edge-html upper", "data-edge-part": original.id},
+          [h("div", {class: "node-html-origin"}, [field])]) : null;
       },
     };
     const DomScene = {
@@ -13950,7 +14106,7 @@ createApp({
           worldSvg("origin", "mark-layer", [h("path", {"data-editor-only": "", "pointer-events": "none", stroke: "#aab9cf", "stroke-width": 1,
             fill: "none", d: "M -8 0 H 8 M 0 -8 V 8"})]),
           h(DomScene, {key: "scene"}),
-          // Ideiglenes rajz a jelenet fölött: csomópont- és vonalelőnézet, előadás kerete, ping (data-scene), egérréteg.
+          // Ideiglenes rajz a jelenet fölött: csomópont- és vonalelőnézet, előadás kerete, egérréteg.
           worldSvg("overlay", "overlay-layer", [
             pickHighlight(),
             preview.value?.junction ? h("circle", {"data-editor-only": "", cx: preview.value.junction.x, cy: preview.value.junction.y,
@@ -13961,7 +14117,6 @@ createApp({
               "stroke-dasharray": rectangleTouches(gesture.value) ? "6 4" : undefined,
               fill: "#4168e922", stroke: "#4168e9", "vector-effect": "non-scaling-stroke", "pointer-events": "none"}) : null,
             presentationFrame(),
-            h("g", {"data-scene": "", "pointer-events": "none"}),
             mouse ? h("g", {class: "peer-cursors", "data-mouse-layer": ""}) : null,
           ], true),
         ];
@@ -14169,14 +14324,19 @@ createApp({
         away: p.away ? "Szürke: nincs a fókusz ezen a lapon – másik ablak vagy böngészőfül van előtérben." : null});
     }
 
+    // A pingelt pont vagy doboz keretének felvillantása a legfelső rétegben.
+    function flashTarget(target, color) {
+      const node = target.point ? null : drawnNode(target.node);
+      if (target.point) flashPing(worldElement.value, target.point, 24, 24, color);
+      else if (node) flashPing(worldElement.value, node.position, node.width + 16, node.height + 16, color);
+    }
     function ping(target) {
       menu.value = null;
       const mine = peers.value.find(p => p.mine);
       const color = mine?.color || undefined;
       playPingSound();
       flashParticipant(mine?.id);
-      if (target.point) flashPoint(canvas.value?.querySelector("[data-scene]"), target.point, 24, 24, "node-ping", color);
-      else flashNode(canvas.value, target.node, color);
+      flashTarget(target, color);
       live.ping(target).catch(error => { problem.value = error.message; });
     }
 
@@ -14276,7 +14436,6 @@ createApp({
           {symbol: "layout-down", disabled: readOnly || !online.value || !board.value?.nodes.length}),
         hasCircuitLines() ? iconButton("Circuit vonalak újravezetése", () => rerouteWires(), {symbol: "route", disabled: readOnly}) : null,
       ];
-      const iconMenu = type !== "node" && type !== "edge" && type !== "arrange";
       // A menü mindig a böngészőablakon belül marad (jobbra/lent kilógás helyett eltolódik).
       const fit = ({el}) => {
         if (!el?.getBoundingClientRect || typeof innerWidth !== "number") return;
@@ -14288,8 +14447,10 @@ createApp({
       // A leíró `noMenu` típusain (pl. doboz) a hagyományos menü ki van kapcsolva: csak a gombok jelennek meg.
       if (open.tools) return renderQuickTools(open, menuDisabled(type, open.id)
         ? null : h("div", {class: "context-menu panel", "data-effects": graphics.value.effects, "aria-label": "Műveletek"}, entries));
-      return h("div", {class: ["context-menu panel", {"icon-menu": iconMenu}], "data-effects": graphics.value.effects, "aria-label": "Műveletek",
-        role: iconMenu ? "toolbar" : undefined, style: {left: open.x + "px", top: open.y + "px"}, onVnodeMounted: fit, onVnodeUpdated: fit}, entries);
+      // A vászon menüje ugyanolyan gombsorokból áll, mint az objektumoké.
+      if (type !== "node" && type !== "edge" && type !== "arrange") return toolsFrame(open, {main: menuRows(entries.filter(Boolean)), label: "Műveletek"});
+      return h("div", {class: "context-menu panel", "data-effects": graphics.value.effects, "aria-label": "Műveletek",
+        style: {left: open.x + "px", top: open.y + "px"}, onVnodeMounted: fit, onVnodeUpdated: fit}, entries);
     }
 
     // A tulajdonságpanel csoportjaiból csak a gombok (és a színválasztók), a panel sorai szerint: a szövegmezők,
@@ -14603,7 +14764,12 @@ createApp({
         }
       }
       const {main, opposite} = quickRows(panels, type, actions);
-      if (!main.length && !opposite.length && !list) return null;
+      return main.length || opposite.length || list ? toolsFrame(open, {main, opposite, list, label: "Gyors eszközök"}) : null;
+    }
+
+    // A gombsorok kerete a kattintás helyén: az objektumok gyors eszközei és a vászon helyi menüje is ez, egyforma
+    // gombokkal. A blokk háttere a sorok körvonala (menu-shape.js), nem téglalap.
+    function toolsFrame(open, {main, opposite = [], list = null, label}) {
       const fit = ({el}) => {
         if (!el?.getBoundingClientRect || typeof innerWidth !== "number") return;
         const margin = 8, reach = 5, clampX = (x, w) => Math.max(margin, Math.min(x, innerWidth - w - margin)),
@@ -14614,6 +14780,7 @@ createApp({
         if (el.dataset) { el.dataset.x = right ? "right" : "left"; el.dataset.y = down ? "down" : "up"; }
         el.style.left = clampX(right ? open.x + reach : open.x - reach - box.width, box.width) + "px";
         el.style.top = clampY(down ? open.y + reach : open.y - reach - box.height, box.height) + "px";
+        fitMenuShape(el.querySelector?.(".quick-tools-above"));
         // A túloldali blokk: vízszintesen átellenben, az első sor magasságában; ha ott nem fér el, függőlegesen átellenben.
         const other = el.querySelector?.(".quick-tools-opposite");
         if (!other) return;
@@ -14623,16 +14790,18 @@ createApp({
         if (other.dataset) { other.dataset.x = toRight ? "right" : "left"; other.dataset.y = toDown ? "down" : "up"; }
         other.style.left = clampX(toRight ? open.x + reach : open.x - reach - size.width, size.width) + "px";
         other.style.top = clampY(toDown ? open.y + reach : open.y - reach - size.height, size.height) + "px";
+        fitMenuShape(other);
       };
       const stop = event => event.stopPropagation();
-      const block = rows => rows.map(row => h("div", {class: "property-options property-tools quick-tools-row"},
-        row.map(item => item.group ? renderFlyout(item) : quickButton(item))));
-      return h("div", {class: "quick-tools", "data-effects": graphics.value.effects, role: "toolbar", "aria-label": "Gyors eszközök",
+      const block = rows => [h("svg", {class: "menu-shape", "aria-hidden": "true"}, [h("path")]),
+        ...rows.map(row => h("div", {class: "property-options property-tools quick-tools-row"},
+          row.map(item => item.group ? renderFlyout(item) : quickButton(item))))];
+      return h("div", {class: "quick-tools", "data-effects": graphics.value.effects, role: "toolbar", "aria-label": label,
         style: {left: open.x + "px", top: open.y + "px"}, onVnodeMounted: fit, onVnodeUpdated: fit,
         onPointerdown: stop, onDblclick: stop, onContextmenu: event => { event.preventDefault(); event.stopPropagation(); }}, [
-        main.length ? h("div", {class: "quick-tools-above panel"}, block(main)) : null,
+        main.length ? h("div", {class: "quick-tools-above"}, block(main)) : null,
         list,
-        opposite.length ? h("div", {class: "quick-tools-opposite panel"}, block(opposite)) : null,
+        opposite.length ? h("div", {class: "quick-tools-opposite"}, block(opposite)) : null,
       ]);
     }
 

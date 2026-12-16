@@ -316,6 +316,8 @@ A főoldali **Útmutató** az eszközöket, a gyorsbillentyűket és az egérges
 
 ### YouTube-videó a vásznon
 
+**Vágólap:** a kijelölt doboz, kép, önálló vonal vagy csoport a rendszer szokásos billentyűivel (macOS: Command, máshol: Ctrl + C / X / V) másolható, kivágható és beilleszthető, másik munkalapra is; a beillesztett objektum kijelölve jelenik meg. **Feliratok:** a doboz neve, a fájlnév, a megjegyzés, a vonal és a csomópont felirata sima szöveg, szaggatott keretben szerkeszthető; új vonalnál és csomópontnál az első leütött betű nyitja meg.
+
 A vágólapról beillesztett YouTube-link (vagy egy doboz YouTube-linkje) a dobozon a videó bélyegképét és egy lejátszás gombot mutat; kattintásra a dobozban a YouTube beágyazott lejátszója indul (`youtube-nocookie.com`). Egyszerre csak egy videó szól: egy másik indítása az előzőt leállítja. **Közös lejátszás:** ha egy szerkesztő elindítja, megállítja vagy előre-hátra tekeri a videót, a lapon lévő többieknél is ugyanaz történik (náluk is megnyílik a lejátszó; tekerésnél csak a csúszka elengedése után); a bezárás a többieknél megállítja. A böngésző automatikus lejátszási szabálya miatt hangos videót a másik gépen néha egy kattintással kell elindítani. A bélyegkép a lap mappájában tárolódik (`.youtube/`), csak először, és átméretezéskor csak akkor töltődik le újra, ha nagyobb felbontás kell. Részletek: [server/docs/node-types.md](server/docs/node-types.md) „YouTube-videó”.
 
 ### Letöltött SVG és előnézet

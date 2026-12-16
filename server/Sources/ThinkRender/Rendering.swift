@@ -160,6 +160,9 @@ package func number(_ value: Double) -> String {
     return text.replacingOccurrences(of: ",", with: ".")
 }
 
+/// A paralelogramma bal felső és jobb alsó sarkának helye a fél szélesség arányában (geometry.js parallelogramCorner).
+private let parallelogramCorner = 0.775
+
 private extension Shape {
     // Clockwise vertices relative to the center, in units of half-width and half-height.
     var vertices: [(x: Double, y: Double)] {
@@ -168,7 +171,7 @@ private extension Shape {
         case .triangle: [(0, -1), (1, 1), (-1, 1)]
         case .pentagon: [(0, -1), (1, -0.24), (0.62, 1), (-0.62, 1), (-1, -0.24)]
         case .hexagon: [(-0.5, -1), (0.5, -1), (1, 0), (0.5, 1), (-0.5, 1), (-1, 0)]
-        case .parallelogram: [(-0.55, -1), (1, -1), (0.55, 1), (-1, 1)]
+        case .parallelogram: [(-parallelogramCorner, -1), (1, -1), (parallelogramCorner, 1), (-1, 1)]
         case .trapezoid: [(-0.62, -1), (0.62, -1), (1, 1), (-1, 1)]
         case .invertedTrapezoid: [(-1, -1), (1, -1), (0.62, 1), (-0.62, 1)]
         case .invertedTriangle: [(-1, -1), (1, -1), (0, 1)]
@@ -184,7 +187,7 @@ private extension Shape {
         case .triangle: (0.42, 0.42, 0.38)
         case .pentagon: (0.58, 0.58, 0.60)
         case .hexagon: (0.68, 0.76, 0.65)
-        case .parallelogram: (0.60, 0.75, 0.58)
+        case .parallelogram: (0.80, 0.75, 0.78)
         case .chamfered: (0.90, 0.90, 0.90)
         case .cutCorner: (0.80, 0.86, 0.80)
         case .trapezoid, .invertedTrapezoid: (0.62, 0.80, 0.60)
@@ -197,24 +200,34 @@ private extension Shape {
 }
 
 /// A doboz szövegének területe (címketerület): téglalapon (lekerekített, téglalap) oldalanként `boxLabelMargin` (két oldalt
-/// a szélesség, fent és lent a magasság 5%-a; struktúra-konténeren fix 10 / 12), más formán a forma aránya, oldalanként 8 / 6 egység
-/// margóval. Keret nélküli dobozon (se keret, se háttér) a forma nem számít, a szöveg a dobozt oldalanként 1 egységnyi
-/// margóval tölti ki (geometry.js labelArea).
-package let freeLabelPadding = 1.0
-package let labelMarginRatio = 0.05
+/// a szélesség, fent és lent a magasság 8%-a; struktúra-konténeren fix 10 / 12), más formán a forma aránya, oldalanként 8 / 6 egység
+/// margóval. Keret nélküli dobozon (se keret, se háttér) a forma nem számít, a szöveg a dobozt oldalanként 12 egységnyi
+/// margóval tölti ki; túl alacsony dobozon fent és lent annyival kevesebbel, hogy egy sor kiférjen (geometry.js labelArea).
+/// `x`: a terület közepének eltolása a doboz közepétől (félkapszula: az egyenes oldalon a margó a fenti és lenti margóval egyezik).
+package let freeLabelPadding = 12.0
+package let labelMarginRatio = 0.08
 package func boxLabelMargin(_ node: Idea) -> (x: Double, y: Double) {
     if node.list == nil && node.structure == nil { return (node.width * labelMarginRatio, node.height * labelMarginRatio) }
     let margin = node.alignment == .center ? 12.0 : 10.0
     return (margin, margin)
 }
-package func labelArea(_ node: Idea) -> (width: Double, height: Double) {
-    if node.backgroundMode == .free { return (max(12, node.width - 2 * freeLabelPadding), node.height - 2 * freeLabelPadding) }
+package func labelArea(_ node: Idea) -> (width: Double, height: Double, x: Double) {
+    if node.backgroundMode == .free {
+        let row = node.fitText == true ? 12 : node.fontSize.rounded() * 1.25
+        let paddingY = min(freeLabelPadding, max(1, (node.height - row) / 2))
+        return (max(12, node.width - 2 * freeLabelPadding), node.height - 2 * paddingY, 0)
+    }
     if node.shape == .rounded || node.shape == .rectangle {
         let margin = boxLabelMargin(node)
-        return (max(12, node.width - 2 * margin.x), node.height - 2 * margin.y)
+        return (max(12, node.width - 2 * margin.x), node.height - 2 * margin.y, 0)
     }
     let (widthRatio, heightRatio, _) = node.shape.labelRatios
-    return (max(12, node.width * widthRatio - 16), node.height * heightRatio - 12)
+    let height = node.height * heightRatio - 12
+    if node.shape == .capsuleLeft || node.shape == .capsuleRight {
+        let round = node.width * 0.07 + 8, straight = node.height * 0.05 + 6, shift = (round - straight) / 2
+        return (max(12, node.width - round - straight), height, node.shape == .capsuleLeft ? shift : -shift)
+    }
+    return (max(12, node.width * widthRatio - 16), height, 0)
 }
 
 /// Keret nélküli, a dobozhoz illesztett szöveg: a méretet és a helyet a betűk látható része adja (geometry.js inkFitted).
@@ -609,6 +622,8 @@ private struct IdeaLabelLine {
 private struct IdeaDrawing {
     package var node: Idea
     package let labelWidth: Double
+    /// A címketerület közepének eltolása a doboz közepétől (`labelArea`).
+    package var labelX: Double = 0
     package var iconSpace: Double = 0
     package var previewSpace: Double = 0
     package var available: Double = 0
@@ -842,7 +857,7 @@ private func ideaDrawing(_ idea: Idea, graphics: VisualTheme.Graphics? = nil, ob
     let flow = !obstacles.isEmpty
     let margin = 8.0, sideMargin = 18.0
     let blocked = obstacles.map { o in
-        (left: o.x - o.width / 2 - sideMargin + labelWidth / 2, right: o.x + o.width / 2 + sideMargin + labelWidth / 2,
+        (left: o.x - area.x - o.width / 2 - sideMargin + labelWidth / 2, right: o.x - area.x + o.width / 2 + sideMargin + labelWidth / 2,
          top: o.y - o.height / 2 - margin + max(0, labelHeight) / 2, bottom: o.y + o.height / 2 + margin + max(0, labelHeight) / 2)
     }
     func room(_ line: IdeaLabelLine) -> Double { line.slotWidth ?? labelWidth - line.indent }
@@ -948,7 +963,7 @@ private func ideaDrawing(_ idea: Idea, graphics: VisualTheme.Graphics? = nil, ob
             overflow = true
         }
     }
-    return IdeaDrawing(node: node, labelWidth: labelWidth, iconSpace: iconSpace, previewSpace: previewSpace,
+    return IdeaDrawing(node: node, labelWidth: labelWidth, labelX: area.x, iconSpace: iconSpace, previewSpace: previewSpace,
                        available: available, overflow: overflow, flow: flow, flowStart: flowStart, lines: visible,
                        extentX: node.width / 2, extentY: node.height / 2,
                        inkShift: inkFits ? inkBlock.map { (available - $0.height) * rank - $0.from } : nil)
@@ -986,7 +1001,7 @@ package func sourceLabelLines(_ node: Idea, obstacles: [TextObstacle]) -> Source
     let flow = !obstacles.isEmpty
     let margin = 8.0, sideMargin = 18.0
     let blocked = obstacles.map { o in
-        (left: o.x - o.width / 2 - sideMargin + labelWidth / 2, right: o.x + o.width / 2 + sideMargin + labelWidth / 2,
+        (left: o.x - area.x - o.width / 2 - sideMargin + labelWidth / 2, right: o.x - area.x + o.width / 2 + sideMargin + labelWidth / 2,
          top: o.y - o.height / 2 - margin + labelHeight / 2, bottom: o.y + o.height / 2 + margin + labelHeight / 2)
     }
     struct Row { var from: Int, to: Int, x: Double, width: Double, gap: Double }
@@ -1112,7 +1127,7 @@ package func sourceLabelLines(_ node: Idea, obstacles: [TextObstacle]) -> Source
             runs.append((String(String.UnicodeScalarView(shown[at..<stop])), kinds[at]))
             at = stop
         }
-        lines.append(SourceLabelLine(text: runs.map(\.text).joined(), runs: runs, x: -labelWidth / 2 + row.x,
+        lines.append(SourceLabelLine(text: runs.map(\.text).joined(), runs: runs, x: area.x - labelWidth / 2 + row.x,
                                      y: top + rowTop + size * (1.25 / 2 + 0.33)))
     }
     // Ami nem fér ki, az lemarad: az utolsó látható sor végén „…” jelzi (a sor végi szóközök nélkül; ha a jel nem fér el
@@ -1627,12 +1642,12 @@ private func nodeSVG(_ drawing: IdeaDrawing, siteHost: String?, graphics: Visual
         let top = offset + (drawing.flow ? drawing.flowStart : drawing.inkShift ?? extra * rank)
         let textX: Double
         let anchor: String
-        let left = -labelWidth / 2 + (line.slotX ?? line.indent)
+        let left = drawing.labelX - labelWidth / 2 + (line.slotX ?? line.indent)
         let span = line.slotWidth ?? labelWidth - line.indent
         switch line.justify || line.indent > 0 ? .left : node.alignment {
         case .left: (textX, anchor) = (left, "start")
-        case .right: (textX, anchor) = (line.slotWidth == nil ? labelWidth / 2 : left + span, "end")
-        case .center: (textX, anchor) = (line.slotWidth == nil ? 0 : left + span / 2, "middle")
+        case .right: (textX, anchor) = (line.slotWidth == nil ? drawing.labelX + labelWidth / 2 : left + span, "end")
+        case .center: (textX, anchor) = (line.slotWidth == nil ? drawing.labelX : left + span / 2, "middle")
         }
         var style = ""
         // Sorkizárás: csak a tördelt (nem bekezdés-záró) sorok érnek a doboz mindkét széléig; a rövid sor balra zárt marad.
@@ -1717,7 +1732,7 @@ private func nodeSVG(_ drawing: IdeaDrawing, siteHost: String?, graphics: Visual
 func gitHubLabelArea(_ node: Idea) -> (x: Double, y: Double, width: Double, height: Double) {
     let area = labelArea(node)
     let width = max(10, area.width), height = max(0, area.height)
-    return (-width / 2, -height / 2, width, height)
+    return (area.x - width / 2, -height / 2, width, height)
 }
 
 private func wireArrowLength(_ width: Double) -> Double {

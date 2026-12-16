@@ -18,13 +18,16 @@ export const shapes = {
   hexagon: "Hatszög",
 };
 
+// A paralelogramma bal felső és jobb alsó sarkának helye a fél szélesség arányában (Rendering.swift parallelogramCorner);
+// az átméretező fogó is itt áll (editor.js nodeHandles).
+export const parallelogramCorner = .775;
 // Clockwise vertices in a box with half-width and half-height of one.
 const polygons = {
   diamond: [[0,-1], [1,0], [0,1], [-1,0]],
   triangle: [[0,-1], [1,1], [-1,1]],
   pentagon: [[0,-1], [1,-.24], [.62,1], [-.62,1], [-1,-.24]],
   hexagon: [[-.5,-1], [.5,-1], [1,0], [.5,1], [-.5,1], [-1,0]],
-  parallelogram: [[-.55,-1], [1,-1], [.55,1], [-1,1]],
+  parallelogram: [[-parallelogramCorner,-1], [1,-1], [parallelogramCorner,1], [-1,1]],
   trapezoid: [[-.62,-1], [.62,-1], [1,1], [-1,1]],
   invertedTrapezoid: [[-1,-1], [1,-1], [.62,1], [-.62,1]],
   invertedTriangle: [[-1,-1], [1,-1], [0,1]],
@@ -103,7 +106,7 @@ const labelRatios = {
   triangle: [.42, .42, .38],
   pentagon: [.58, .58, .60],
   hexagon: [.68, .76, .65],
-  parallelogram: [.60, .75, .58],
+  parallelogram: [.80, .75, .78],
   chamfered: [.90, .90, .90],
   cutCorner: [.80, .86, .80],
   trapezoid: [.62, .80, .60],
@@ -115,9 +118,9 @@ const labelRatios = {
 };
 export const shapeLabelRatios = shape => labelRatios[displayShape(shape)] ?? [.94, .94, .94];
 // Téglalap alakú dobozon (lekerekített, téglalap) a szöveg margója a doboz méretével arányos: két oldalt a szélesség,
-// fent és lent a magasság 5%-a (2026-12-16; Rendering.swift boxLabelMargin). Kivétel a struktúra-konténer (`list`,
+// fent és lent a magasság 8%-a (2026-12-16; Rendering.swift boxLabelMargin). Kivétel a struktúra-konténer (`list`,
 // `structure`): a magas konténer arányos felső margója a címét a tartalmára tolná, ott a margó marad fix.
-export const labelMarginRatio = .05;
+export const labelMarginRatio = .08;
 export const containerLabelMargin = node => (node.alignment ?? "center") === "center" ? 12 : 10;
 export const boxLabelMargin = node => {
   if (node.list == null && !node.structure) return {x: node.width * labelMarginRatio, y: node.height * labelMarginRatio};
@@ -126,28 +129,41 @@ export const boxLabelMargin = node => {
 };
 // A doboz szövegének területe (címketerület): téglalapon oldalanként `boxLabelMargin`, más formán a forma aránya,
 // oldalanként 8 / 6 egység margóval. Keret nélküli dobozon
-// (`backgroundMode: "free"`: se keret, se háttér) a forma nem számít, a szöveg a dobozt oldalanként 1 egységnyi
-// margóval tölti ki (Rendering.swift labelArea párja).
-export const freeLabelPadding = 1;
+// (`backgroundMode: "free"`: se keret, se háttér) a forma nem számít, a szöveg a dobozt oldalanként 12 egységnyi
+// margóval tölti ki (Rendering.swift labelArea párja). Túl alacsony dobozon a fenti és lenti margó annyival kisebb, hogy
+// egy sor még kiférjen – különben a szöveg eltűnne.
+export const freeLabelPadding = 12;
+const freePaddingY = node => Math.min(freeLabelPadding, Math.max(1, (node.height - (node.fitText ? 12 : Math.round(node.fontSize ?? 16) * 1.25)) / 2));
+// Félkapszula: az egyenes oldalon a szöveg ugyanolyan messze van a doboz szélétől, mint fent és lent; a kerek oldalon a
+// forma aránya szerint. A címketerület közepe ezért eltolódik a doboz közepétől (`x`).
+const isHalfCapsule = shape => shape === "capsuleLeft" || shape === "capsuleRight";
+const halfCapsuleInsets = (width, height) => ({round: width * .07 + 8, straight: height * .05 + 6});
 // A labelArea fordítottja: mekkora doboz kell, hogy a szöveg területe legalább ekkora legyen (editor.js: új doboz növekedése).
 export function boxSizeForLabel(node, width, height) {
   if (node.backgroundMode === "free") return {width: width + 2 * freeLabelPadding, height: height + 2 * freeLabelPadding};
   if (!labelRatios[displayShape(node.shape)]) return {width: width / (1 - 2 * labelMarginRatio), height: height / (1 - 2 * labelMarginRatio)};
   const [widthRatio, heightRatio] = shapeLabelRatios(node.shape);
+  if (isHalfCapsule(displayShape(node.shape))) return {width: (width + 14 + node.height * .05) / .93, height: (height + 12) / heightRatio};
   return {width: (width + 16) / widthRatio, height: (height + 12) / heightRatio};
 }
+// `x`: a terület közepének eltolása a doboz közepétől.
 export function labelArea(node) {
-  if (node.backgroundMode === "free") return {width: Math.max(12, node.width - 2 * freeLabelPadding), height: node.height - 2 * freeLabelPadding};
+  if (node.backgroundMode === "free") return {width: Math.max(12, node.width - 2 * freeLabelPadding), height: node.height - 2 * freePaddingY(node), x: 0};
   if (!labelRatios[displayShape(node.shape)]) {
     const margin = boxLabelMargin(node);
-    return {width: Math.max(12, node.width - 2 * margin.x), height: node.height - 2 * margin.y};
+    return {width: Math.max(12, node.width - 2 * margin.x), height: node.height - 2 * margin.y, x: 0};
   }
   const [widthRatio, heightRatio] = shapeLabelRatios(node.shape);
-  return {width: Math.max(12, node.width * widthRatio - 16), height: node.height * heightRatio - 12};
+  const shape = displayShape(node.shape), height = node.height * heightRatio - 12;
+  if (isHalfCapsule(shape)) {
+    const {round, straight} = halfCapsuleInsets(node.width, node.height), shift = (round - straight) / 2;
+    return {width: Math.max(12, node.width - round - straight), height, x: shape === "capsuleLeft" ? shift : -shift};
+  }
+  return {width: Math.max(12, node.width * widthRatio - 16), height, x: 0};
 }
 
 // Keret nélküli, a dobozhoz illesztett szöveg (`fitText`): a méretet és a helyet nem a sormagasság (1,25 em), hanem a
-// betűk látható része adja, így a szöveg a dobozt valóban kitölti (pl. egy „A” 1 egységre a doboz szélétől).
+// betűk látható része adja, így a szöveg a dobozt valóban kitölti (pl. egy „A” 12 egységre a doboz szélétől).
 export const inkFitted = node => !!node.fitText && node.backgroundMode === "free";
 // A sor betűinek becsült látható kiterjedése em-ben az alapvonaltól: `top` fölötte, `bottom` alatta (Rendering.swift
 // inkExtent párja; pontosan egyezniük kell). Ékezetes nagybetű 0,95; kisbetű ékezet és szár nélkül 0,53; pont, vessző,
@@ -1613,7 +1629,7 @@ export function labelLayout(node, blocks = [], obstacles = []) {
   const flow = obstacles.length > 0;
   const margin = 8, sideMargin = 18;
   const blocked = obstacles.map(o => ({
-    left: o.x - o.width / 2 - sideMargin + labelWidth / 2, right: o.x + o.width / 2 + sideMargin + labelWidth / 2,
+    left: o.x - area.x - o.width / 2 - sideMargin + labelWidth / 2, right: o.x - area.x + o.width / 2 + sideMargin + labelWidth / 2,
     top: o.y - o.height / 2 - margin + Math.max(0, labelHeight) / 2, bottom: o.y + o.height / 2 + margin + Math.max(0, labelHeight) / 2,
   }));
   const room = line => line.slotWidth ?? labelWidth - line.indent;
@@ -1715,8 +1731,8 @@ export function labelLayout(node, blocks = [], obstacles = []) {
     offset += line.step;
     const align = line.justify || line.indent > 0 ? "left" : node.alignment ?? "center";
     const left = -labelWidth / 2 + (line.slotX ?? line.indent), span = room(line);
-    const x = line.slotWidth === undefined ? (align === "left" ? left : align === "right" ? labelWidth / 2 : 0)
-      : align === "left" ? left : align === "right" ? left + span : left + span / 2;
+    const x = area.x + (line.slotWidth === undefined ? (align === "left" ? left : align === "right" ? labelWidth / 2 : 0)
+      : align === "left" ? left : align === "right" ? left + span : left + span / 2);
     // Sorkizárás: csak a tördelt (nem bekezdés-záró) sorok érnek a doboz mindkét széléig; a rövid sor balra zárt marad.
     const justifyWidth = line.justify && line.wrapped && line.text.includes(" ") && line.width < room(line)
       ? room(line) : undefined;
@@ -1745,7 +1761,7 @@ export function editLabelLayout(node, text = "", obstacles = [], {source = false
   const flow = obstacles.length > 0;
   const margin = 8, sideMargin = 18;
   const blocked = obstacles.map(o => ({
-    left: o.x - o.width / 2 - sideMargin + labelWidth / 2, right: o.x + o.width / 2 + sideMargin + labelWidth / 2,
+    left: o.x - area.x - o.width / 2 - sideMargin + labelWidth / 2, right: o.x - area.x + o.width / 2 + sideMargin + labelWidth / 2,
     top: o.y - o.height / 2 - margin + labelHeight / 2, bottom: o.y + o.height / 2 + margin + labelHeight / 2,
   }));
   const upper = letter => node.uppercase && !source ? letter.toLocaleUpperCase("hu") : letter;
@@ -1861,7 +1877,7 @@ export function editLabelLayout(node, text = "", obstacles = [], {source = false
   // `fixed`: a betűk mind kiférnek, a szerkesztő nem görgethető (a sorközök túlnyúlása nem görgetnivaló; editor.js
   // renderCodeEdit).
   const inkBlock = ink ? inkOf(made) : null, inkFits = !!inkBlock && inkBlock.height <= labelHeight;
-  return {size, labelWidth, labelHeight, fixed: inkFits, top: flow ? flowStart : inkFits ? (labelHeight - inkBlock.height) * rank - inkBlock.from : Math.max(0, (labelHeight - made.height) * rank),
+  return {size, labelWidth, labelHeight, labelX: area.x, fixed: inkFits, top: flow ? flowStart : inkFits ? (labelHeight - inkBlock.height) * rank - inkBlock.from : Math.max(0, (labelHeight - made.height) * rank),
     rows: made.rows.map(({from, to, x, width, gap, size, weight, code}) => ({from, to, x, width, gap, size, weight, code}))};
 }
 
@@ -1894,7 +1910,7 @@ export function sourceLabelLayout(node, text = "", obstacles = [], tokens = []) 
       at = stop;
       if (next.end <= end) index++;
     }
-    lines.push({text: shown.slice(row.from, end), runs, x: -made.labelWidth / 2 + row.x, y: top + rowTop + made.size * (1.25 / 2 + 0.33),
+    lines.push({text: shown.slice(row.from, end), runs, x: made.labelX - made.labelWidth / 2 + row.x, y: top + rowTop + made.size * (1.25 / 2 + 0.33),
       anchor: "start", size: made.size, weight: 400, gap: row.gap, step: step + row.gap, source: true});
   }
   // Ami nem fér ki, az lemarad: az utolsó látható sor végén „…” jelzi (a sor végi szóközök nélkül; ha a jel nem fér el

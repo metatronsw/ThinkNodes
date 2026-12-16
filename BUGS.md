@@ -8,7 +8,8 @@ Jelölés – minden tétel ezzel kezdődik:
 
 ### Szerkesztő: helyi menü, sarokfogók, vonalvég (2026-12-16)
 
-+ A menü háttere, a sarokfogók, az új doboz növekedése és a példány kurzora böngészőben szemmel még nincs ellenőrizve.
++ A sarokfogók és a példány kurzora böngészőben szemmel még nincs ellenőrizve.
+- A helyi menü lépcsős háttere világos, üveges és NCurses témában, illetve Chrome-ban nincs megnézve.
 + Lapléptető a főlapon: helyben csak rejtett főlapnál hiányozhatott; ha máshol is hiányzik, a lap címe kell hozzá.
 
 ### Élő `.web` doboz Safariban, két felhasználóval (2026-12-16; PERF.md „Élő weboldal: rétegek memóriája”)
@@ -169,3 +170,8 @@ Elméleti hibák (a működés logikájából adódnak):
 
 Használati logika, érthetőség:
 - Debug buildben a 300 szórt dobozos / 400 vonalas próbalap (`test/nagy-lap/szort`) teljes újravezetése nem fér bele a 20 mp-es korlátba (107 vonal kimarad); release-ben mérni kell (a mérőprogram szerint ~1 mp) (2026-12-11).
+
+### Szerkesztő: csomópont, vágólap, feliratok (2026-12-16)
++ Távoli nézetben új csomópont kivágott egy másik vonalrészletet (Safari): automatikus próbával nem sikerült előidézni (a WebDriver képe előtt a lap újrafestődik). A feltételezett ok, a létrehozáskor megnyíló szövegmező megszűnt; valódi Safariban szemmel ellenőrizendő.
+- Másolás és beillesztés két külön projekt lapjai között (a fájl másolatával) és Windows / Chrome alatt nincs kipróbálva.
+- A fájlnév, a képaláírás és a vonalfelirat új szerkesztőmezője világos témában és szöveges képernyőn (NCurses) böngészőben nincs megnézve.

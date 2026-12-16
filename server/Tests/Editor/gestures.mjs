@@ -127,7 +127,7 @@ globalThis.document = {documentElement, querySelector: () => root,
   // A dobozon szerkesztés (editor.js codeEdit) a kurzort a szövegcsomópontok szerint állítja be; itt nincs valódi DOM.
   createTreeWalker: () => ({nextNode: () => null})};
 const storage = new Map();
-globalThis.window = {getSelection: () => ({rangeCount: 0, setBaseAndExtent() {}}), localStorage: {getItem: key => storage.get(key), setItem: (key, value) => storage.set(key, value)},
+globalThis.window = {getSelection: () => ({rangeCount: 0, setBaseAndExtent() {}, toString: () => ""}), localStorage: {getItem: key => storage.get(key), setItem: (key, value) => storage.set(key, value)},
   Vue: {...Vue, createApp: renderer.createApp}, addEventListener: listen, removeEventListener: unlisten,
   d3: {...d3, zoom, pointer: e => [e.clientX, e.clientY],
     select: () => ({call(fn, ...args) { fn(this, ...args); return this; }, on() { return this; }})}};
@@ -537,22 +537,15 @@ const oneWire = () => find(n => n.tag === "g" && n.props["data-edge"] === "one")
 // a szöveg, a címke és a név a vásznon, helyben szerkeszthető (editor.js editOverlay, „inline-edit”).
 const panel = () => prop("aria-label", "Gyors eszközök");
 const titleActions = [];
-const labelInput = () => find(n => n.tag === "input" || n.tag === "textarea", find(n => classList(n.props.class).includes("inline-edit")) ?? element("none"));
+const labelInput = () => find(n => classList(n.props.class).includes("caption-edit"));
 // A helyben szerkesztő mező: gépelés (input), majd a mező elhagyása (change) menti az értéket.
-const typeInline = value => { const input = labelInput(); input.props.onInput({target: {value}}); input.props.onChange({target: {value}}); input.props.onBlur?.(); };
+const typeInline = value => { const input = labelInput(); input.props.onInput({target: {innerText: value}}); input.props.onBlur({target: {innerText: value}}); };
 // Új dobozon a szöveg a dobozon (renderBoxEditor, „box-edit”), tartalmas dobozon a megjegyzés a helyén (renderComment,
 // „comment-edit”) írható – egyik sem a vászonra tett, kitöltött hátterű mező (inline-edit).
 const boxEditor = id => inBoxOf("box-edit", id);
 const commentEditor = id => inBoxOf("comment-edit", id);
 const typeComment = (id, value) => commentEditor(id).props.onBlur({target: {innerText: value}});
-root.querySelector = selector => {
-  if (!selector.includes(".inline-edit")) return null;
-  const input = labelInput();
-  if (!input) return null;
-  input.focus = () => titleActions.push("focus");
-  input.select = () => titleActions.push(input.props.value);
-  return input;
-};
+root.querySelector = () => null;
 const canvasPanel = () => find(n => n.tag === "aside" && n.props["aria-label"] === "Munkalap");
 // A munkalap megjelenése a vászonpanel „Megjelenés” gombjára középen felugró panelben (editor.js renderAppearancePopup).
 const appearancePanel = () => find(n => n.tag === "aside" && n.props["aria-label"] === "Megjelenés");
@@ -867,9 +860,10 @@ await step("Másolás Alt-tal", async () => {
   canvas().props.onPointerup(event(canvas(), 390, 45, {altKey: true, shiftKey: true}));
   await save(); await tick();
   const duplicate = sheet.nodes.find(n => n.text === "outside" && n.id !== "outside");
-  // A másolat szövege rögtön írható, a dobozon (nincs fölé tett mező).
+  // A másolat kijelölve marad, de nem nyílik szerkesztésre (2026-12-16).
   assert.deepEqual(titleActions, []);
-  assert.ok(boxEditor(duplicate.id), "a másolt doboz szövege a dobozon írható");
+  assert.ok(!boxEditor(duplicate.id), "a másolt doboz nem nyílik szerkesztésre");
+  assert.ok(ownSelected(duplicate.id), "a másolat kijelölve");
   assert.equal(inBoxOf("inline-edit", duplicate.id), undefined);
   toggle("Escape", true); await tick();
   assert.deepEqual(duplicate.position,{x:390,y:45});
@@ -892,6 +886,43 @@ await step("Másolás Alt-tal", async () => {
   assert.equal(sheet.nodes.length, 6);
   assert.equal(sheet.edges.length, 2, "dropping after releasing Shift keeps only the duplicated connection");
   await press("Visszavonás"); await save();
+});
+
+await step("Másolás, kivágás, beillesztés", async () => {
+  const clipboard = () => { const data = {}; return {files: [], data, setData(type, value) { data[type] = value; }, getData: type => data[type] ?? ""}; };
+  const send = (type, clipboardData) => { let prevented = false; listeners[type]({preventDefault() { prevented = true; }, target: {}, clipboardData}); return prevented; };
+  const start = structuredClone(sheet), objects = "application/x-thinknodes-objects";
+  await properties("outside");
+  const box = clipboard();
+  assert.ok(send("copy", box));
+  assert.equal(box.data["text/plain"], "outside");
+  assert.deepEqual(JSON.parse(box.data[objects]).nodes.map(node => node.id), ["outside"]);
+  assert.equal(JSON.parse(box.data[objects]).edges.length, 1, "a doboz szabad végű vonala vele megy");
+  canvas().props.onPointermove(event(canvas(), 900, 700));
+  send("paste", box); await tick(); await tick(); await save(); await tick();
+  assert.equal(sheet.nodes.length, start.nodes.length + 1);
+  const pasted = sheet.nodes.at(-1);
+  assert.equal(pasted.text, "outside");
+  assert.notEqual(pasted.id, "outside");
+  assert.ok(Math.abs(pasted.position.x - 900) < 200 && Math.abs(pasted.position.y - 700) < 200, "a mutatónál");
+  assert.equal(sheet.edges.at(-1).source, pasted.id);
+  assert.ok(!boxEditor(pasted.id), "a beillesztett doboz nem nyílik szerkesztésre");
+  assert.ok(ownSelected(pasted.id));
+  // Kivágás: a kijelölt (most beillesztett) doboz eltűnik, és visszailleszthető.
+  const cut = clipboard();
+  assert.ok(send("cut", cut)); await save();
+  assert.equal(sheet.nodes.length, start.nodes.length);
+  send("paste", cut); await tick(); await tick(); await save(); await tick();
+  assert.equal(sheet.nodes.length, start.nodes.length + 1);
+  send("cut", clipboard()); await save();
+  // Sérült vagy idegen tartalom nem objektum.
+  const broken = clipboard(); broken.setData(objects, '{"nodes":[{"id":1}],"edges":[]}');
+  assert.ok(!send("paste", broken));
+  // Írás közben a vágólap a szövegé.
+  listeners.copy({preventDefault() { assert.fail("szövegmezőben a lap nem veheti el a másolást"); }, target: {closest: () => ({})}, clipboardData: clipboard()});
+  toggle("Escape", true); await tick(); await save();
+  assert.deepEqual(sheet.nodes.map(node => node.id), start.nodes.map(node => node.id));
+  assert.deepEqual(sheet.edges, start.edges);
 });
 
 await step("Téglalapos kijelölés, csoport, igazítás", async () => {
@@ -1171,14 +1202,14 @@ await step("A vásznon gépelt szöveg menet közben mentődik", async () => {
   await properties("one");
   await press("Címke szerkesztése");
   const writes = patchBodies.length;
-  labelInput().props.onInput({target: {value: "Fel"}});
+  labelInput().props.onInput({target: {innerText: "Fel"}});
   await tick();
   assert.equal(edge("one").label, undefined, "a leütés maga nem ír a lapba");
   await new Promise(resolve => setTimeout(resolve, 650)); await tick();
   assert.ok(labelInput(), "a mező nyitva maradt");
   assert.equal(edge("one").label, "Fel", "a piszkozat fél másodperc után mentve");
   assert.equal(patchBodies.length, writes + 1, "egy mentés ment");
-  labelInput().props.onInput({target: {value: "Felirat"}});
+  labelInput().props.onInput({target: {innerText: "Felirat"}});
   typeInline("Felirat kész");
   await save();
   assert.equal(edge("one").label, "Felirat kész", "a mező elhagyása a végső szöveget menti");
@@ -1201,13 +1232,13 @@ await step("Gépelés közben nincs mentés: élő keret megy, a szöveg végén
   await properties("one");
   await press("Címke szerkesztése");
   const writes = patchBodies.length;
-  labelInput().props.onInput({target: {value: "Fel"}});
+  labelInput().props.onInput({target: {innerText: "Fel"}});
   await wait(650);
   assert.equal(patchBodies.length, writes, "gépelés közben nincs mentés");
   assert.deepEqual(typed().at(-1), {typing: true, edge: "one", key: "label", at: 0, cut: 0, add: "Fel", size: 0, sum: printHash("")},
     "az élő keret a mentett (üres) szövegtől való eltérést viszi");
   assert.equal(edge("one").label, undefined, "a szerver lapja változatlan");
-  labelInput().props.onInput({target: {value: "Felirat"}});
+  labelInput().props.onInput({target: {innerText: "Felirat"}});
   await wait(650);
   assert.equal(patchBodies.length, writes, "a második ütemben sincs mentés");
   assert.equal(typed().at(-1).add, "Felirat", "a keret mindig a mentett szöveghez mér");
@@ -1219,7 +1250,7 @@ await step("Gépelés közben nincs mentés: élő keret megy, a szöveg végén
   // Szünet a gépelésben (5 mp): biztonsági mentés, a mező nyitva marad.
   await properties("one");
   await press("Címke szerkesztése");
-  labelInput().props.onInput({target: {value: "Felirat kész!"}});
+  labelInput().props.onInput({target: {innerText: "Felirat kész!"}});
   await wait(650);
   assert.equal(patchBodies.length, writes + 1);
   assert.deepEqual(typed().at(-1), {typing: true, edge: "one", key: "label", at: 12, cut: 0, add: "!", size: 12, sum: printHash("Felirat kész")},
@@ -1229,10 +1260,10 @@ await step("Gépelés közben nincs mentés: élő keret megy, a szöveg végén
   assert.equal(edge("one").label, "Felirat kész!");
   assert.ok(labelInput(), "a mező a szünetbeli mentésnél is nyitva maradt");
   // A mentettre visszaírt szöveg: a többieknél az ideiglenes szöveg megszűnik (üres eltérés), mentés nem megy.
-  labelInput().props.onInput({target: {value: "Felirat kész!?"}});
+  labelInput().props.onInput({target: {innerText: "Felirat kész!?"}});
   await wait(650);
   assert.equal(typed().at(-1).add, "?");
-  labelInput().props.onInput({target: {value: "Felirat kész!"}});
+  labelInput().props.onInput({target: {innerText: "Felirat kész!"}});
   await wait(650);
   assert.deepEqual(typed().at(-1), {typing: true, edge: "one", key: "label", at: 0, cut: 0, add: "", size: 13, sum: printHash("Felirat kész!")},
     "a visszaírt szövegnél üres eltérés megy");
@@ -1415,9 +1446,11 @@ await step("Kapcsolat húzása dobozra", async () => {
   assert.equal(find(n => n.props["data-anchor"]), undefined);
   titleActions.length = 0;
   await drag(graphic("outside"), 180, 30, -420, 0, {ctrlKey: true});
-  // Húzással létrehozott kapcsolat címkéje rögtön írható, háttér nélküli mezőben a címke helyén (2026-12-05).
-  assert.deepEqual(titleActions, ["focus", ""], "creating an arrow opens its label for writing");
-  assert.equal(labelInput().props.style.background, "transparent", "the wire label field has no background");
+  // Húzással létrehozott kapcsolat: nincs mező és kurzor, a címke az első leütött betűvel nyílik (2026-12-16).
+  assert.equal(labelInput(), undefined, "új vonalnál nincs szövegmező");
+  listeners.keydown({key: "g"}); await tick();
+  assert.ok(labelInput(), "az első betű megnyitja a feliratot (nem a rács kapcsolója)");
+  assert.equal(labelInput().props.contenteditable, "plaintext-only");
   typeInline("Új kapcsolat");
   await save();
   assert.equal(sheet.edges.at(-1).source, "outside");
@@ -1593,11 +1626,12 @@ await step("Vonalvégek és csomópontok", async () => {
   assert.ok(selectionPrevented, "pressing the middle of a wire suppresses native text selection");
   titleActions.length = 0;
   await drag(freeWire, -555, -317.5, -550, -300, {ctrlKey: true});
-  // Az új csomópont felirata rögtön írható (2026-12-05), háttér nélküli mezőben a kör mellett.
-  assert.ok(labelInput(), "the new junction's label is opened for writing");
-  assert.equal(labelInput().props.style.background, "transparent", "the junction label field has no background");
-  assert.deepEqual(titleActions, ["focus", ""]);
-  labelInput().props.onBlur(); await tick();
+  // Új csomópont: nincs mező és kurzor, a felirata az első leütött betűvel nyílik (2026-12-16).
+  assert.equal(labelInput(), undefined, "új csomópontnál nincs szövegmező");
+  await tick(); await tick();
+  listeners.keydown({key: "s"}); await tick();
+  assert.ok(labelInput(), "az első betű megnyitja a csomópont feliratát");
+  labelInput().props.onBlur({target: {innerText: ""}}); await tick(); await save();
   await press("Visszavonás"); await save();
 
   const freeWireID = freeWire.props["data-edge"];
@@ -2088,13 +2122,12 @@ await step("Fájlfeltöltés", async () => {
     assert.equal(sheet.nodes.at(-1).text, "Képcím élőben");
     await properties(id);
     await press("Megjegyzés szerkesztése"); await tick();
-    commentEditor(id).props.onInput({target: {innerText: "Elvetett szöveg"}});
+    commentEditor(id).props.onInput({target: {innerText: "Esc után is marad"}});
     await pause(650);
     const editor = commentEditor(id);
-    editor.props.onKeydown({key: "Escape", stopPropagation() {}, preventDefault() {}, target: {blur() { editor.props.onBlur({target: {innerText: "Elvetett szöveg"}}); }}});
+    editor.props.onKeydown({key: "Escape", stopPropagation() {}, preventDefault() {}, target: {blur() { editor.props.onBlur({target: {innerText: "Esc után is marad"}}); }}});
     await save();
-    assert.equal(patchBodies.length, writes + 1, "az elvetett megjegyzés nem mentődik");
-    assert.equal(sent.filter(item => item.typing).at(-1).add, "", "az elvetés után üres eltérés megy (a többieknél visszaáll)");
+    assert.equal(sheet.nodes.at(-1).text, "Esc után is marad", "Esc: az írás befejeződik, a szöveg megmarad");
     delete socket.send;
     delete socket.readyState;
     await properties(id);
@@ -2196,6 +2229,16 @@ await step("Dupla kattintás és helyi menü", async () => {
   await tick();
   assert.deepEqual(titleActions, []);
   assert.ok(boxEditor(sheet.nodes.at(-1).id), "az új doboz szövege a dobozon írható");
+  // Új sorok: a doboz lefelé nő, a teteje a helyén marad; a hely és a méret mindig érvényes szám (a vonalak is ebből élnek).
+  const grown = sheet.nodes.at(-1).id, top = node => node.position.y - node.height / 2;
+  // A kurzor mérése a próbakörnyezetben nem ad téglalapot (a szöveg helye nem számít ide).
+  document.createRange ??= () => ({setStart() {}, setEnd() {}, collapse() {}, selectNodeContents() {}, getClientRects: () => [], getBoundingClientRect: () => null});
+  const started = {...model(grown)}, writer = prop("aria-label", "Doboz szövege", box(grown));
+  assert.ok(Number.isFinite(top(started)), "az üres új doboz helye érvényes");
+  for (let i = 0; i < 6; i++) writer.props.onPaste({stopPropagation() {}, preventDefault() {}, clipboardData: {getData: () => "sor\n"}});
+  await tick(); toggle("Escape", true); await tick(); await save();
+  assert.ok(model(grown).height > started.height + 60, "új soroknál a doboz nő: " + started.height + " -> " + model(grown).height);
+  assert.ok(Math.abs(top(model(grown)) - top(started)) < .01, "a doboz teteje a helyén marad");
   toggle("Escape", true); await tick();
 
   globalThis.innerWidth = 1200;
@@ -2540,7 +2583,7 @@ await step("Dobozformák", async () => {
 
 await step("Geometria", async () => {
   const {edgeGeometry, edgePaint, edgeInRectangle, borderPoint, polygonVertices, selectionOutline} = await import("../../Public/geometry.js");
-  for (const [shape, x] of [["triangle", 30], ["pentagon", 55.587096774], ["hexagon", 60], ["parallelogram", 46.5]]) {
+  for (const [shape, x] of [["triangle", 30], ["pentagon", 55.587096774], ["hexagon", 60], ["parallelogram", 53.25]]) {
     const box = {...node("polygon", 0, 0, 120, 80), shape};
     assert.ok(Math.abs(borderPoint(box, {x: 200, y: 0}).x - x) < 1e-8);
   }

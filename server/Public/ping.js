@@ -11,24 +11,23 @@ export function playPingSound() {
   sound.play().catch(() => {});
 }
 
-// A ping a küldő színével rajzolódik (`color`); szín nélkül a régi narancs.
-export function flashNode(canvas, id, color) {
-  const node = canvas?.querySelector('[data-node="' + CSS.escape(id) + '"]');
-  if (!node) return;
-  const width = Number(node.dataset.width), height = Number(node.dataset.height);
-  flashPoint(node, {x: Number(node.dataset.x ?? 0), y: Number(node.dataset.y ?? 0)}, width+16, height+16, "node-ping", color);
-}
-
-// `kind`: az elem osztálya (node-ping: ping); az animáció végén eltűnik.
-export function flashPoint(layer, point, width = 24, height = 24, kind = "node-ping", color = "#f58a16") {
-  if (!layer) return;
-  const frame = document.createElementNS("http://www.w3.org/2000/svg", "rect");
-  for (const [key, value] of Object.entries({class: kind, "data-editor-only": "",
-    x: point.x-width/2, y: point.y-height/2, width, height, rx: Math.min(12, width / 2),
-    fill: "none", stroke: color, "stroke-width": 4, "pointer-events": "none"})) frame.setAttribute(key, value);
+// Ping a lapon: a `world` (a vászon világkonténere) legfelső, saját rétegében, minden doboz, vonal és élő weboldal fölött.
+// A réteg nem vág le semmit (a doboz elemében a táguló keret a ráhagyás szélén levágódott), és a ping végén eltűnik.
+// `point`: a közepe a lap koordinátáiban; `color`: a küldő színe, nélküle a régi narancs.
+export function flashPing(world, point, width = 24, height = 24, color = "#f58a16") {
+  if (!world || !point) return;
+  const create = name => document.createElementNS("http://www.w3.org/2000/svg", name);
+  const layer = create("svg"), frame = create("rect");
+  layer.setAttribute("class", "ping-layer");
+  layer.setAttribute("aria-hidden", "true");
+  layer.setAttribute("data-editor-only", "");
+  Object.assign(layer.style, {left: point.x + "px", top: point.y + "px"});
+  for (const [key, value] of Object.entries({class: "node-ping", x: -width / 2, y: -height / 2, width, height, rx: Math.min(12, width / 2),
+    fill: "none", stroke: color, "stroke-width": 4})) frame.setAttribute(key, value);
   frame.style.setProperty("--ping-color", color);
   layer.append(frame);
-  frame.addEventListener("animationend", () => frame.remove(), {once: true});
+  world.append(layer);
+  frame.addEventListener("animationend", () => layer.remove(), {once: true});
 }
 
 // Képernyőn kívüli ping: a látható terület (`bounds`, képernyő-koordinátában) szélén nyíl mutat a ping felé, a küldő

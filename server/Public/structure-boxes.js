@@ -16,7 +16,7 @@
 // vonalai, kézzel állított színe és betűbeállításai nem változnak. Új doboz azonosítója a konténerből és az útvonalból
 // képzett hash. A helyet és a méretet mindig az elrendezés adja.
 
-import {containerLabelMargin, labelMarginRatio, nameLayout, textWidth, wrappedRows} from "./geometry.js?v=77";
+import {containerLabelMargin, labelMarginRatio, nameLayout, textWidth, wrappedRows} from "./geometry.js?v=78";
 import {schemaTree, schemaSource} from "./schema-boxes.js?v=3";
 import {validate} from "./schema-validate.js?v=1";
 
@@ -525,7 +525,7 @@ function rowsIn(text, fontSize, room) {
 }
 // A téma alap betűtípusa rögzített szélességű-e (generateBoxes `monospace`; a tördelés becslője ettől függ).
 let monospace = false;
-// A levél szövegének helye (geometry.js labelArea): téglalapon a méret 90%-a (oldalanként 5% margó), rombuszon a forma
+// A levél szövegének helye (geometry.js labelArea): téglalapon a méret 84%-a (oldalanként 8% margó), rombuszon a forma
 // aránya (0,50 / 0,47) és 16 / 12 egység.
 const leafRoom = 1 - 2 * labelMarginRatio;
 function fitLeaf(item, width) {
@@ -544,7 +544,7 @@ function measure(item) {
   if (!item.children?.length) {
     const {natural} = textSize(item.text, fontSize);
     const nameWidth = item.name ? Math.min(300, textWidth((item.note ? item.note + " " : "") + item.name, 13, {bold: true}) + 12) : 0;
-    // Címketerület (geometry.js labelArea): rombusznál szélesség × 0,50 − 16, egyébként a szélesség oldalanként 5%
+    // Címketerület (geometry.js labelArea): rombusznál szélesség × 0,50 − 16, egyébként a szélesség oldalanként 8%
     // margóval; a leghosszabb sor elfér egy sorban, ha a 300-as szélességbe belefér.
     const diamond = (item.fields.shape ?? item.previous?.shape) === "diamond";
     // Kézzel átméretezett doboz (`layoutWidth`): a szélessége marad, a szöveg ahhoz tördel.

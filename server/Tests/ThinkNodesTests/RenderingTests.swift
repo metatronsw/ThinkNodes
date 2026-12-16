@@ -439,8 +439,8 @@ import VaporTesting
 }
 
 @Test func wiresBetweenBoxesInDifferentContainersRenderAboveBothContainers() throws {
-    let first = Idea(id: "first", text: "Első", position: Point(x: 0, y: 0), width: 300, height: 300, container: true)
-    let second = Idea(id: "second", text: "Második", position: Point(x: 500, y: 0), width: 300, height: 300, container: true)
+    let first = Idea(id: "first", text: "Első", position: Point(x: 0, y: 0), width: 360, height: 300, container: true)
+    let second = Idea(id: "second", text: "Második", position: Point(x: 500, y: 0), width: 360, height: 300, container: true)
     let a = Idea(id: "a", text: "A", position: Point(x: 0, y: 0), width: 100, height: 60, parent: first.id)
     let b = Idea(id: "b", text: "B", position: Point(x: 500, y: 0), width: 100, height: 60, parent: second.id)
     let edge = Connection(id: "wire", source: a.id, target: ConnectionTarget(node: b.id))
@@ -684,7 +684,7 @@ import VaporTesting
     (Shape.triangle, 3, "30.000"),
     (.pentagon, 5, "55.587"),
     (.hexagon, 6, "60.000"),
-    (.parallelogram, 4, "46.500"),
+    (.parallelogram, 4, "53.250"),
 ])
 func polygonBoxesRoundTrip(shape: Shape, corners: Int, borderX: String) throws {
     let box = Idea(id: "box", text: "Doboz", position: Point(x: 0, y: 0), width: 120, height: 80, shape: shape)
@@ -1268,10 +1268,21 @@ func polygonBoxesRoundTrip(shape: Shape, corners: Int, borderX: String) throws {
     let right = halfCapsuleVertices(100, 40, left: false)
     #expect(abs((right.map(\.x).max() ?? 0) - 100) < 0.001 && right.contains { $0.x == -100 && $0.y == 40 })
     let area = labelArea(Idea(id: "t", position: Point(x: 0, y: 0), width: 600, height: 80, shape: .rectangle))
-    #expect(abs(area.width - 540) < 1e-9 && abs(area.height - 72) < 1e-9)
+    #expect(abs(area.width - 504) < 1e-9 && abs(area.height - 67.2) < 1e-9)
     var aligned = Idea(id: "l", position: Point(x: 0, y: 0), width: 600, height: 80, shape: .rounded)
     aligned.alignment = .left
     #expect(labelArea(aligned) == area)
+    // Félkapszula: az egyenes oldalon a margó a fenti és lenti margóval egyezik.
+    for shape in [Shape.capsuleLeft, .capsuleRight] {
+        let half = labelArea(Idea(id: "h", position: Point(x: 0, y: 0), width: 300, height: 100, shape: shape))
+        let straight = 150 - (half.x * (shape == .capsuleLeft ? 1 : -1) + half.width / 2)
+        #expect(abs(straight - (100 - half.height) / 2) < 1e-9)
+    }
+    // Keret nélkül: 12 minden oldalon; egysoros, alacsony dobozon a szöveg sora még kifér.
+    var free = Idea(id: "f", position: Point(x: 0, y: 0), width: 200, height: 100, shape: .rectangle, backgroundMode: .free)
+    #expect(labelArea(free).width == 176 && labelArea(free).height == 76)
+    free.height = 30
+    #expect(labelArea(free).height == free.fontSize * 1.25)
     // Struktúra-konténer: fix margó (a cím a konténer tetején marad).
     aligned.list = false
     #expect(labelArea(aligned).width == 600 - 20 && labelArea(aligned).height == 80 - 20)
