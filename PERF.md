@@ -221,7 +221,7 @@ lenyomástól a következő kirajzolt képkockáig.
 | `cull` | `true` | `false`: a képernyőtől távoli dobozok is rajzolódnak. |
 | `contentRest` | `"html"` | `"img"`: a tartalmas dobozok (szöveg-, kód-, CSV-, táblázatfájl, grafikon) nyugalomban a szerver képét mutatják (`/api/box-svg`), élő HTML csak kijelölve / szerkesztve. Lásd „Tartalmas dobozok nyugalmi képe”. |
 | `webLive` | `true` | `false`: nincs élő weboldal a vásznon – minden .web doboz az előnézeti képet mutatja. |
-| `webPictures` | `false` | `true`: az élő weboldalról magától kép készül (első / elavult pillanatkép, görgetett állapot, kiszoruló ablak). 2026-12-16 óta ideiglenesen kikapcsolva. |
+| `webPictures` | `false` | `true`: a kiszoruló élő ablak látott állapotáról helyi kép készül (2026-12-16 óta alapból nem). A megosztott képre (új doboz, átméretezés: `autoSnapshot`) nem hat. |
 | `webCover` | Safariban `"color"`, máshol `"none"` | Léptékváltáskor az élő oldal helyén a háttérszínével kitöltött keret; `"none"`: az oldal látszik. |
 | `webEffects` | Safariban `true` | Léptékváltáskor az élő oldal elmosásai, szűrői és saját rétegei szünetelnek a megállásig. |
 | `webCalm` | `400` | A vászon megállása után ennyi ms-mal jön vissza az első élő oldal. |
@@ -1524,6 +1524,11 @@ Az effektek szüneteltetése tehát önmagában kevés, a keret a döntő. Keret
 (`safari-web-select.py`, 1-1 futás: leghosszabb 90 ms szüneteltetve, 76 ms nélküle). Álló vászonnál az asztaltérkép kijelölése, használata és a
 kijelölés megszüntetése 60 fps (leghosszabb 27 ms): a teljes oldalas elmosás mint ok nem igazolódott. Nincs megmérve: zoom az interaktív oldal
 fölött, munka közben (kattintgatás után), több felhasználóval. Működési ellenőrzés: `safari-web-cover.py`.
+Az elmaradt mérések szkriptje: `safari-web-more.py hasznalat | ketten | sok`.
+
+**Megosztott kép (bélyegkép):** új doboznál és átméretezés után készül (`autoSnapshot`, `shotTime`): mozdulat és vászonmozgás nélkül, 2,5 mp
+tétlenség után (használatban lévő oldalnál 10 mp), rejtett lapfülön azonnal. A készítés a főszálon fut, ezért az éppen akkor induló mozdulat
+megakadhat (külön nem mérve). Működési ellenőrzés: `safari-web-thumb.py`, `chrome-web-thumb.mjs`.
 
 Korábbi, a kódból levezetett javítások (1.97, több felhasználó; külön nem mérve):
 

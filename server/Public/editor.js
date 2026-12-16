@@ -105,9 +105,9 @@ const webBudget = Number(perfOptions.webBudget) > 0 ? Number(perfOptions.webBudg
 // stílus közvetlen írása olcsó, ott az marad. Kapcsoló: tnPerf.steady = false (mindenhol stílus).
 const steadyAnimations = new WeakMap();
 const chromeEngine = typeof navigator !== "undefined" && /\bChrome\//.test(navigator.userAgent ?? "");
-// Automatikus kép az élő weboldalról (első / elavult pillanatkép, a görgetett állapot és a kiszoruló ablak helyi képe).
-// Ideiglenesen kikapcsolva (2026-12-16, felhasználói döntés): összetett oldalnál a képkészítés a szerkesztő szálát fogja,
-// és a következő nagyítást, pásztázást akasztja. A meglévő képek megmaradnak. Vissza: tnPerf.webPictures = true.
+// A memóriából kiszoruló (méréshez korlátozott: webSuspended, webBudget) vagy leállított élő ablak látott állapotának helyi
+// képe: alapból nincs (2026-12-16, felhasználói döntés – a képkészítés a szerkesztő szálát fogja). A doboz megosztott képe
+// ettől független (autoSnapshot: új doboz, hiányzó kép, átméretezés).
 const webPictures = perfOptions.webPictures === true;
 // Élő weboldal a vászon mozgása közben (2026-12-16, felhasználói döntés; PERF.md „Élő weboldal használata után akadó vászon”):
 // nyugalomban minden léptékben maga az oldal látszik, kép soha nincs a helyén. Pásztázás és nagyítás közben minden élő
@@ -11166,13 +11166,18 @@ createApp({
     // is megállítaná). A kiszoruló ablak képe (captureLocalView) nem vár erre: addig az ablak a memóriában maradna.
     const idle = async (calm, undisturbed = false, step = Math.min(400, calm)) => { do await new Promise(resolve => setTimeout(resolve, step)); while (gesture.value || (undisturbed && liveActive.value) || document.hidden || performance.now() - lastActivity < calm); };
     const quiet = () => idle(2500, true);
-    // Automatikus első kép: a betöltött élő ablakról, ha a doboznak nincs képe (vagy a képét törölték az oldaltérképen).
+    // A megosztott kép ideje: rejtett lapfülön azonnal (ott nem akaszt meg semmit), különben 2,5 mp nyugalom után; használatban
+    // lévő oldalnál 10 mp után – különben a végig használt új doboz kép nélkül maradna a lap elhagyásakor.
+    const shotTime = async () => { do await new Promise(resolve => setTimeout(resolve, 400));
+      while (!document.hidden && (gesture.value || liveViewMoving.value || performance.now() - lastActivity < (liveActive.value ? 10000 : 2500))); };
+    // Automatikus kép a bélyegképhez (oldaltérkép), a betöltött élő ablakról: ha a doboznak nincs képe (új doboz, vagy a képét
+    // törölték az oldaltérképen), és átméretezés után. Görgetés és a belső tartalom változása után nem (felhasználói döntés).
     // Dobozonként legfeljebb háromszor próbálkozik (hiányos kép, hiba); a visszavonás előzményébe nem kerül.
     const autoShots = new Map(), autoPending = new Set();
+    const shotSizes = new Map(), resizedShots = new Set();   // doboz → az utoljára látott mérete; a kép óta átméretezettek
     async function autoSnapshot(id) {
-      if (!webPictures) return;
       const wanted = () => { const node = nodeMap.value.get(id);
-        return !readOnly && online.value && liveWebNode(node) && (!node.webSnapshot || snapshotLost.has(id) || snapshotStale(node)) && liveStates.get(id) === "ready" ? node : null; };
+        return !readOnly && online.value && liveWebNode(node) && (!node.webSnapshot || snapshotLost.has(id) || resizedShots.has(id) || snapshotStale(node)) && liveStates.get(id) === "ready" ? node : null; };
       // A próbálkozások dobozméretenként számolódnak (átméretezés után újra készülhet kép).
       const shotKey = () => { const node = nodeMap.value.get(id); return id + ":" + Math.round(node?.width ?? 0) + "x" + Math.round(node?.height ?? 0); };
       if (autoPending.has(id) || !wanted() || (autoShots.get(shotKey()) ?? 0) >= 3) return;
@@ -11181,7 +11186,7 @@ createApp({
       try {
         // Rövid, véletlen várakozás: az oldal saját indulása, és két egyszerre megnyitó kliens ne készítsen egyszerre.
         await new Promise(resolve => setTimeout(resolve, 1200 + Math.random() * 1500));
-        await quiet();
+        await shotTime();
         while (snapshotBusy.value) await new Promise(resolve => setTimeout(resolve, 300));
         const node = wanted();
         if (!node) { done = true; return; }
@@ -11494,10 +11499,14 @@ createApp({
     function rasterFallback(reason) {
       warnNotice("A szerver nem tudta elkészíteni a képet: " + reason + ". A böngésző készíti.", 8000);
     }
+    const shotSize = node => Math.round(node.width) + "x" + Math.round(node.height);
+    // A kép elkészült; ha a doboz közben más méretű lett, újabb kell.
+    function shotMade(id, size) { const node = nodeMap.value.get(id); if (node && shotSize(node) === size) resizedShots.delete(id); }
     // `lastTry`: az automatikus kép utolsó próbálkozása – csak ekkor vált a böngészős tartalékra (lásd lent).
     async function takeSnapshot(node, auto = false, lastTry = true) {
       if (snapshotBusy.value || liveStates.get(node.id) !== "ready") return false;
       snapshotBusy.value = true;
+      const size = shotSize(node);
       const failed = message => { if (!auto) problem.value = message; return false; };
       try {
         const anchors = sceneEdges.value.flatMap(edge => [[edge.source, edge.sourceAnchor], [edge.target.node, edge.target.anchor]]).filter(([other, anchor]) => other === node.id && anchor && !contentAnchor(anchor)).map(([, anchor]) => anchor);
@@ -11506,6 +11515,7 @@ createApp({
           snapshotLost.delete(node.id);
           snapshotAnchors.set(node.id, markRaw({version: made.version, anchors: made.anchors ?? {}, width: made.width, height: made.height, server: true}));
           setPicture(node.id, "webSnapshot", made.version, auto);
+          shotMade(node.id, size);
           return true;
         }
         // Automatikus képnél az átmeneti szerverhiba (foglalt, lassan induló renderelő) után nem a böngészős tartalék
@@ -11521,6 +11531,7 @@ createApp({
         snapshotLost.delete(node.id);
         snapshotAnchors.set(node.id, markRaw({version: result.version, anchors: image.anchors, width: image.width, height: image.height}));
         setPicture(node.id, "webSnapshot", result.version, auto);
+        shotMade(node.id, size);
         return true;
       } catch (error) { return failed(error?.message || "A pillanatkép mentése nem sikerült."); }
       finally { snapshotBusy.value = false; }
@@ -11806,12 +11817,14 @@ createApp({
       if (!side || side.version !== node.webSnapshot || !(side.width > 0) || !(side.height > 0) || !(node.width > 0) || !(node.height > 0)) return false;
       // Böngészőben készült (gyengébb: Safariban csúnya árnyékok, hiányzó képek) pillanatkép bekapcsolt szerveres
       // raszterezésnél: a szerver újrakészíti.
-      if (webPictures && serverRasterOn && !serverRasterOff && side.server === false) return true;
+      if (serverRasterOn && !serverRasterOff && side.server === false) return true;
       return Math.abs(side.width / side.height / (node.width / node.height) - 1) > .02;
     }
     function trackSnapshot(node) {
       const known = snapshotAnchors.get(node.id);
       if (known?.version === node.webSnapshot) return;
+      // Más szerkesztő készítette el az átméretezett doboz képét.
+      if (known) resizedShots.delete(node.id);
       snapshotAnchors.set(node.id, markRaw({version: node.webSnapshot, anchors: known?.anchors ?? {}}));
       fetch(snapshotURL(node, "&anchors=1&size=1")).then(response => {
         // A kép már nincs meg (az oldaltérképen törölték): a doboz a tartalékot mutatja, és új kép készül.
@@ -13044,9 +13057,15 @@ createApp({
       }
       markDirty();
     }
-    // Átméretezett élő doboz: a régi arányú pillanatkép helyett új készül (tétlen pillanatban, autoSnapshot).
+    // Átméretezett élő doboz: új pillanatkép készül (tétlen pillanatban, autoSnapshot) – arányos átméretezésnél is, mert az
+    // oldal más szélességben másképp tördelődhet. A korábban átméretezett, de képet nem kapott dobozt az aránya mutatja.
     watchEffect(() => {
-      for (const node of liveNodes.value) if (liveStates.get(node.id) === "ready" && snapshotStale(node)) autoSnapshot(node.id);
+      for (const node of liveNodes.value) {
+        const size = shotSize(node), before = shotSizes.get(node.id);
+        shotSizes.set(node.id, size);
+        if (before && before !== size) { resizedShots.add(node.id); autoShots.delete(node.id + ":" + size); }
+        if (liveStates.get(node.id) === "ready" && (resizedShots.has(node.id) || snapshotStale(node))) autoSnapshot(node.id);
+      }
     });
     watch(() => [...plainInfo.entries()].map(([id, info]) => id + ":" + info.version).join("|") + "|" + orderedNodes.value.filter(node => node.webPlain).map(node => node.id + ":" + Math.round(node.width)).join("|"),
       () => { if (!liveViewMoving.value) refreshPlainLevels(); });

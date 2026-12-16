@@ -1,3 +1,5 @@
+- 2026-12-16 · Élő `.web` doboz: új doboznak és átméretezés után a háttérben magától készül kép a bélyegképhez; görgetés és használat után nem.
+- 2026-12-16 · A `.web` doboz képén nincs többé szürke keret, széttördelt felirat és görgetősáv (a 0 vastagságú keret 3 képpontosként rajzolódott).
 - 2026-12-16 · Élő `.web` doboz (Safari): nagyítás közben színes keret az oldal helyén, az akadás a FlexPont lapon ~8–12 mp-ről ~1 mp-re csökkent.
 - 2026-12-16 · Élő `.web` doboz: pásztázás és nagyítás közben az interaktív oldal is áll; az oldalak egyszer töltődnek be, memóriakorlát nélkül.
 - 2026-12-16 · Élő `.web` doboz (Safari): amíg más dolgozik az oldalon, a néző gépe nem készít folyamatosan képet, csak egyszer, az elengedés után.

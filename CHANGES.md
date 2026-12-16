@@ -1,5 +1,10 @@
 # Változások
 
+## 2026-12-16 – A `.web` doboz képe magától elkészül
+
+- **Új `.web` doboznak és átméretezés után a háttérben magától készül kép** a bélyegképhez és az oldaltérképhez, tétlen pillanatban. Görgetés és az oldal tartalmának változása után nem – ilyenkor a fényképezőgép gomb frissíti.
+- **Hűbb kép:** nincs többé szürke keret, széttördelt felirat és felesleges görgetősáv. A korábban készült képek a fényképezőgép gombbal vagy átméretezéskor újulnak meg.
+
 ## 2026-12-16 – Élő `.web` doboz: folyamatos nagyítás és pásztázás Safariban
 
 - **Nagyítás és kicsinyítés közben az élő weboldal helyén az oldal háttérszínével kitöltött keret áll** (Safari), nem kép. Amikor a vászon megáll, rögtön visszajön az élő oldal – bármilyen nagyításon használható.

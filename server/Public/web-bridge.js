@@ -592,6 +592,11 @@
     baselines.set(key, values);
     return values;
   }
+  // A vonalvastagság (keret, körvonal, hasábvonal) kiszámolt alapértéke 0, mert a stílusa `none` – a valódi kezdőértéke
+  // viszont `medium` (3 px). Ha az elemnek van vonalstílusa (pl. `* {border: 0 solid}`), a 0 sem hagyható el: a képen 3 px-es
+  // keret jelenne meg, ami a feliratokat is áttördelné.
+  const lineWidth = /^(?:border-(?!image).+|outline|column-rule)-width$/;
+  const drawnWidth = (computed, name) => lineWidth.test(name) && computed.getPropertyValue(name.replace(/width$/, "style")) !== "none";
   function styleText(element, pseudo, parentStyle) {
     const computed = getComputedStyle(element, pseudo);
     const defaults = parentStyle && element.namespaceURI === xhtml ? baseline(element, pseudo) : null;
@@ -599,7 +604,7 @@
     for (let index = 0; index < computed.length; index++) {
       const name = computed[index], value = computed.getPropertyValue(name);
       if (!value) continue;
-      if (defaults && defaults.get(name) === value && parentStyle.getPropertyValue(name) === value) continue;
+      if (defaults && defaults.get(name) === value && parentStyle.getPropertyValue(name) === value && !drawnWidth(computed, name)) continue;
       text += name + ":" + value + ";";
     }
     return text;

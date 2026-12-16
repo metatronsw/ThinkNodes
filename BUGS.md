@@ -136,8 +136,7 @@ Jelölés – minden tétel ezzel kezdődik:
 - A Safari működési próba (scratch `func.py`) közvetlenül a szerver újraindítása után egyszer elakadt az első lépésnél (az élő ablak 30 mp alatt nem lett kész), újrafuttatva 20/20 – ha ismétlődik, vizsgálandó.
 - A `chrome-dragdelay.mjs` alap mérőlapja (`p300`) nincs meg a helyi adatok között; a mérés a `test/webteszt/webteszt` lapon futott.
 - Böngészőben nincs kipróbálva: a vonal vége nagy oldalelemen a mutató alatt marad-e (élő és kép mód, Safari), és mozgatáskor a kijelölés kerete együtt mozog-e (Safari, Chrome, más felhasználó mozgatásakor is).
-- A görgetett / aloldalon álló élő ablakról Safariban tétlen pillanatban helyi kép készül (kicsinyítéshez); nagy oldalon ez a főszálon ~0,5–1 mp – mérendő, nem akaszt-e (`refreshLocalView`).
-- Kicsinyítés közben az élő doboz pillanatképe egyszerűsített (elmosás, szűrők, egyes betűk elvesznek): a képkészítés (web-snapshot.js) javítandó, utána mérés (Döntés 2026-12-14).
+- A Safariban készült pillanatkép (bélyegkép) egyszerűsített: az elmosás elmarad, az árnyék szögletes; a Chrome-ban készült hű (2026-12-16).
 - Böngészőben nincs ellenőrizve: az oldaltérkép rövidebb (fél mp-es) első frissítése nem okoz-e sok újralekérést mások szerkesztése közben (`Tests/Perf/chrome-sitemap-throttle.mjs`, 75 mp).
 - Az interaktív ablak érintés (kattintás, gépelés) vagy görgetés után zoom közben élő marad (nincs róla a látott állapotot mutató kép); ilyenkor továbbra is lassú lehet. Helyi kép csak tétlen pillanatban, a főszálon ~0,5–1 mp-ig készülhetne – ez az interaktív ablaknál látható akadás volna.
 
