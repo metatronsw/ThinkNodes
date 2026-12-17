@@ -2488,6 +2488,15 @@ createApp({
     // A munkalap megjelenése (téma, paletta, háttér, rácsköz, előnézeti kép): a vászonpanel gombjára a vászon közepén
     // felugró panelben (renderAppearancePopup).
     const appearanceOpen = ref(false);
+    // A vászonpanel és a Megjelenés ablak a vászonra kattintva bezárul (a felengedéskor, hogy a húzás indulását ne lassítsa);
+    // húzás és pásztázás után nyitva marad.
+    let canvasPressed = null;
+    function closeCanvasPanels(event) {
+      const start = canvasPressed;
+      canvasPressed = null;
+      if (!start || Math.hypot(event.clientX - start.x, event.clientY - start.y) > 4) return;
+      canvasPanelOpen.value = appearanceOpen.value = false;
+    }
     const reconnect = ref(null);
     const menu = ref(null);
     const inspector = ref(null);
@@ -7902,6 +7911,7 @@ createApp({
       }
       // Érintésen a vászon csak két ujjal mozog (csípés: startTouchView); az egy ujj nem pásztáz.
       finishField();
+      canvasPressed = {x: event.clientX, y: event.clientY};
       canDeselectOnClick = false;
       if (event.target.closest?.("[data-audio-player]")) return;
       if (event.target.closest("[role=link]")?.getAttribute?.("role") === "link") return;
@@ -14344,8 +14354,8 @@ createApp({
           onPointerenter: rememberCanvasPointer,
           onPointermove: event => { rememberCanvasPointer(event); queuePointer(event); },
           onPointerleave: () => { canvasPointer.value = null; },
-          onPointerup: event => finishPointer(event),
-          onPointercancel: event => { dropTouch(); finishPointer(event, true); },
+          onPointerup: event => { finishPointer(event); closeCanvasPanels(event); },
+          onPointercancel: event => { canvasPressed = null; dropTouch(); finishPointer(event, true); },
         }, h("defs", [
             ...glowDefinitions.value.map(spec => glowVNode(h, spec)),
             ...textureDefinitions(),

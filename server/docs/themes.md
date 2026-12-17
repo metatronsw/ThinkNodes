@@ -21,7 +21,7 @@ A `graphics` opcionális. A `glow` (0–24 px) és a `selection` (0–7 szín-ID
 
 Az esti (`dark`) szín bárhol elhagyható. Ilyenkor sötét módban a nappali szín látszik; ha egy palettának egyetlen esti színe sincs, a vászon sötét módban is teljesen nappali marad (a színek és a fényeffektek is).
 
-A ThinkDefault két palettája 24–24 színű: **Pasztell** (1; halvány és élénk színek) és **Mély tónusok** (10; élénk és mély színek). Az ID-k a két palettában ugyanazt az árnyalatot jelölik. Négy vászonszíne: Semleges, Meleg papír, Hűvös kék, Zsálya. Az élénk színek a [Radix Colors](https://www.radix-ui.com/colors/docs/palette-composition/scales) 3.0.0 skáláiból valók, az esti változatok OKLCH-térben, azonos világosságon készültek.
+A ThinkDefault három palettája 24–24 színű: **Pasztell** (1; halvány és élénk színek), **Fakó pasztell** (11; deszaturált halvány és tompa színek) és **Mély tónusok** (10; élénk és mély színek). Az ID-k mindhárom palettában és a Blueprint 24 színű palettájában ugyanazt az árnyalatot jelölik. Négy vászonszíne: Semleges, Meleg papír, Hűvös kék, Zsálya. Az élénk színek a [Radix Colors](https://www.radix-ui.com/colors/docs/palette-composition/scales) 3.0.0 skáláiból valók, az esti változatok OKLCH-térben, azonos világosságon készültek.
 
 Az `ink` az automatikus betűszín módja kitöltött dobozon: `contrast` (alap) a téma tintájának jobban olvasható változata, `tonal` a doboz színének sötétebb vagy világosabb árnyalata (Blueprint).
 

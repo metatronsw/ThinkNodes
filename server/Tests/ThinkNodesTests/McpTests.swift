@@ -226,6 +226,29 @@ func tool(_ browser: some TestingApplicationTester, project: String, token: Stri
     return try #require(try JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any])
 }
 
+/// DESIGN.md „Fájlok a munkalapon”: egy munkalapon egy fájlnak egy doboza van; a másik mappából hivatkozott fájl második
+/// elhelyezése is a meglévő dobozt adja vissza.
+@Test func mcpPlacesAFileOncePerSheet() async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent("thinknodes-mcp-\(UUID().uuidString)")
+    let store = try WorksheetStore(root: root)
+    defer { try? FileManager.default.removeItem(at: root) }
+    try store.setUser(name: "Anna", role: .admin, passwordHash: try Bcrypt.hash("anna-jelszava", cost: 4))
+    let anna = try #require(try store.user(named: "Anna"))
+    let key = try store.createNamed(.project, in: [], name: "Biológia", user: anna).parts[0]
+    let token = try #require(try McpAccess(file: root.appendingPathComponent(".mcp.json")).create(user: "Anna", label: "író")).secret
+    try await withApp(configure: { app in configure(app, store: store, secureCookies: false) }) { app in
+        let browser = try app.testing()
+        _ = try await tool(browser, project: key, token: token, "create_folder", ["parent": "", "name": "Galéria"])
+        let gallery = try #require(try await tool(browser, project: key, token: token, "create_sheet", ["folder": "galeria", "title": "Képek", "nodes": [["id": "x", "text": "Képek"]]])["path"] as? String)
+        let home = try #require(try await tool(browser, project: key, token: token, "create_sheet", ["folder": "", "title": "Forrás", "nodes": [["id": "y", "text": "Forrás"]]])["path"] as? String)
+        _ = try await tool(browser, project: key, token: token, "add_file", ["path": home, "filename": "adat.md", "content": "# Adat"])
+        let first = try await tool(browser, project: key, token: token, "place_file", ["path": gallery, "filename": "adat.md", "from": ""])
+        let second = try await tool(browser, project: key, token: token, "place_file", ["path": gallery, "filename": "adat.md", "from": ""])
+        #expect(first["box"] != nil && first["note"] == nil, "\(first)")
+        #expect(second["note"] != nil && second["box"] as? String == first["box"] as? String, "\(second)")
+    }
+}
+
 @Test func mcpEndpointWorksInsideOneProjectWithTheTokenUsersRights() async throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent("thinknodes-mcp-\(UUID().uuidString)")
     let store = try WorksheetStore(root: root)
@@ -462,29 +485,29 @@ private struct McpWorld {
 
     func filesStructuresAndViews(_ browser: some TestingApplicationTester, sheetPath: String, anchor: String) async throws {
     // Fájl: szövegfájl a tartalmával; kép egyszer használható feltöltési címmel.
-    let note = try await tool(browser, project: key, token: write, "add_file", ["path": sheetPath, "filename": "jegyzet.md", "content": "# Jegyzet\n\nSzöveg.", "comment": "Rövid megjegyzés"])
+    let note = try await tool(browser, project: key, token: spare, "add_file", ["path": sheetPath, "filename": "jegyzet.md", "content": "# Jegyzet\n\nSzöveg.", "comment": "Rövid megjegyzés"])
     verify(note["box"] is String && exists("novenyek/jegyzet.md"))
     verify(try load(sheetPath).nodes.contains { $0.id == note["box"] as? String && $0.file != nil })
     // A doboz alatti megjegyzés: sima szöveg, legfeljebb két sor; a formázott vagy hosszú szöveg hiba.
     let noteBox = try #require(note["box"] as? String)
     verify(try load(sheetPath).nodes.first { $0.id == noteBox }?.text == "Rövid megjegyzés")
     for bad in ["**Félkövér** megjegyzés", "egy\nkettő\nhárom", String(repeating: "x", count: 201), "- lista"] {
-        verify(((try await tool(browser, project: key, token: write, "edit_sheet", ["path": sheetPath, "update": [["id": noteBox, "text": bad]]]))["error"] as? String)?.contains("comment under the box") == true)
+        verify(((try await tool(browser, project: key, token: spare, "edit_sheet", ["path": sheetPath, "update": [["id": noteBox, "text": bad]]]))["error"] as? String)?.contains("comment under the box") == true)
     }
-    verify((try await tool(browser, project: key, token: write, "edit_sheet", ["path": sheetPath, "update": [["id": noteBox, "text": "Két sor\nsima szöveg"]]]))["updated"] as? Int == 1)
-    verify((try await tool(browser, project: key, token: write, "add_file", ["path": sheetPath, "filename": "masik.md", "content": "x", "comment": "# Cím"]))["error"] != nil)
+    verify((try await tool(browser, project: key, token: spare, "edit_sheet", ["path": sheetPath, "update": [["id": noteBox, "text": "Két sor\nsima szöveg"]]]))["updated"] as? Int == 1)
+    verify((try await tool(browser, project: key, token: spare, "add_file", ["path": sheetPath, "filename": "masik.md", "content": "x", "comment": "# Cím"]))["error"] != nil)
     verify(((try await tool(browser, project: key, token: read, "read_sheet", ["path": sheetPath]))["nodes"] as? [[String: Any]])?.first { $0["id"] as? String == noteBox }?["text_is"] as? String == "comment")
     // Struktúra-konténer: .json fájl mellé adat- és séma-nézet; a read_sheet jelöli a konténert; a fájl tartalma
     // cserélhető (`replace`), a doboz változatszáma nő; az útmutató ismeri a témát.
-    let dataFile = try await tool(browser, project: key, token: write, "add_file", ["path": sheetPath, "filename": "adat.json", "content": "{\"a\": 1}"])
+    let dataFile = try await tool(browser, project: key, token: spare, "add_file", ["path": sheetPath, "filename": "adat.json", "content": "{\"a\": 1}"])
     let dataBox = try #require(dataFile["box"] as? String)
-    let madeStructure = try await tool(browser, project: key, token: write, "add_structure", ["path": sheetPath, "file": dataBox])
+    let madeStructure = try await tool(browser, project: key, token: spare, "add_structure", ["path": sheetPath, "file": dataBox])
     let holder = try #require(madeStructure["container"] as? String)
-    let schemaView = try await tool(browser, project: key, token: write, "add_structure", ["path": sheetPath, "file": dataBox, "view": "schema"])
+    let schemaView = try await tool(browser, project: key, token: spare, "add_structure", ["path": sheetPath, "file": dataBox, "view": "schema"])
     verify(schemaView["container"] is String && schemaView["container"] as? String != holder)
-    verify((try await tool(browser, project: key, token: write, "add_structure", ["path": sheetPath, "file": dataBox]))["container"] as? String == holder)
-    verify((try await tool(browser, project: key, token: write, "add_structure", ["path": sheetPath, "file": noteBox]))["error"] != nil)
-    verify((try await tool(browser, project: key, token: write, "add_structure", ["path": sheetPath, "file": holder]))["error"] != nil)
+    verify((try await tool(browser, project: key, token: spare, "add_structure", ["path": sheetPath, "file": dataBox]))["container"] as? String == holder)
+    verify((try await tool(browser, project: key, token: spare, "add_structure", ["path": sheetPath, "file": noteBox]))["error"] != nil)
+    verify((try await tool(browser, project: key, token: spare, "add_structure", ["path": sheetPath, "file": holder]))["error"] != nil)
     let structured = try load(sheetPath)
     let holderNode = try #require(structured.nodes.first { $0.id == holder })
     verify(holderNode.structure != nil && holderNode.structure?.kind == nil && holderNode.boxName == "adat.json")
@@ -495,11 +518,11 @@ private struct McpWorld {
     let structureInfo = try #require(structureNodes.first { $0["id"] as? String == holder }?["structure"] as? [String: Any])
     verify(structureInfo["view"] as? String == "data" && structureInfo["file"] as? String == "adat.json")
     verify(structureInfo["file_box"] as? String == dataBox && structureInfo["generated"] as? Bool == false)
-    verify((try await tool(browser, project: key, token: write, "add_file", ["path": sheetPath, "filename": "adat.json", "content": "{}"]))["error"] != nil)
-    let replaced = try await tool(browser, project: key, token: write, "add_file", ["path": sheetPath, "filename": "adat.json", "content": "{\"a\": 2}", "replace": true])
+    verify((try await tool(browser, project: key, token: spare, "add_file", ["path": sheetPath, "filename": "adat.json", "content": "{}"]))["error"] != nil)
+    let replaced = try await tool(browser, project: key, token: spare, "add_file", ["path": sheetPath, "filename": "adat.json", "content": "{\"a\": 2}", "replace": true])
     verify(replaced["replaced"] as? Bool == true && replaced["boxes_refreshed"] as? Int == 1)
     verify(try load(sheetPath).nodes.first { $0.id == dataBox }?.file?.rev == 1)
-    verify((try await tool(browser, project: key, token: write, "add_file", ["path": sheetPath, "filename": "nincs.json", "content": "{}", "replace": true]))["error"] != nil)
+    verify((try await tool(browser, project: key, token: spare, "add_file", ["path": sheetPath, "filename": "nincs.json", "content": "{}", "replace": true]))["error"] != nil)
     verify(((try await tool(browser, project: key, token: read, "guide", ["topic": "structures"]))["guide"] as? String)?.contains("add_structure") == true)
     }
 
@@ -768,10 +791,6 @@ private struct McpShop {
     let shared = try await tool(browser, project: key, token: token, "place_file", ["path": gallery, "filename": "ketto.png", "from": ""])
     let reference = try #require(try load(gallery).nodes.first { $0.id == shared["box"] as? String })
     verify(reference.file?.source == "" && reference.type == "image" && !exists("galeria/ketto.png"))
-    // Egy munkalapon egy fájlnak egy doboza van: a második hívás a meglévőt adja vissza.
-    let repeated = try await tool(browser, project: key, token: token, "place_file", ["path": gallery, "filename": "ketto.png", "from": ""])
-    verify(repeated["note"] != nil && repeated["box"] as? String == reference.id)
-    verify(try load(gallery).nodes.filter { $0.file != nil }.count == 1)
     verify((try await tool(browser, project: key, token: token, "read_sheet", ["path": gallery, "detail": true])["nodes"] as? [[String: Any]])?.contains { $0["file_from"] as? String == key } == true)
     }
 

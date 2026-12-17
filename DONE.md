@@ -1,3 +1,4 @@
+- 2026-12-17 · Fakó pasztell paletta az alaptémában, a Blueprint palettája 4+10+10 színű; a vászonpanel vászonra kattintva bezárul.
 - 2026-12-17 · Egy munkalapon egy fájl csak egyszer szerepelhet: klón, példány és ismételt beillesztés tiltva (szerkesztő, MCP).
 - 2026-12-17 · A vászonszínű doboz kerete sötét módban és a WhiteBoardon is látszik.
 - 2026-12-17 · Egységes színkezelés: vászon ikon, automatikus szín, Keret nélkül a szöveg színe választható.

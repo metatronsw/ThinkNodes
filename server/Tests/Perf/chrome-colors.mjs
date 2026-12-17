@@ -91,13 +91,22 @@ try {
   await press("Zsálya");
   check(await js(`getComputedStyle(document.querySelector(".canvas-area")).backgroundColor`) === "rgb(244, 248, 244)", "a vászon színe vált");
   await shot("vaszonszin");
-  for (const [id, palette] of [[1, 1], [1, 10], [3], [4], [6], [8]]) {
+  for (const [id, palette] of [[1, 1], [1, 11], [1, 10], [3], [4], [6], [8]]) {
     await choose("Téma", id);
     if (palette) await choose("Paletta", palette);
+    const popup = value => js(`document.querySelector(".appearance-popup-column").style.visibility = "${value}"`);
+    await popup("hidden");
     for (const mode of ["light", "dark"]) { await display(mode); await shot("tema-" + id + "-" + (palette ?? 1) + "-" + mode); }
+    await popup("");
     await display("light");
   }
   // A téma nélküli vászonszín (Zsálya) más témában az alapra vált.
   check((await js(`fetch("/api/worksheet/${home}").then(r => r.json())`)).background == null, "témaváltáskor az alap vászonszín");
+  // Kattintás az üres vászonra: a vászonpanel és a Megjelenés ablak bezárul.
+  const open = () => js(`[".canvas-inspector", ".appearance-popup-column"].filter(s => document.querySelector(s)).length`);
+  check(await open() === 2, "mindkét panel nyitva");
+  for (const type of ["mousePressed", "mouseReleased"]) await chrome.send("Input.dispatchMouseEvent", {type, x: 1300, y: 750, button: "left", buttons: type === "mousePressed" ? 1 : 0, clickCount: 1});
+  await sleep(500);
+  check(await open() === 0, "a vászonra kattintva mindkettő bezárul", await open());
 } catch (error) { failed++; console.log("✘ " + (error.stack ?? error)); }
 finally { await chrome.close?.(); console.log(failed ? failed + " hiba" : "chrome-colors.mjs: rendben"); process.exit(failed ? 1 : 0); }

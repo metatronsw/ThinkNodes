@@ -45,6 +45,37 @@
       ]
     },
     {
+      "id": 11,
+      "name": "Fakó pasztell",
+      "aliases": {"13": 16, "19": 11},
+      "colors": [
+        {"id": 8, "name": "Köd", "light": "#e6e5e3", "dark": "#33322f"},
+        {"id": 26, "name": "Kavics", "light": "#bdbab6", "dark": "#5f5c58"},
+        {"id": 3, "name": "Pala", "light": "#6f6c69", "dark": "#b5b2ae"},
+        {"id": 1, "name": "Tinta", "light": "#2a2826", "dark": "#ecebe8"},
+        {"id": 25, "name": "Fakó rózsa", "light": "#f8e5ed", "dark": "#423138"},
+        {"id": 20, "name": "Fakó korall", "light": "#fae6e5", "dark": "#443130"},
+        {"id": 21, "name": "Fakó barack", "light": "#f8e7de", "dark": "#433329"},
+        {"id": 18, "name": "Fakó arany", "light": "#f6ead1", "dark": "#3d3626"},
+        {"id": 22, "name": "Fakó fű", "light": "#e3efe2", "dark": "#2e3b2e"},
+        {"id": 16, "name": "Tompa rózsa", "light": "#cfa0b4", "dark": "#cfa0b4"},
+        {"id": 7, "name": "Tompa korall", "light": "#d4a19e", "dark": "#d4a19e"},
+        {"id": 14, "name": "Tompa barack", "light": "#d0a58c", "dark": "#d0a58c"},
+        {"id": 6, "name": "Tompa arany", "light": "#c2ad83", "dark": "#c2ad83"},
+        {"id": 17, "name": "Tompa fű", "light": "#98ba98", "dark": "#98ba98"},
+        {"id": 10, "name": "Fakó moha", "light": "#ddf0e9", "dark": "#283c35"},
+        {"id": 23, "name": "Fakó cián", "light": "#dbf0f3", "dark": "#253b3e"},
+        {"id": 2, "name": "Fakó azúr", "light": "#e0edf9", "dark": "#2b3844"},
+        {"id": 9, "name": "Fakó indigó", "light": "#e6ebfa", "dark": "#313645"},
+        {"id": 24, "name": "Fakó ibolya", "light": "#ede8f8", "dark": "#383443"},
+        {"id": 5, "name": "Tompa moha", "light": "#87bdab", "dark": "#87bdab"},
+        {"id": 12, "name": "Tompa cián", "light": "#80bbc4", "dark": "#80bbc4"},
+        {"id": 4, "name": "Tompa azúr", "light": "#8fb4d5", "dark": "#8fb4d5"},
+        {"id": 15, "name": "Tompa indigó", "light": "#a1aed8", "dark": "#a1aed8"},
+        {"id": 11, "name": "Tompa ibolya", "light": "#b4a8d2", "dark": "#b4a8d2"}
+      ]
+    },
+    {
       "id": 10,
       "name": "Mély tónusok",
       "aliases": {"13": 16, "19": 11},

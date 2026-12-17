@@ -76,7 +76,7 @@ import VaporTesting
     theme.modes = ["dark"]
     // Régi témafájl: külön vászonszínek nélkül a paletta 0. színe a vászon.
     theme.canvases = nil
-    theme.palettes.removeLast()
+    theme.palettes.removeLast(theme.palettes.count - 1)
     theme.palettes[0].aliases = nil
     var colors = (0..<64).map { VisualTheme.Color(id: $0, name: "Tinta", light: "#123456", dark: nil) }
     theme.palettes[0].colors = colors
@@ -95,7 +95,7 @@ import VaporTesting
     #expect(!theme.valid)
 }
 
-/// DESIGN.md „Színek”: a ThinkDefault két palettája 4 szürke + 20 szín (öt-öt árnyalat világos és sötét sora), külön négy
+/// DESIGN.md „Színek”: a ThinkDefault és a Blueprint palettái: 4 szürke + 20 szín (öt-öt árnyalat világos és sötét sora), külön négy
 /// vászonszínnel; a megszűnt színek és paletták a megmaradtakra esnek vissza.
 @Test func defaultThemePalettesAndCanvases() throws {
     for theme in Themes.catalog {
@@ -107,11 +107,12 @@ import VaporTesting
         }
     }
     let theme = try #require(Themes.catalog.first { $0.id == 1 })
-    #expect(theme.palettes.map(\.id) == [1, 10] && theme.palettes.allSatisfy { $0.colors.count == 24 })
+    #expect(theme.palettes.map(\.id) == [1, 11, 10] && theme.palettes.allSatisfy { $0.colors.count == 24 })
     #expect(theme.canvases?.map(\.id) == [0, 1, 2, 3])
     func luminance(_ color: VisualTheme.Color) -> Double { contrastRatio(color.light ?? "", "#000000") ?? 0 }
-    for palette in theme.palettes {
-        #expect(palette.colors.prefix(4).map(\.id) == [8, 26, 3, 1])
+    let blueprint = try #require(Themes.catalog.first { $0.id == 3 })
+    for palette in theme.palettes + blueprint.palettes {
+        #expect(palette.colors.count == 24 && palette.colors.prefix(4).map(\.id) == [8, 26, 3, 1])
         // Egymás alatti sorok: ugyanaz az árnyalat világosabb, alatta sötétebb változata.
         for start in [4, 14] { for i in start..<start + 5 { #expect(luminance(palette.colors[i]) > luminance(palette.colors[i + 5])) } }
     }

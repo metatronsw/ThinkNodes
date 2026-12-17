@@ -726,9 +726,12 @@ await step("Pásztázás közben a kijelölés megmarad", async () => {
   zoomEvents.zoom({transform: d3.zoomIdentity});
   const backgroundClick = emptyCanvasEvent(280, 180);
   canvas().props.onPointerdownCapture(backgroundClick);
+  canvas().props.onPointerup(backgroundClick);
   canvas().props.onClick(backgroundClick);
   await tick();
-  assert.ok(!wireSelected() && canvasPanel(), "clicking empty canvas clears the selection, the canvas panel stays");
+  assert.ok(!wireSelected() && !canvasPanel(), "clicking empty canvas clears the selection and closes the canvas panel");
+  canvasToggle().props.onClick(); await tick();
+  assert.ok(canvasPanel());
   canvasToggle().props.onClick(); await tick();
   assert.ok(!canvasPanel(), "the canvas toggle closes the canvas panel");
   toggle("Escape", true); await tick();
@@ -2229,6 +2232,19 @@ await step("Fájlfeltöltés", async () => {
   toggle("Escape", true); await tick();
   assert.ok(!text(canvasPanel()).includes("fájl feltöltve"));
   canvasToggle().props.onClick(); await tick();
+});
+
+await step("Vászonpanel bezárása vászonra kattintva", async () => {
+  canvas().props.onPointerup(emptyCanvasEvent(600, 500)); await tick();
+  if (!canvasPanel()) { canvasToggle().props.onClick(); await tick(); }
+  await openAppearance();
+  assert.ok(canvasPanel() && appearancePanel());
+  // A panelen lenyomott, a vászon fölött felengedett egér nem zár be.
+  canvas().props.onPointerup(emptyCanvasEvent(600, 500)); await tick();
+  assert.ok(canvasPanel() && appearancePanel(), "csak a vászonra kattintás zár be");
+  canvas().props.onPointerdownCapture(emptyCanvasEvent(600, 500));
+  canvas().props.onPointerup(emptyCanvasEvent(600, 500)); await tick();
+  assert.ok(!canvasPanel() && !appearancePanel(), "a vászonra kattintva mindkettő bezárul");
 });
 
 await step("Beillesztés és link", async () => {

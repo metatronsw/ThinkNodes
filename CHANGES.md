@@ -1,5 +1,11 @@
 # Változások
 
+## 2026-12-17 – Új paletták, vászonpanel bezárása
+
+- **Fakó pasztell:** új, deszaturált paletta az alaptémában, 4 meleg szürkével, 10 halvány és 10 tompa színnel.
+- **Blueprint:** a palettája 24 színű lett (4 szürke, 10 pasztell és 10 mély tervrajzszín), a színskála sorrendjében.
+- **A vászonpanel és a Megjelenés ablak a vászonra kattintva bezárul.**
+
 ## 2026-12-17 – Egységes színkezelés, új paletták
 
 - **Színválasztó:** az első gomb egy vászon ikon a munkalap színével – az így színezett doboz a háttér átállításakor is a vászonnal egyezik. Az „Alapértelmezett szín” gomb megszűnt. Szabad szövegnél, vonalnál és csomópontnál az első gomb az **Automatikus szín**, amely a vászonhoz igazodva olvasható.
