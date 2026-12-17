@@ -1049,8 +1049,8 @@ package func staticFileBox(_ node: Idea, file: CanvasFile, url: String, download
     let id = escaped(node.id)
     let bare = StaticRest.contentOnly
     var output = bare ? "" : chrome + publicMark
-    // Fájlnév a doboz felett (a letöltés linkje), csak bekapcsolva (`showName`; a fájl régi `showFilename` mezője nem számít).
-    if !bare, node.showName == true {
+    // Fájlnév a doboz felett (a letöltés linkje), ha látszik (`showName`; a fájl régi `showFilename` mezője nem számít).
+    if !bare, node.showsName {
         let name = file.displayName(image: node.isImage)
         let shown = fitted(name, size: 13, available: max(10, width - 8 - 14.3 - 5))
         let total = 14.3 + 5 + measured(shown, size: 13)

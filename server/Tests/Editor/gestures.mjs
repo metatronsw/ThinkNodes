@@ -2066,15 +2066,15 @@ await step("Fájlfeltöltés", async () => {
   archiveNode = sheet.nodes.find(n => n.file?.asset === archive.name);
   assert.equal(archiveNode.type, "document");
   assert.equal(archiveNode.file.showFilename, true);
-  // A fájlnév alapból nem látszik a doboz fölött; a helyi menü ShowName kapcsolója jeleníti meg.
+  // A fájlnév képnél és hangnál rejtett, más fájlnál alapból látszik; a helyi menü ShowName gombja kapcsolja.
   const shownName = () => find(n => n.text === "anyag.zip", box(archiveNode.id));
-  assert.equal(shownName(), undefined, "a fájlnév alapból rejtett");
+  assert.ok(shownName(), "a fájlnév alapból látszik");
   await properties(archiveNode.id);
-  await press("ShowName: OFF (fájlnév a doboz fölött)"); await save();
-  assert.equal(model(archiveNode.id).showName, true);
-  assert.ok(shownName(), "bekapcsolva látszik a fájlnév");
   await press("ShowName: ON (fájlnév a doboz fölött)"); await save();
-  assert.equal(model(archiveNode.id).showName, undefined, "kikapcsolva nem tárolódik");
+  assert.equal(model(archiveNode.id).showName, false);
+  assert.equal(shownName(), undefined, "kikapcsolva nem látszik a fájlnév");
+  await press("ShowName: OFF (fájlnév a doboz fölött)"); await save();
+  assert.equal(model(archiveNode.id).showName, undefined, "az alapérték nem tárolódik");
   assert.ok(button("Fájlnév szerkesztése") && button("Megjegyzés szerkesztése") && await findTool("Keret nélkül"));
   // A megjegyzéshez sincs elrejtés / igazítás / NAGYBETŰS gomb.
   assert.ok(!button("Fájlnév elrejtése") && !button("Text elrejtése") && !button("Balra") && !button("NAGYBETŰS"));
@@ -2106,6 +2106,10 @@ await step("Fájlfeltöltés", async () => {
   typeComment(sheet.nodes.at(-1).id, "Kép"); await save();
   assert.equal(sheet.nodes.at(-1).text, "Kép");
   await properties(sheet.nodes.at(-1).id);
+  await press("ShowName: OFF (fájlnév a doboz fölött)"); await save();
+  assert.equal(sheet.nodes.at(-1).showName, true, "képen a fájlnév alapból rejtett");
+  await press("ShowName: ON (fájlnév a doboz fölött)"); await save();
+  assert.equal(sheet.nodes.at(-1).showName, undefined);
   await press("Megjegyzés szerkesztése"); await tick();
   assert.deepEqual(titleActions, []);
   typeComment(sheet.nodes.at(-1).id, "Képcím");
@@ -2173,6 +2177,10 @@ await step("Fájlfeltöltés", async () => {
   await setProperty("Keret vastagsága (0,5–32)", "99");
   assert.equal(model(animatedNode.id).frameWidth, 5.5, "a tartományon kívüli érték nem mentődik");
   assert.ok(prop("class", "link-add", propertySheet()), "link a Tulajdonságok panelen adható");
+  const sheetButtons = [];
+  find(n => { if (n.tag === "button") sheetButtons.push(text(n)); return false; }, propertySheet());
+  assert.equal(sheetButtons.at(-1), "File letöltése", "a letöltés a panel legalsó sora");
+  assert.ok(sheetButtons.includes("Log létrehozása") && !sheetButtons.some(label => /Log-hivatkozás/.test(label)), "Log létrehozása a hivatkozás másolása helyett");
   await properties(animatedNode.id);
   await press("Keret: be"); await save();
   for (const mode of ["Keret nélkül", "Üres", "Áttetsző"]) assert.equal(await findTool(mode), undefined, "an image has no background mode: " + mode);
@@ -2317,6 +2325,8 @@ await step("Dupla kattintás és helyi menü", async () => {
   toggle("Escape", true); await tick();
   canvasToggle().props.onClick(); await tick();
   assert.ok(find(n => n.tag === "button" && text(n) === "Új mappa", canvasPanel()));
+  for (const [label, key] of [["Log", "log"], ["Chat", "chat"]])
+    assert.ok(find(n => n.tag === "a" && text(n).startsWith(label), canvasPanel()).props.href.startsWith("/test/?" + key + "&from="), label + ": a projekt teljes oldala");
   await press("Új munkalap");
   assert.equal(openedWorksheet, "/test/?page=jegyzet");
   assert.equal(sheet.nodes.length, beforeCreatingWorksheet);

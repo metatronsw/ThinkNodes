@@ -201,7 +201,7 @@ betűmérettel arányosan, szándékosan bő becsléssel), a helyet az elrendez�
 | `background` | `solid` vagy `none` (keret és háttér nélkül, csak a szöveg – címnek, megjegyzésnek) |
 | `animation` | `none`, `pulse` (fókusz), `blink` (figyelmeztetés), `rock` (bizonytalan), `hop` (következő lépés) |
 | `highlight` | kiemelés árnyékkal (konténerben lévő dobozon nincs) |
-| `show_name` | fájldoboz: a fájlnév a doboz fölött (alapból nem látszik) |
+| `show_name` | fájldoboz: a fájlnév a doboz fölött (képnél és hangnál alapból nem látszik, más fájlnál igen) |
 | `frame`, `frame_width` | kép és előnézetes doboz: keret be / ki, és a vastagsága (1–32; alap: képen 3,2, előnézeten 1,6) |
 | `locked`, `tags` | zárolás; egyszavas címkék (a Log `#címke` hivatkozásaihoz) |
 | `sheet`, `preview` | link a projekt egy lapjára; `preview: true`: a hivatkozott lap / oldal előnézete a szöveg helyett |

@@ -72,7 +72,7 @@ struct BoxStyle: Equatable {
     var animation: BoxAnimation?
     /// Kiemelés (árnyékkal a vászon fölé emelve); konténerben lévő dobozon nincs.
     var highlight: Bool?
-    /// Fájldoboz: a fájlnév látszik-e a doboz fölött (alapból nem).
+    /// Fájldoboz: a fájlnév látszik-e a doboz fölött (alapból képen és hangon nem, más fájlon igen).
     var showName: Bool?
     /// Kép és előnézetes doboz kerete és a vastagsága.
     var frame: Bool?
@@ -159,7 +159,7 @@ struct BoxStyle: Equatable {
         }
         if let showName {
             guard node.file != nil else { throw OutlineError("\(place): `show_name` applies to file boxes only.") }
-            node.showName = showName ? true : nil
+            node.showName = showName == node.defaultShowName ? nil : showName
         }
         if let tags {
             let clean = Idea.normalizedTags(tags)
@@ -248,7 +248,7 @@ struct BoxStyle: Equatable {
             if let animation = node.animation, animation != BoxAnimation.none { item["animation"] = animation.rawValue }
         }
         if node.elevated == true { item["highlight"] = true }
-        if node.showName == true { item["show_name"] = true }
+        if node.file != nil, node.showsName != node.defaultShowName { item["show_name"] = node.showsName }
         if node.isImage || node.type == "preview" {
             if node.hasFrame != !node.isImage { item["frame"] = node.hasFrame }
             if node.hasFrame, let width = node.frameWidth { item["frame_width"] = width }

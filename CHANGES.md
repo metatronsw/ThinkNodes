@@ -2,10 +2,14 @@
 
 ## 2026-12-17 – Szerkesztő: Tulajdonságok panel, új fájl, automatikus betűszín
 
-- **Tulajdonságok panel minden objektumhoz,** a helyi menü legalsó sorának első gombjával: azonosító, fájlnév, hely, méret és a többi adat. Ide kerültek a címkék, a link létrehozása és törlése, a Publikus kapcsoló, a link és a Log-hivatkozás másolása, a betűszín és a keret vastagsága; a helyi menüből ezek eltűntek.
+- **Tulajdonságok panel minden objektumhoz,** a helyi menü legalsó sorának első gombjával: azonosító, fájlnév, hely, méret és a többi adat. Ide kerültek a címkék, a link létrehozása és törlése, a Publikus kapcsoló, a link másolása, a betűszín és a keret vastagsága; a helyi menüből ezek eltűntek.
 - **Automatikus betűszín:** a szöveg a dobozhoz illő, jól olvasható színnel jelenik meg, a fájldobozokon és grafikonokon is. A Tulajdonságok panelen beírt #hexa kód felülírja, és pontosan úgy látszik, ahogy megadtad. Új doboz már nem örökli az előző betűszínét.
 - **Új fájl létrehozása a vászon helyi menüjéből** (vagy `/újfájl`): mappa választása a projektben, név és formátum (txt, md, csv, xml, json, js, mjs, swift, html, css, sh); a doboza a vásznon jelenik meg.
-- **A fájlnév alapból nem látszik a képek, dokumentumok és más fájlok doboza fölött;** a helyi menü ShowName gombja kapcsolja.
+- **Log létrehozása a Tulajdonságok panelről:** típus, cím és leírás után a bejegyzés a projekt Logjába kerül, a dobozra vagy vonalra mutató hivatkozással.
+- **File letöltése** a Tulajdonságok panel legalsó sorában, minden fájldoboznál.
+- **A fájlnév a képek és a hangok doboza fölött alapból nem látszik,** a többi fájlnál igen; a helyi menü ShowName gombja kapcsolja.
+- **Egységes fájlböngésző** a beillesztéshez, a táblázat forrásához, a linkhez és az új fájlhoz: kattintható útvonal, szűrés, billentyűk, új mappa. Egy kattintás kijelöl, a dupla kattintás vagy a gomb választ. A lomtár innen kikerült, az oldaltérképen érhető el.
+- **Vászonpanel:** egységes háttér, csoportokba rendezett, azonos méretű gombok, és a Log mellett új **Chat** gomb.
 - **A kép- és fájldobozok kerete kétszer vastagabb** (alapból továbbra is ki van kapcsolva).
 - **Helyi menü:** elöl a szerkesztés, a megjegyzés, a név és a fájlnév mutatása; a színválasztó a sora első gombja; a szövegfájloknál a „keret nélkül” és a „kiemelés” is közvetlenül elérhető.
 - **A vászon helyi menüje:** a Ping külön áll; az Új munkalap és az Új mappa a vászonpanelre került; „A mappa fájljai a vászonra” gomb megszűnt (a `/fájlok` parancs megmaradt).

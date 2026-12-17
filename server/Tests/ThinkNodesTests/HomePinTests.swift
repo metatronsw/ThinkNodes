@@ -164,6 +164,12 @@ import VaporTesting
         let session = try cookie(signedIn)
         let file = try await get(browser, "/api/attachment/proj/csak_fajl?name=adat.txt", headers: ["Cookie": session])
         #expect(file.status == .ok && file.body.string == "tartalom")
+        // Részletkérés: a fájl eleje 206-tal jön, az üres fájl 200-zal (nem hibával).
+        try Data().write(to: bare.appendingPathComponent("ures.txt"))
+        let part = try await get(browser, "/api/attachment/proj/csak_fajl?name=adat.txt", headers: ["Cookie": session, "Range": "bytes=0-3"])
+        #expect(part.status == .partialContent && part.body.string == "tart")
+        let empty = try await get(browser, "/api/attachment/proj/csak_fajl?name=ures.txt", headers: ["Cookie": session, "Range": "bytes=0-65535"])
+        #expect(empty.status == .ok && empty.body.readableBytes == 0)
         #expect(try await get(browser, "/api/attachment/proj/nincs_ilyen?name=adat.txt", headers: ["Cookie": session]).status == .notFound)
         // Értelmezhetetlen cím (kódolatlan kapcsos zárójel): 400, nem a főoldal. Ahol a Foundation magától kódolja, ott a lap jön.
         let raw = #"/proj/?tnPerf={"renderer":"dom"}"#

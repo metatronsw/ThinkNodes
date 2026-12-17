@@ -422,7 +422,7 @@ input[type="color"] { height: 37px; padding: 3px; cursor: pointer; }
   pointer-events: auto;
 }
 .canvas-inspector-column { inset: 48px auto 68px 6px; width: min(342px, calc(100% - 12px)); }
-.canvas-inspector { width: 100%; min-width: 0; }
+.canvas-inspector { width: 100%; min-width: 0; overflow: hidden; background: var(--panel-surface, #fff); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 4px 14px #1c31531b; }
 /* Megjelenés: a vászon közepén felugró panel (editor.js renderAppearancePopup). */
 .appearance-popup-column { inset: auto; left: 50%; top: 50%; z-index: 6; transform: translate(-50%, -50%); width: min(360px, calc(100% - 24px)); max-height: calc(100% - 120px); }
 .inspector-content {
@@ -1416,7 +1416,6 @@ img.avatar-photo { border-radius: 50%; object-fit: cover; box-sizing: border-box
 .node-note pre { overflow:visible; }
 .editor-canvas :is(.node-file pre, .inline-edit textarea) { overscroll-behavior: contain; }
 .editor-root .sidebar-open:not(.sidebar-open-canvas) { order:1; }
-.file-actions > button { flex:1; }
 
 /* Panels share the site's colors and dimensions in every worksheet. */
 .header-appearance { display: flex; gap: 4px; align-items: center; flex: none; }
@@ -1854,33 +1853,49 @@ svg text { text-rendering: geometricPrecision; }
   backdrop-filter: none;
 }
 
-/* Tallózó (Public/file-browser.js) */
-.file-browser-dialog { width: min(460px, 92vw); }
-.file-browser-list { max-height: 55vh; overflow: auto; gap: 4px; }
-.file-browser-row { display: flex; align-items: center; gap: 8px; justify-content: flex-start; width: 100%; text-align: left; }
-.file-browser-row span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.file-browser-path { margin: 0; font-family: monospace; }
-/* Új fájl létrehozása: a hely sora (útvonal, Új mappa) és a név + formátum sora. */
-.file-create-place, .file-create-name { display: flex; align-items: center; gap: 8px; }
-.file-create-place .file-browser-path { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.file-create-place .button { display: inline-flex; align-items: center; gap: 6px; flex: none; }
-.file-create-name input { flex: 1; min-width: 0; }
-.file-create-name select { flex: none; width: auto; }
-.name-dialog.file-browser-dialog { width: min(460px, 92vw); }
-.name-dialog .file-browser-list { max-height: 38vh; }
-.name-dialog .file-browser-list .file-browser-row { flex: none; }
+/* Egységes fájlböngésző (Public/file-browser.js): cím, útvonalsor, lista, alsó sáv; minden módban azonos méret. A gombok és
+   a sorok az egységes gombméretet követik (--tool-button-size, --tool-button-gap). */
+.file-browser-dialog { width: min(520px, calc(100vw - 32px)); padding: 16px; color: var(--ink); }
+.file-browser-dialog::backdrop { background: #18233580; }
+.file-browser-dialog > form { display: grid; gap: 10px; margin: 0; }
+.file-browser-dialog h3 { margin: 0; font-size: 1rem; }
+.file-browser-dialog .button { min-height: var(--tool-button-size); height: var(--tool-button-size); padding: 4px 9px; gap: 5px; }
+.file-browser-dialog :is(input, select) { height: var(--tool-button-size); padding: 4px 9px; }
+.file-browser-bar, .file-browser-fields, .file-browser-footer, .file-browser-tabs { display: flex; align-items: center; gap: var(--tool-button-gap); min-width: 0; }
+.file-browser-bar > input { flex: 0 1 150px; width: 150px; }
+.file-browser-bar > .button { flex: none; }
+.file-browser-path { display: flex; flex: 1; flex-wrap: wrap; align-items: center; min-width: 0; gap: 2px 4px; font-size: .88rem; }
+.file-browser-path > span { color: var(--muted); }
+.file-browser-path > button { max-width: 100%; padding: 0; border: 0; background: none; color: var(--accent-ink); font: inherit; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+.file-browser-path > button:hover { text-decoration: underline; }
+.file-browser-path > strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.file-browser-list { height: min(44vh, 340px); overflow: auto; overscroll-behavior: contain; padding: 4px; border: 1px solid var(--line); border-radius: 8px; }
+.file-browser-list > p { margin: 0; padding: 7px 9px; }
+.file-browser-row { display: flex; align-items: center; gap: 8px; box-sizing: border-box; width: 100%; height: var(--tool-button-size); padding: 4px 9px; border: 0; border-radius: 6px;
+  background: none; color: inherit; font: inherit; font-size: .9rem; text-align: start; cursor: pointer; }
+.file-browser-row > span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.file-browser-row > .ui-icon:first-child { color: var(--muted); }
+.file-browser-row:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.file-browser-row[aria-pressed="true"] { background: color-mix(in srgb, var(--accent) 28%, transparent); }
+.file-browser-row:disabled { opacity: .45; cursor: default; }
+.file-browser-row:focus-visible, .file-browser-path > button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.file-browser-fields > input { flex: 1; min-width: 0; }
+.file-browser-fields > select { flex: none; width: auto; }
+.file-browser-status { flex: 1; min-width: 0; margin: 0; font-size: .85rem; overflow-wrap: anywhere; }
+.file-browser-status.is-error { color: #c4321f; }
+:root[data-display="dark"] .file-browser-status.is-error { color: #ff8a80; }
+.file-browser-footer > .button { flex: none; }
+:root[data-terminal] .file-browser-row:is(:hover, [aria-pressed="true"]):not(:disabled) { background: var(--tui-bar); color: var(--tui-bar-ink); }
+.log-create textarea { width: 100%; margin-top: 8px; }
+.log-create-head { display: flex; gap: var(--tool-button-gap); }
+.log-create-head > select { flex: none; width: auto; }
+.log-create-head > input { flex: 1; min-width: 0; }
 .removal-dialog { width: min(420px, 92vw); }
 .removal-dialog ul { margin: 0 0 8px; padding-left: 20px; }
 .file-browser-menu { position: absolute; z-index: 5; }
 .context-menu { max-height: calc(100vh - 16px); overflow: auto; }
 /* A Link hozzáadása gomb a panelsor jobb szélén. */
 .property-options .link-add { margin-left: auto; }
-/* Vászonpanel fájlgombjai (Beillesztés – Tallózás, Fájl feltöltése): teljes szélesség, középre igazított felirat. */
-.property-inline.file-actions { display: flex; }
-.file-actions > button { flex: 1; justify-content: center; }
-/* Tallózó link módja: külső webcím sor. */
-.file-browser-url { display: flex; gap: 6px; margin-bottom: 8px; }
-.file-browser-url input { flex: 1; min-width: 0; }
 /* Linkes doboz: a link felirata a doboz bármely pontja fölött aláhúzott (nem csak a felirat fölött). */
 .editor-canvas [data-node][data-link]:hover .node-link text, .passive-canvas [data-node]:hover .node-link text,
 [data-node]:hover .node-link-caption span { text-decoration: underline; }
@@ -2757,14 +2772,6 @@ p.editor-manager { margin-bottom: 0; }
 .mention-suggest { position: fixed; z-index: 2000; min-width: 180px; max-width: 360px; margin: 0; padding: 4px; list-style: none; background: var(--paper); color: var(--ink); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 8px 24px #1c315333; font-size: .92rem; }
 .mention-suggest li { padding: 4px 8px; border-radius: 5px; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mention-suggest li.is-active, .mention-suggest li:hover { background: #4168e922; }
-/* A doboz címkéinek ablaka (Public/tag-dialog.js): a címkék és a javaslatok chipként. */
-.tag-dialog-chips, .tag-dialog-suggestions { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 10px; }
-.tag-dialog-suggestions:empty { display: none; }
-.tag-chip { display: inline-flex; align-items: center; gap: 4px; padding: 2px 9px; border: 1px solid var(--line); border-radius: 999px; background: var(--paper); color: var(--ink); font: inherit; font-size: .88rem; cursor: pointer; }
-.tag-chip:hover { border-color: #4168e9; }
-.tag-dialog-chips .tag-chip { background: #4168e91a; }
-.tag-chip-remove { opacity: .6; }
-
 /* Lábléc a verziószámmal (Pages.swift htmlPage; a szerkesztőben nincs). */
 /* Mindig az ablak alján: rövid tartalomnál a body (legalább ablaknyi magas) aljára tolva, hosszúnál a tartalom után.
    A lábléces oldalak minden közvetlen gyereke (`.shell`) saját szélességű, így a flex-oszlop nem szűkíti őket. */
@@ -2881,3 +2888,21 @@ body:has(> .site-footer) > * { flex-shrink: 0; }
    animációs lépés csak ezt festi, nem a dobozokat és vonalakat alatta. A z-index a felső rétegek fölött, a fedőréteg alatt. */
 .world > .world-svg.wire-layer.animating { z-index: 2147483000; will-change: transform; pointer-events: none; }
 .world > .world-svg.wire-layer.animating > g { pointer-events: none; }
+
+/* Vászonpanel és a Megjelenés ablaka (editor.js renderCanvasInspector, renderAppearancePopup): egyetlen felület, a csoportok
+   között vonal; a gombok kétoszlopos rácsban, az egységes gombmérettel (--tool-button-size, --tool-button-gap). A csoportok
+   témánkénti kerete és háttere (üveg, NCurses, sötét mód) itt nem kell: a felületet a panel adja. */
+.canvas-inspector.inspector > .inspector-content { padding: 4px 12px 12px; gap: 0; }
+.canvas-inspector.inspector > .inspector-content > * { box-shadow: none; }
+.canvas-inspector.inspector > .inspector-content > fieldset.property-group.stack { gap: 6px; padding: 10px 0; border: 0; border-radius: 0; background: none; }
+.canvas-inspector.inspector > .inspector-content > fieldset.property-group + fieldset.property-group { border-top: 1px solid var(--line); }
+.canvas-inspector.inspector > .inspector-content > fieldset.property-group > legend { float: left; width: 100%; padding: 0; background: none; }
+.canvas-inspector.inspector > .inspector-content > .panel-actions { padding-top: 10px; border-top: 1px solid var(--line); }
+.panel-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--tool-button-gap); }
+.panel-actions > :last-child:nth-child(odd) { grid-column: 1 / -1; }
+.panel-actions > .button { justify-content: flex-start; height: var(--tool-button-size); min-height: var(--tool-button-size); padding: 4px 8px; gap: 5px; overflow: hidden; }
+/* Fix szélességű betűnél (NCurses) a hosszabb feliratok is kiférnek. */
+:root[data-terminal] .panel-actions > .button { padding-inline: 5px; font-size: .78rem; }
+.panel-actions > .log-link > .log-badge { position: static; margin-inline-start: auto; }
+.properties-panel > footer + footer { padding-top: 0; border-top: 0; margin-top: -4px; }
+.property-download { display: inline-flex; align-items: center; gap: 5px; }

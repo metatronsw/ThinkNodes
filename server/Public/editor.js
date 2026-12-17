@@ -3,7 +3,8 @@ import {fetchPage, onNewBuild, updateSection, watchPageUpdates} from "./page-upd
 import {bindAudioPlayers} from "./audio-player.js";
 import {assetURL, attachmentURL, checkText, displayLevels, displayURL, fileSheet, fileURL, isCommonFile, sharedFileBox, fileName, fileNameParts, importFile, nodeName, objectURL, plainFirstLine, scalesImage, pngForClipboard, validImageStem, writeText} from "./canvas-files.js";
 import {classify, hasTrait, nodeTypes, rootType, traits, typeLabel} from "./node-types.js";
-import {chooseRemoval, createFileDialog, openFileBrowser} from "./file-browser.js";
+import {chooseRemoval, openFileBrowser} from "./file-browser.js";
+import {createLogDialog} from "./log-create.js?v=1";
 import {askName} from "./name-dialog.js";
 import {CopyValue, PropertiesPanel, propertyRow, TagField, ValueField} from "./properties-panel.js?v=2";
 import {chooseZip, exportPackage, importPackage, isPackageZip} from "./package.js";
@@ -637,6 +638,11 @@ function boxShapeGeometry(node, width = node.width, height = node.height) {
 const cornerReach = (node, sx, sy) => sx === sy && displayShape(node.shape) === "parallelogram" && node.type !== "preview" && !isImage(node) && !isGridType(node.type)
   ? parallelogramCorner : 1;
 const isImage = node => rootType(node?.type) === "image";
+// A fájlnév a doboz fölött alapból képnél és hangnál rejtett, minden más fájlnál látszik (DrawingModel.swift showsName);
+// a `showName` csak az alapértéktől eltérő állást tárolja.
+const defaultShowName = node => !["image", "audio"].includes(rootType(node.type));
+const showsName = node => node.showName ?? defaultShowName(node);
+const setShowName = (node, on) => { node.showName = on === defaultShowName(node) ? undefined : on; };
 const isTextFile = node => rootType(node?.type) === "text";
 // A doboz saját szövege a dobozon szerkeszthető (előnézettel kitöltött linkes doboznál nem: ott a szöveg nem látszik).
 const editsOnBox = node => node?.type === "box" && !(node.link && (node.link.kind === "web" || !node.staticPreview));
@@ -5579,7 +5585,7 @@ createApp({
     // Tallózó: a projekt bármely lapjának fájlja vagy .web oldala beilleszthető (feltöltés nélkül, közös hivatkozással).
     function insertFromBrowser() {
       transfer(async () => {
-        const choice = await openFileBrowser(path, csrf);
+        const choice = await openFileBrowser(path, csrf, {mode: "insert"});
         if (!choice || !online.value) return;
         // Saját mappa: belső azonosítóval a megszokott hivatkozás; azonosító nélküli kép/hang közösként, valódi névvel.
         const source = choice.source === ownSource && (choice.asset || !/\.(png|jpe?g|webp|gif|svg|mp3|wav|ogg|flac|m4a|aac)$/i.test(choice.name))
@@ -5601,7 +5607,7 @@ createApp({
     function newFile(position = worldAtCenter()) {
       menu.value = null;
       transfer(async () => {
-        const made = await createFileDialog(path, csrf, newFileFormats);
+        const made = await openFileBrowser(path, csrf, {mode: "create", extensions: newFileFormats});
         if (!made) return;
         if (!online.value) throw Error("A fájl elkészült (" + made.name + "), de a kapcsolat megszakadt: a Tallózással tehető a vászonra.");
         addNode(position, {type: classify(made.name, new Uint8Array()), fontSize: 13, width: 340, height: 240,
@@ -8191,7 +8197,7 @@ createApp({
       const disabled = versionBusy.value || !online.value;
       const list = versionList.value;
       return group("Mentett állapotok", [
-        h("div", {class: "property-inline file-actions"}, [
+        h("div", {class: "panel-actions"}, [
           button("Mentés", saveVersion, {symbol: "save", disabled, title: "A lap jelenlegi állapotának mentése új verzióként (Ctrl+S)"}),
           button("Visszaállítás", toggleVersions, {symbol: "restore", disabled: !online.value, "aria-expanded": !!list,
             title: "Korábbi mentett állapot visszahívása"}),
@@ -8225,7 +8231,7 @@ createApp({
     }
     function packageGroup() {
       return group("Projektcsomag", [
-        h("div", {class: "property-inline file-actions"}, [
+        h("div", {class: "panel-actions"}, [
           button("Letöltés (.zip)", () => exportPackage({path, csrf, protected: mount.dataset.protected === "true"}),
             {symbol: "download", title: "A lap (és allapjai) letöltése ZIP-csomagként"}),
           button("Importálás", importSubsheet, {symbol: "plus", disabled: !online.value,
@@ -8333,6 +8339,8 @@ createApp({
       }
     }
     function keyboard(event) {
+      // Megnyitott ablak (fájlböngésző, névadó, törlés …) mellett a billentyűk az ablakéi: a vászon kijelölése nem törlődhet.
+      if (document.querySelector?.("dialog:modal")?.open) return;
       modifiers(event);
       // Előadás: Esc megszakítja a keret rajzolását.
       if (event.key === "Escape" && drawingFrame.value) { drawingFrame.value = false; event.preventDefault(); return; }
@@ -9660,7 +9668,7 @@ createApp({
     // Fájl választása a projektből: saját lapon a melléklet tartalmából, máshonnan letöltve készül a független táblázat.
     // `target`: újraimportálás meglévő táblázatba ({into, mode}). Visszaadja a szerver válaszát, vagy null-t (Mégse).
     async function tableFromProject(target) {
-      const choice = await openFileBrowser(path, csrf);
+      const choice = await openFileBrowser(path, csrf, {mode: "pick", extensions: [...importableExtensions]});
       if (!choice || choice.kind !== "file") return null;
       if (!importableExtensions.has(extensionOf(choice.name))) throw Error("Ebből a fájltípusból még nem készíthető táblázat (első körben: CSV, TSV).");
       const own = folder.split("/").slice(1).map(decodeURIComponent).join("/");
@@ -10085,10 +10093,12 @@ createApp({
         ]),
       ]);
     }
-    function renderFileDownload(node, label = null, classes = "node-download") {
-      const filename = nodeName(node);
+    function downloadFile(node) {
       const href = isCommonFile(node.file) ? fileURL(path, node.file) : "/api/box-file/" + path + "?id=" + encodeURIComponent(node.id);
-      const download = () => transfer(async () => { await enqueue(commit); location.assign(href); });
+      transfer(async () => { await enqueue(commit); location.assign(href); });
+    }
+    function renderFileDownload(node, label = null, classes = "node-download") {
+      const filename = nodeName(node), download = () => downloadFile(node);
       return h("button", {type: "button", class: classes, title: filename,
         "aria-label": "Letöltés · " + filename,
         onPointerdown: event => event.stopPropagation(),
@@ -11097,7 +11107,7 @@ createApp({
         h("div", {class: "node-file-stack", style: {color: outsideInk(node, node.position.y - node.height / 2 - fileNameSpace / 2)}}, [
           h("div", {class: "node-above", style: {height: fileNameSpace + "px"}},
             nameEdit.value === node.id ? [h("header", {class: "node-file-name"}, [renderFileNameEdit(node)])]
-              : node.showName ? [h("header", {class: "node-file-name"}, [renderFileDownload(node)])] : []),
+              : showsName(node) ? [h("header", {class: "node-file-name"}, [renderFileDownload(node)])] : []),
           // A tartalom szövegszíne a dobozé (data-file-ink); --tn-paper: a táblázatszerkesztő háttere.
           h("div", {class: ["node-file", "node-" + root, isGrid(node) && "node-grid", paperKind(node) && "paper-" + paperKind(node), tableOutside && "table-editing"], style: {height: node.height + "px",
             color: paperKind(node) ? paperInk(node) : boxInk(node), "--tn-paper": paperKind(node) ? paperColor(node, paperKind(node)) : surfaceColor(node),
@@ -14369,7 +14379,7 @@ createApp({
     // Link hozzáadása (docs/node-types.md, link képesség): a fajtát rögtön meg kell adni.
     // Link hozzáadása a közös tallózó ablakkal: munkalap, .web oldal vagy külső webcím.
     async function addLink(node) {
-      const choice = await openFileBrowser(path, csrf, {link: true});
+      const choice = await openFileBrowser(path, csrf, {mode: "link"});
       if (!choice || !await selectNode(node.id)) return;
       const current = nodeMap.value.get(node.id);
       if (!current || held.value !== node.id || !online.value) return;
@@ -14395,7 +14405,7 @@ createApp({
     }
 
     // Tulajdonságok panel (properties-panel.js): a kijelölt objektum adatai, és a helyi menüből kikerült műveletek –
-    // címkék, link létrehozása / törlése, Publikus, link és Log-hivatkozás másolása. A kijelölés váltása bezárja.
+    // címkék, link létrehozása / törlése, Publikus, link másolása, Log-bejegyzés létrehozása, letöltés. A kijelölés váltása bezárja.
     const propertiesOpen = ref(null);
     const closeProperties = () => { propertiesOpen.value = null; };
     function showProperties({kind, id, x, y}) {
@@ -14477,8 +14487,10 @@ createApp({
         ]),
         h("footer", [
           node.file ? h(CopyValue, {label: "Link másolása", value: objectURL(path, node.id), copy: copyText}) : null,
-          h(CopyValue, {label: "Log-hivatkozás másolása", value: logReference(node.id), title: "@/lap#doboz", copy: copyText}),
+          logButton(() => logReference("#" + node.id)),
         ]),
+        node.file ? h("footer", [h("button", {type: "button", class: "property-link property-download", title: nodeName(node), onClick: () => downloadFile(node)},
+          [icon("download"), "File letöltése"])]) : null,
       ];
     }
     function edgeProperties(edge) {
@@ -14488,13 +14500,28 @@ createApp({
         edge.label?.trim() ? propertyRow("Címke", edge.label, edge.label) : null,
         propertyRow("Innen", objectName(edgeEndpoint(edge, "source").node)),
         propertyRow("Ide", objectName(edgeEndpoint(edge, "target").node)),
-      ])];
+      ]), h("footer", [logButton(() => {
+        // Vonalra nincs azonosítós hivatkozás: a két vége közti felezőpontra mutat.
+        const ends = ["source", "target"].map(end => { const at = edgeEndpoint(edge, end); return nodeMap.value.get(at.node)?.position ?? at.point; });
+        const middle = key => Math.round((ends[0][key] + ends[1][key]) / 2);
+        return logReference("@" + middle("x") + "," + middle("y"));
+      })])];
     }
+    // Új Log-bejegyzés az objektumhoz (log-create.js); a visszajelzés az alsó üzenetsávon.
+    const logButton = reference => h("button", {type: "button", class: "property-link", disabled: readOnly || !user, title: "Új bejegyzés a projekt Logjába, hivatkozással erre az objektumra",
+      onClick: () => {
+        const link = reference();
+        closeProperties();
+        transfer(async () => {
+          const made = await createLogDialog({project: decodeURIComponent(path.split("/")[0]), reference: link, token: () => csrf});
+          if (made) tell("Log-bejegyzés létrejött: #" + made.number + " " + made.title);
+        });
+      }}, "Log létrehozása");
 
-    // A doboz hivatkozása a Logba: @/lap/allap#doboz (a projekt neve nélkül; a nevek százalékkódolva).
-    function logReference(id) {
+    // Hivatkozás a Logba: @/lap/allap#doboz vagy @/lap/allap@x,y (a projekt neve nélkül; a nevek százalékkódolva).
+    function logReference(place) {
       const encode = part => encodeURIComponent(decodeURIComponent(part)).replace(/[!'()*]/g, c => "%" + c.charCodeAt(0).toString(16).toUpperCase());
-      return "@/" + path.split("/").slice(1).map(encode).join("/") + "#" + id;
+      return "@/" + path.split("/").slice(1).map(encode).join("/") + place;
     }
 
     function chooseLink(node) {
@@ -15334,8 +15361,8 @@ createApp({
       case "fájlnév": {
         const list = targets.nodes.filter(node => hasAnyTrait(node, "file"));
         if (!list.length) { need("Jelölj ki fájldobozt"); return; }
-        const on = value ?? !list.every(node => node.showName === true);
-        setOnSelected(list, node => { node.showName = on ? true : undefined; });
+        const on = value ?? !list.every(showsName);
+        setOnSelected(list, node => setShowName(node, on));
         tell("Fájlnév a doboz fölött: " + (on ? "be" : "ki") + ".");
         return;
       }
@@ -15555,6 +15582,9 @@ createApp({
       ]);
     }
 
+    // A vászonpanel gombrácsa: két egyforma oszlop, páratlan számnál az utolsó gomb teljes széles (app.css .panel-actions).
+    const panelActions = (...buttons) => h("div", {class: "panel-actions"}, buttons);
+    const projectPage = key => "/" + path.split("/")[0] + "/?" + key + "&from=" + encodeURIComponent(location.pathname + location.search);
     function renderCanvasInspector() {
       if (!canvasPanelOpen.value) return null;
       const sheet = board.value;
@@ -15565,27 +15595,27 @@ createApp({
         // A lap leírása (a megtekintőben a vászon alatt, GitHub-nézetben): formázva látszik, kattintásra a helyén szerkeszthető.
         group("Leírás", [h(MarkdownField, {value: sheet.text ?? "", label: "Leírás", placeholder: "Leírás hozzáadása…", source: markdownSource.value,
           justified: sheet.textJustified === true, onChange: value => updateItem(sheet, "text", value)})]),
-        h("div", {class: "property-inline file-actions"}, [
-          button("Megjelenés", () => { appearanceOpen.value = !appearanceOpen.value; },
-            {symbol: "settings", "aria-pressed": appearanceOpen.value, title: "Téma, paletta, háttérszín, rácsköz"}),
-          h("a", {class: "button log-link", href: "/" + path.split("/")[0] + "/?log&from=" + encodeURIComponent(location.pathname + location.search), title: "A projekt Logja"},
-            [icon("list"), "Log", logBadge()]),
-        ]),
-        h("div", {class: "property-inline file-actions"}, [
+        // Teljes oldalas nézetek; a Vissza gombjuk ide tér vissza (`from`). A Chat belépést kér.
+        group("Projekt", [panelActions(
+          h("a", {class: "button log-link", href: projectPage("log"), title: "A projekt Logja"}, [icon("list"), "Log", logBadge()]),
+          h("a", {class: "button", href: projectPage("chat"), title: "A projekt csevegése teljes oldalon"}, [icon("comment"), "Chat"]),
+        )]),
+        group("Munkalap", [panelActions(
           button("Új munkalap", () => addSubworksheet("sheet"), {symbol: "file", disabled: !online.value, title: "Új munkalap ebben a mappában"}),
           button("Új mappa", () => addSubworksheet("folder"), {symbol: "folder", disabled: !online.value, title: "Új mappa ebben a mappában"}),
-        ]),
+          button("Megjelenés", () => { appearanceOpen.value = !appearanceOpen.value; },
+            {symbol: "settings", "aria-pressed": appearanceOpen.value, title: "Téma, paletta, háttérszín, rácsköz"}),
+        )]),
         versionGroup(),
         canManage ? packageGroup() : null,
-        h("div", {class: "property-inline file-actions"}, [button("Beillesztés – Tallózás", insertFromBrowser,
-          {symbol: "folder", disabled: !online.value, title: "Már feltöltött fájl vagy weboldal beillesztése a projektből"})]),
-        h("div", {class: "property-inline file-actions"}, [button(uploading.value ? "Feltöltés…" : "Fájl feltöltése", event => {
+        group("Fájlok", [panelActions(button(uploading.value ? "Feltöltés…" : "Fájl feltöltése", event => {
           const bounds = event.currentTarget.getBoundingClientRect();
           uploadAnchor = {clientX: bounds.left + bounds.width / 2, clientY: bounds.bottom + 12};
           attachmentInput.value?.click();
         }, {symbol: "plus", disabled: uploading.value || !online.value, title: "Fájl feltöltése"}),
           button("Mappa feltöltése", uploadFolderFromPicker, {symbol: "folder", disabled: uploading.value || !online.value,
-            title: "Teljes mappa feltöltése: weboldalként (webdoboz) vagy fájlokként (új almappa a lap mappájában)"})]),
+            title: "Teljes mappa feltöltése: weboldalként (webdoboz) vagy fájlokként (új almappa a lap mappájában)"}),
+          button("Tallózás", insertFromBrowser, {symbol: "search", disabled: !online.value, title: "Már feltöltött fájl vagy weboldal beillesztése a projektből"}))]),
       ], true);
     }
 
@@ -15599,7 +15629,7 @@ createApp({
           field("Rácsköz", numeric(sheet.gridSpacing ?? 32, value => updateItem(sheet, "gridSpacing", Math.round(value)), 6, 160,
             {...controlName("Rácsköz"), step: 1, clampValue: true})),
         ]),
-        h("div", {class: "property-inline file-actions"}, [button("Bezárás", () => { appearanceOpen.value = false; }, {symbol: "close", title: "Bezárás (Esc)"})]),
+        h("div", {class: "panel-actions"}, [button("Bezárás", () => { appearanceOpen.value = false; }, {symbol: "close", title: "Bezárás (Esc)"})]),
       ], true)]);
     }
 
@@ -15681,11 +15711,11 @@ createApp({
             numeric(value("angle", 0), v => change("angle", v ? Math.round(v) : undefined), -360, 360, {...controlName("Elforgatás (fok)"), step: 1})]))),
       ]));
 
-      // A fájlnév a doboz fölött alapból nem látszik; dobozonként kapcsolható (`showName`).
+      // A fájlnév a doboz fölött dobozonként kapcsolható (`showName`).
       const showNameToggle = () => {
-        const on = nodes.every(n => n.showName === true);
+        const on = nodes.every(showsName);
         return tool("show-name", iconToggle(on ? "ShowName: ON (fájlnév a doboz fölött)" : "ShowName: OFF (fájlnév a doboz fölött)", on,
-          () => change("showName", on ? undefined : true), icon("wire-label-above")));
+          () => change("showName", node => !on === defaultShowName(node) ? undefined : !on), icon("wire-label-above")));
       };
       if (common.has("file") && !single) panels.push(group("Fájlnév", [propertyTools(showNameToggle())]));
       if (common.has("file") && single) {

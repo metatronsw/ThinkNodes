@@ -337,7 +337,7 @@ package struct Idea: Codable, Equatable, Sendable {
     /// A fájlban `textFlow`; a 2026-11-25-i első változat `autoLayout` néven írta, azt a név olvasáskor még elfogadjuk.
     package var textFlow: Bool?
     package var elevated: Bool?
-    /// Fájldoboz: true = a fájlnév látszik a doboz fölött; hiányzik = nem látszik.
+    /// Fájldoboz: a fájlnév látszik-e a doboz fölött; hiányzik = a típus alapértéke (`defaultShowName`).
     package var showName: Bool?
     /// Munkalap- és külső link: true = nincs előnézet, a doboz szövege látszik. .web dobozon nincs (olvasáskor eldobva).
     package var staticPreview: Bool?
@@ -467,6 +467,9 @@ package struct Idea: Codable, Equatable, Sendable {
     }
 
     package var root: String { NodeTypes.root(type) }
+    /// A fájlnév alapból képnél és hangnál rejtett, minden más fájlnál látszik (editor.js defaultShowName).
+    package var defaultShowName: Bool { file != nil && root != "image" && root != "audio" }
+    package var showsName: Bool { file != nil && (showName ?? defaultShowName) }
     /// Linkes doboz előnézettel: a kép kitölti a dobozt, a szöveg buboréksúgóban (geometry.js labelLayout).
     /// .web-nél mindig; munkalap- és külső linknél, ha az előnézet nincs kikapcsolva (`staticPreview`).
     package var fillsWithPreview: Bool {
@@ -1110,7 +1113,7 @@ extension Idea {
         textFlow = (try? fields.decode(Bool.self, forKey: .textFlow))
             ?? (try? decoder.container(keyedBy: FormerKey.self).decode(Bool.self, forKey: .autoLayout))
         elevated = try? fields.decode(Bool.self, forKey: .elevated)
-        showName = (try? fields.decode(Bool.self, forKey: .showName)) == true ? true : nil
+        showName = try? fields.decode(Bool.self, forKey: .showName)
         // .web dobozon nincs előnézet-kapcsoló (a képet a böngésző készíti): a régi érték eldobva.
         staticPreview = (try? fields.decodeIfPresent(NodeLink.self, forKey: .link))?.kind == .web ? nil
             : try? fields.decode(Bool.self, forKey: .staticPreview)

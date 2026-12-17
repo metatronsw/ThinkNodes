@@ -1,8 +1,15 @@
+- 2026-12-17 · Egységes fájlböngésző négy móddal (beillesztés, kiválasztás, link, új fájl); a lomtár csak az oldaltérképen.
+- 2026-12-17 · Vászonpanel új kinézete az egységes gombmérettel, Chat gomb a Log mellett.
+- 2026-12-17 · Tulajdonságok: Log létrehozása és File letöltése; a Log-hivatkozás másolása megszűnt.
+- 2026-12-17 · Fájlnév alapból látszik, csak képnél és hangnál rejtett.
+- 2026-12-17 · Üres fájl is beilleszthető a tallózóból (a szerver a részletkérésre 400-at adott).
+- 2026-12-17 · Megnyitott ablak mellett a Backspace / Delete nem törli a vászon kijelölését.
+- 2026-12-17 · A használaton kívüli `tag-dialog.js` és stílusai törölve.
 - 2026-12-17 · Tulajdonságok panel minden objektumhoz; a címkék külön ablaka és a ritkább menügombok megszűntek.
 - 2026-12-17 · Automatikus, kontrasztos betűszín a fájldobozokon és grafikonokon is (szerkesztő és szerveroldali rajz); a kézi #hexa változatlanul jelenik meg.
 - 2026-12-17 · Keret vastagsága a Tulajdonságok panelen, `/keretvastagság` paranccsal és MCP-mezővel.
 - 2026-12-17 · Új fájl létrehozása ablak (mappa, név, formátum), `/újfájl`.
-- 2026-12-17 · Fájlnév alapból rejtett, ShowName kapcsoló; a kép- és fájldobozok kerete kétszeres.
+- 2026-12-17 · ShowName kapcsoló a fájlnévhez; a kép- és fájldobozok kerete kétszeres.
 - 2026-12-17 · Helyi menü új sorrendje, külön Ping a vásznon; a vászonpanelre került az Új munkalap és az Új mappa.
 - 2026-12-16 · Keret nélküli doboz szövegmargója 12 egység minden oldalon.
 - 2026-12-16 · Paralelogramma: fele dőlés, az átméretező fogók a valódi sarkokon (Safariban kipróbálva).

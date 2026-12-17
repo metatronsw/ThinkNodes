@@ -3137,6 +3137,10 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
             if display == "1" || wanted != nil,
                let variant = try await req.application.threadPool.runIfActive({ store.displayImage(for: source, wanted: wanted) }) { served = variant }
         }
+        // Üres fájlnak nincs részlete: a Vapor a `Range` kérésre 400-at adna (a Tallózás a fájl elejét kéri), ezért a teljes megy.
+        if req.headers.contains(name: .range), (try? served.resourceValues(forKeys: [.fileSizeKey]))?.fileSize == 0 {
+            req.headers.remove(name: .range)
+        }
         let result = try await req.fileio.asyncStreamFile(at: served.path)
         result.headers.replaceOrAdd(name: .contentDisposition, value: "attachment; filename*=UTF-8''" + encodeQuery(file.lastPathComponent))
         result.headers.replaceOrAdd(name: .contentType, value: "application/octet-stream")

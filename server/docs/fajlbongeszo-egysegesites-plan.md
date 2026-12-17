@@ -1,9 +1,8 @@
 # Fájlböngésző ablakok egységesítése – terv
 
-2026-12-17. Csak terv: a kód ebből még nem változott (kivéve az új „Új fájl létrehozása” ablakot, amely már a tallózó
-listasorait használja).
+2026-12-17. Elfogadva. Az 1. és a 2. lépés elkészült (`Public/file-browser.js`), a 3. lépés külön kör (TODO.md).
 
-## Hol van ma fájl- vagy mappaválasztó
+## Hol volt fájl- vagy mappaválasztó a terv előtt
 
 ### A szerkesztőben
 
@@ -55,7 +54,7 @@ Egyetlen ablak (`openFileBrowser`), négy móddal. A keret mindenhol ugyanaz, cs
 - Billentyűk: nyilak a listában, Backspace egy szinttel feljebb, Esc bezár.
 - Gépelésre szűrés a mostani mappában.
 - Ugyanott nyílik, ahol legutóbb bezárult (a lap munkamenetében), egyébként a lap mappájában.
-- A lomtár és a publikus jog csak az `insert` módban marad, ahol ma is van.
+- A publikus jog menüje csak az `insert` módban marad; a lomtár kikerült, az oldaltérképen érhető el.
 
 ## Lépések
 
@@ -67,7 +66,7 @@ Egyetlen ablak (`openFileBrowser`), négy móddal. A keret mindenhol ugyanaz, cs
 Szerveroldali változás az 1–2. lépéshez nem kell: a `/api/browse`, az `/api/folder` és az `/api/attachment` elég. A 3.
 lépésnél ellenőrizni kell, hogy az áthelyezés jogai megegyeznek-e a tallózó `manageable` mezőjével.
 
-## Eldöntendő
+## Döntések (elfogadva 2026-12-17, a javaslatok szerint)
 
 - Egy kattintás válasszon azonnal (mint ma), vagy csak kijelöljön, és külön gomb erősítse meg? Javaslat: kijelölés és
   gomb, mert így minden mód egyformán működik, és nincs véletlen beillesztés.

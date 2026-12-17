@@ -226,7 +226,7 @@ struct McpServer: @unchecked Sendable {
             "background": ["type": "string", "enum": BoxStyle.backgrounds, "description": "none: no fill and no border, only the text on the canvas (titles, notes)."],
             "animation": ["type": "string", "enum": BoxStyle.animations, "description": "pulse: focus; blink: warning; rock: uncertain; hop: next action. Use rarely."],
             "highlight": ["type": "boolean", "description": "Lifts the box with a shadow (not inside containers)."],
-            "show_name": ["type": "boolean", "description": "File boxes only (images, documents, tables, text files): shows the file name above the box (default false)."],
+            "show_name": ["type": "boolean", "description": "File boxes only (images, documents, tables, text files): shows the file name above the box (default: off on images and audio, on for every other file)."],
             "frame": ["type": "boolean", "description": "Images and boxes with a preview only: border on or off (images: default off; previews: default on)."],
             "frame_width": ["type": "number", "description": "Images and boxes with a preview only: border thickness 1–32 (default 3.2 on images, 1.6 on previews); turns the border on unless `frame` is false."],
             "tags": ["type": "array", "items": ["type": "string"], "description": "One-word tags (not drawn); log entries can refer to them as #tag."] as [String: Any],

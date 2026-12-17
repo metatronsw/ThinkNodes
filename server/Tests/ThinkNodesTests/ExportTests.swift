@@ -23,8 +23,8 @@ import VaporTesting
         Idea(id: "kep", type: "image", file: CanvasFile(asset: image, filename: "kep"), position: Point(x: 0, y: 0)),
         Idea(id: "jegyzet", type: "text", file: CanvasFile(asset: note, filename: "jegyzet.md"), position: Point(x: 400, y: 0), width: 340, height: 240),
     ]
-    // A fájlnév (letöltési link) csak bekapcsolva látszik.
-    for i in sheet.nodes.indices { sheet.nodes[i].showName = true }
+    // A kép fájlneve (letöltési link) csak bekapcsolva látszik, a szövegfájlé alapból is.
+    sheet.nodes[0].showName = true
     _ = try store.update(project, worksheet: sheet, user: admin)
 
     try await withApp(configure: { app in configure(app, store: store, secureCookies: false) }) { app in
