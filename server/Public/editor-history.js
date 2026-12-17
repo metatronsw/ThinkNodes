@@ -66,6 +66,12 @@ export function worksheetChanges(before, after) {
   return changes;
 }
 
+// A fájl változatszáma (`file.rev`) nem szerkesztés: a fájl minden mentésekor eggyel nő, soha nem lép vissza.
+const steady = file => { if (!file || typeof file !== "object") return file; const {rev, ...rest} = file; return rest; };
+const same = (a, b, key) => key === "file" ? equal(steady(a), steady(b)) : key || !a?.file || !b?.file ? equal(a, b) : equal({...a, file: steady(a.file)}, {...b, file: steady(b.file)});
+/// A visszavonásba kerülő változások: a fájl mentése magában nem lépés.
+export const undoable = changes => changes.filter(({group, key, before, after}) => !(group === "nodes" && key === "file" && before && after && same(before, after, key)));
+
 export function replayChanges(sheet, changes, redo, occupied) {
   const result = structuredClone(sheet);
   for (const change of changes) {
@@ -74,12 +80,18 @@ export function replayChanges(sheet, changes, redo, occupied) {
     const expected = redo ? change.before : change.after;
     const value = redo ? change.after : change.before;
     if ((group === "nodes" && occupied(id)) || (key && !item) ||
-        !equal(key ? item[key] : item, expected)) return null;
+        !same(key ? item[key] : item, expected, key)) return null;
     if (key) {
+      const rev = key === "file" ? item.file?.rev : undefined;
       if (value === undefined) delete item[key];
       else item[key] = structuredClone(value);
+      if (rev !== undefined && item.file) item.file.rev = rev;
     } else if (value) result[group].splice(change.index, 0, structuredClone(value));
-    else result[group].splice(result[group].indexOf(item), 1);
+    else {
+      // Az eltűnő doboz a mostani változatszámával térjen majd vissza.
+      if (item.file?.rev !== undefined) change[redo ? "before" : "after"] = structuredClone(item);
+      result[group].splice(result[group].indexOf(item), 1);
+    }
   }
   const nodes = new Map(result.nodes.map(node => [node.id, node]));
   const connections = new Set();

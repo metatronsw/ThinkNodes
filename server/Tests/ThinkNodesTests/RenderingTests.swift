@@ -7,7 +7,7 @@ import VaporTesting
 // SVG-renderelés: dobozok, vonalak, animációk, feliratok.
 
 @Test func autoSizeSurvivesRoundTripAndFitsSVGText() throws {
-    let idea = Idea(id: "fit", text: "# Cím\n\nTörzs", position: Point(x: 0, y: 0),
+    let idea = Idea(id: "fit", text: "Cím\n\nTörzs", position: Point(x: 0, y: 0),
                     width: 240, height: 100, shape: .rectangle, backgroundMode: .free, fitText: true)
     let board = Worksheet(title: "AutoSize", nodes: [idea])
     let saved = try JSONDecoder().decode(Worksheet.self, from: JSONEncoder().encode(board))
@@ -17,7 +17,7 @@ import VaporTesting
     let svg = boardSVG(saved)
     #expect(!svg.contains("rx=\"0\""))
     #expect(!svg.contains("node-surface"))
-    #expect(svg.contains("font-weight=\"700\">Cím</tspan>"))
+    #expect(svg.contains("font-weight=\"400\">Cím</tspan>"))
     #expect(svg.contains("font-weight=\"400\">Törzs</tspan>"))
 }
 
@@ -116,7 +116,7 @@ import VaporTesting
 }
 
 @Test func svgShortensBoxLabelsWithoutClipping() throws {
-    var node = Idea(id: "box", text: "# Hosszú cím\n\n**Nagy szöveg**", position: Point(x: 0, y: 0),
+    var node = Idea(id: "box", text: "Hosszú cím\n\nNagy szöveg", position: Point(x: 0, y: 0),
                     width: 64, height: 40, shape: .ellipse, fontSize: 80)
     let bounded = boardSVG(Worksheet(title: "Doboz", nodes: [node]))
     #expect(!bounded.contains("<clipPath"))
@@ -218,12 +218,6 @@ import VaporTesting
     #expect(ordinaryLayer.lowerBound < raisedLayer.lowerBound && raisedLayer.lowerBound < childLayer.lowerBound)
     sheet.nodes[1].elevated = true
     #expect(throws: RenderError.self) { try sheet.validate() }
-}
-
-@Test func codeBlockWhitespace() throws {
-    let block = try #require(canvasMarkdown("```\n  a  b\n\n c\n```").first)
-    let rows = wrapMarkdown(block.runs, columns: 40, preformatted: true)
-    #expect(rows.map { $0.pieces.map(\.text).joined() } == ["  a  b", "", " c"])
 }
 
 @Test func bodyJustificationSurvivesRoundTrip() throws {
@@ -506,17 +500,6 @@ import VaporTesting
     struct Case: Decodable { let name: String; let nodes: [Idea]; let lines: [Line] }
     let cases = try JSONDecoder().decode([Case].self, from: Data(contentsOf: fixture))
     #expect(cases.count >= 10)
-    // A szerkesztő a konténer szövegének blokkjait a tesztkészletből veszi (a böngészőben nincs markdown-elemző): azok a
-    // szerver blokkjai legyenek. Újraírás: THINKNODES_WRITE_FIXTURES=1.
-    var raw = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: fixture)) as? [[String: Any]])
-    for index in raw.indices {
-        let blocks = try #require(try JSONSerialization.jsonObject(with: JSONEncoder().encode(canvasMarkdown(cases[index].nodes[0].text))) as? NSArray)
-        if ProcessInfo.processInfo.environment["THINKNODES_WRITE_FIXTURES"] != nil { raw[index]["blocks"] = blocks }
-        else { #expect(raw[index]["blocks"] as? NSArray == blocks, "Blokkok eltérnek: \(cases[index].name)") }
-    }
-    if ProcessInfo.processInfo.environment["THINKNODES_WRITE_FIXTURES"] != nil {
-        try JSONSerialization.data(withJSONObject: raw, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]).write(to: fixture)
-    }
     let row = try NSRegularExpression(pattern: #"<tspan text-anchor="(start|middle|end)"(?: data-justify="[^"]*")? x="([-0-9.]+)" y="([-0-9.]+)"[^>]*>([^<]*)</tspan>"#)
     for item in cases {
         let svg = boardSVG(Worksheet(title: "Körbefuttatás", nodes: item.nodes))
@@ -530,36 +513,6 @@ import VaporTesting
                     "Eltérés: \(item.name) – „\(expected.text)” (\(expected.x), \(expected.y)) helyett „\(actual[3])” (\(x), \(y))")
         }
     }
-}
-
-/// Markdown forrásnézet (sourceLabelLines) egyezzen a szerkesztőével (geometry.js sourceLabelLayout); a közös tesztkészlet:
-/// Tests/Fixtures/source-layout.json (Tests/Editor/source-layout.mjs írja és ellenőrzi). A szerveren kikapcsolva marad.
-@Test func sourceLayoutMatchesSharedFixtures() throws {
-    let fixture = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-        .appendingPathComponent("Fixtures/source-layout.json")
-    struct Line: Decodable { let x: Double; let y: Double; let size: Double; let runs: [String] }
-    struct Layout: Decodable { let overflow: Bool; let lines: [Line] }
-    struct Case: Decodable { let name: String; let nodes: [Idea]; let layout: Layout? }
-    let cases = try JSONDecoder().decode([Case].self, from: Data(contentsOf: fixture))
-    #expect(cases.count >= 14)
-    for item in cases {
-        let owner = item.nodes[0]
-        let obstacles = item.nodes.dropFirst().map { TextObstacle(x: $0.position.x - owner.position.x, y: $0.position.y - owner.position.y,
-                                                                  width: $0.width, height: $0.height) }
-        let made = sourceLabelLines(owner, obstacles: obstacles)
-        guard let expected = item.layout else { #expect(made == nil, "Nem szöveges doboz: \(item.name)"); continue }
-        let layout = try #require(made, "Hiányzó elrendezés: \(item.name)")
-        #expect(layout.overflow == expected.overflow, "Kilógás eltér: \(item.name)")
-        #expect(layout.lines.count == expected.lines.count, "Sorok száma eltér: \(item.name)")
-        for (actual, wanted) in zip(layout.lines, expected.lines) {
-            let runs = actual.runs.map { ($0.kind?.rawValue ?? "") + ":" + $0.text }
-            #expect(runs == wanted.runs && abs(actual.x - wanted.x) < 0.002 && abs(actual.y - wanted.y) < 0.002 && layout.size == wanted.size,
-                    "Eltérés: \(item.name) – \(wanted.runs) (\(wanted.x), \(wanted.y)) helyett \(runs) (\(actual.x), \(actual.y))")
-        }
-    }
-    let sheet = Worksheet(title: "Forrás", nodes: [cases[0].nodes[0]])
-    let source = renderWorksheetCanvas(sheet, siteHost: nil, assetBase: "/forras", markdownSource: true)
-    #expect(source.contains("class=\"node-text md-source\"") && source.contains("<tspan class=\"hl-k\">"))
 }
 
 /// A .md GitHub-nézetének SVG-je: a csak képekből álló bekezdés képe valódi kép (a .md mellől, a mellékletcímen), a
@@ -585,24 +538,6 @@ import VaporTesting
 }
 
 /// GitHub-nézet (.md fájldoboz): GFM-kiterjesztések, a saját kódszínezőnk, nyers HTML nélkül.
-/// A doboz saját szövege GitHub-nézetben (`github`): megmarad mentéskor, a szerver képén a GitHub-nézet SVG-je (táblázat,
-/// sima sortörés új sorként), a dobozra vágva; nélküle a doboz rendes szövegrajza.
-@Test func boxTextInGitHubView() throws {
-    var node = Idea(id: "gh", text: "első\nmásodik\n\n| A | B |\n|---|---|\n| 1 | 2 |", position: Point(x: 0, y: 0), width: 300, height: 200)
-    node.github = true
-    let decoded = try JSONDecoder().decode(Idea.self, from: JSONEncoder().encode(node))
-    #expect(decoded.github == true)
-    let svg = boardSVG(Worksheet(title: "GH", nodes: [node]))
-    #expect(svg.contains("class=\"node-github\"") && svg.contains("github-clip-gh"))
-    #expect(svg.contains(">első</tspan>") || svg.contains(">első<"))
-    // A sima sortörés új sor: a „második” külön <text>-ben.
-    #expect(svg.components(separatedBy: "<text").count >= 5)
-    node.github = nil
-    #expect(!boardSVG(Worksheet(title: "GH", nodes: [node])).contains("node-github"))
-}
-
-/// Füzetlapon (`pitch`) a GitHub-nézet sorai a vonalazás sorközén: a bekezdések, a címsor és a kód a sorköz egész
-/// többszörösein kezdődnek, a sor alapvonala a vonal fölött.
 @Test func githubViewFollowsNotebookRules() throws {
     let pitch = 1.6 * 16
     let layout = githubMarkdownSVG("Egy\n\n# Cím\n\nKettő\n\n```\nkód\n```", left: 0, top: 0, width: 400, ink: "#000000", surface: "#ffffff",
@@ -639,8 +574,33 @@ import VaporTesting
     #expect(html.contains("<input type=\"checkbox\" checked=\"\" disabled=\"\" />") && html.contains("<a href=\"https://example.com\">"))
     #expect(html.contains("<span class=\"hl-k\">let</span>") && html.contains("<span class=\"hl-c\">// x</span>"))
     #expect(html.contains("&lt;b&gt;x&lt;/b&gt;") && !html.contains("<script>") && !html.contains("\u{E000}"))
-    // A Log (GitHub-hozzászólás) szabálya: a sima sortörés új sor; a .md fájlnézetben szóköz.
-    #expect(githubMarkdownHTML("a\nb", hardBreaks: true).contains("<br />") && !githubMarkdownHTML("a\nb").contains("<br"))
+    #expect(!githubMarkdownHTML("a\nb").contains("<br"))
+}
+
+/// Több egymás utáni szóköz a .md nézetében megmarad; egyetlen szóköz és a címkék belseje változatlan.
+@Test func markdownKeepsRepeatedSpaces() {
+    #expect(githubMarkdownHTML("a  b c").contains("a<span class=\"md-sp\">  </span>b c"))
+    #expect(!githubMarkdownHTML("a b").contains("md-sp"))
+}
+
+/// Ha a sima doboz nem minden sora fér ki, az utolsó látható sor helyén „•••” áll; a többi sor szövege nem látszik.
+@Test func overflowingBoxEndsWithDots() {
+    let text = (1...20).map { "sor\($0)" }.joined(separator: "\n")
+    func svg(_ height: Double) -> String {
+        renderWorksheetCanvas(Worksheet(title: "Hosszú", nodes: [Idea(id: "doboz", text: text, position: Point(x: 0, y: 0), width: 200, height: height)]),
+                              siteHost: nil, assetBase: "/hosszu")
+    }
+    #expect(svg(100).contains(">•••</tspan>") && svg(100).contains(">sor1</tspan>") && !svg(100).contains(">sor20</tspan>"))
+    #expect(!svg(900).contains("•••") && svg(900).contains(">sor20</tspan>"))
+}
+
+/// A szövegfájl doboza nem lehet nagybetűs (a régi lapok `uppercase` mezője sem hat rá); a „Nyers nézet” mentődik.
+@Test func textFileBoxFlags() throws {
+    var node = Idea(id: "fajl", type: "text", text: "", position: Point(x: 0, y: 0))
+    node.uppercase = true
+    node.rawText = true
+    #expect(!nodeClasses(node).contains("is-uppercase"))
+    #expect(try JSONDecoder().decode(Idea.self, from: JSONEncoder().encode(node)).rawText == true)
 }
 
 /// A doboz megjegyzése (fájl-, előnézetes, grafikondoboz) sima szöveg, nem markdown: a jelek változatlanul, a sortörések megmaradnak.
@@ -652,11 +612,12 @@ import VaporTesting
     #expect(!svg.contains("<strong>nem félkövér</strong>"))
 }
 
-/// A felhasználó markdown-beállítása csak a saját szerkesztőjére hat: a megtekintő és az előnézet mindig formázott.
-@Test func markdownSourcePreferenceIsEditorOnly() throws {
-    let box = Idea(id: "doboz", text: "# Cím **félkövér**", position: Point(x: 0, y: 0), width: 300, height: 120)
-    let svg = renderWorksheetCanvas(Worksheet(title: "Forrás", nodes: [box]), siteHost: nil, assetBase: "/forras")
-    #expect(!svg.contains("md-source") && !svg.contains("**"))
+/// A doboz szövege sima szöveg: a markdown-jelek, a behúzás és a szóközök változatlanul látszanak, egy betűmérettel.
+@Test func boxTextIsPlainText() throws {
+    let box = Idea(id: "doboz", text: "# Cím **félkövér**\n  - `elem`  <b>", position: Point(x: 0, y: 0), width: 300, height: 120, alignment: .left)
+    let svg = renderWorksheetCanvas(Worksheet(title: "Sima", nodes: [box]), siteHost: nil, assetBase: "/sima")
+    #expect(svg.contains("># Cím **félkövér**</tspan>") && svg.contains(">  - `elem`  &lt;b&gt;</tspan>"))
+    #expect(!svg.contains("md-source") && !svg.contains("font-weight=\"700\""))
     #expect(UserPreferences(markdownView: "source").markdownView == "source")
 }
 

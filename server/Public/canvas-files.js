@@ -79,9 +79,7 @@ export function nodeName(node) {
 }
 
 export function plainFirstLine(text) {
-  const line = text.split(/\r?\n/).find(row => row.trim()) ?? "";
-  return line.trim().replace(/^[#>*+\- ]+/, "").replace(/^\d+[.)]\s+/, "")
-    .replace(/[*_`~]|\[([^\]]*)\]\([^)]*\)/g, "$1").trim().slice(0, 120);
+  return (text.split(/\r?\n/).find(row => row.trim()) ?? "").trim().slice(0, 120);
 }
 
 export function objectURL(path, id) {
@@ -254,7 +252,7 @@ export async function importFile(blob, path, csrf, {htmlAsWeb = true, source} = 
     upload = new Blob([formatted], {type: "application/json"});
   }
   const asset = await storeAttachment(upload, path, csrf, name);
-  return {type, file: {asset, filename: name, showFilename: true}, fontSize: 13, width: 340, height: 240};
+  return {type, file: {asset, filename: name, showFilename: true}, width: 340, height: 240};
 }
 
 export async function pngForClipboard(url) {
@@ -291,6 +289,6 @@ export async function sharedFileBox(name, sheet, source, asset = name) {
   if (!response.ok && response.status !== 206) throw Error("A fájl nem olvasható.");
   const type = classify(name, new Uint8Array(await response.arrayBuffer()));
   return rootType(type) === "text"
-    ? {type, file: {asset: name, source, filename: name, showFilename: true}, fontSize: 13, width: 340, height: 240}
-    : {type, file: {asset: name, source, filename: name, showFilename: true}, width: 260, height: 120};
+    ? {type, file: {asset, source, filename: name, showFilename: true}, width: 340, height: 240}
+    : {type, file: {asset, source, filename: name, showFilename: true}, width: 260, height: 120};
 }

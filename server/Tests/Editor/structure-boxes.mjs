@@ -1,10 +1,10 @@
 // Struktúra-konténer (Public/structure-boxes.js): értékek, típusszavak, generálás, párosítás, visszafelé alakítás.
 // Futtatás a server/ mappából: node Tests/Editor/structure-boxes.mjs
 import {assert, passed} from "./soft-assert.mjs";
-import {generateBoxes, boxesValue, boxesSource, parseValue, formatValue, typeInfo, automaticFill, structureFormat, escapeMarkdown,
-  unescapeMarkdown, StructureError, generatedLimit, defaultTypeColors, textDigest, inferList, boxTree, structureEdgeId, writable, objectKeys} from "../../Public/structure-boxes.js";
-import {nameLayout, labelLayout} from "../../Public/geometry.js?v=44";
-import {looksLikeSchema} from "../../Public/schema-boxes.js?v=3";
+import {generateBoxes, boxesValue, boxesSource, parseValue, formatValue, typeInfo, automaticFill, structureFormat,
+  StructureError, generatedLimit, defaultTypeColors, textDigest, inferList, boxTree, structureEdgeId, writable, objectKeys} from "../../Public/structure-boxes.js";
+import {nameLayout, labelLayout} from "../../Public/geometry.js?v=80";
+import {looksLikeSchema} from "../../Public/schema-boxes.js?v=4";
 
 const container = {id: "c0ffee", type: "box", position: {x: 100, y: 100}, width: 240, height: 120, text: "", name: "adat.json", fontSize: 16};
 
@@ -32,17 +32,16 @@ assert.equal(structureFormat("Modell.swift"), "swift");
 assert.equal(structureFormat("adat.txt"), null);
 assert.deepEqual([writable("json"), writable("swift")], [true, false]);
 
-// Értékek: oda-vissza veszteség nélkül; a literálnak látszó szöveg idézőjelben, a markdown-jelek semlegesek.
+// Értékek: oda-vissza veszteség nélkül; a literálnak látszó szöveg idézőjelben, a markdown-jelek változatlanok.
 for (const value of [3, -2.5, 1e21, true, false, null, "szöveg", "3", "true", "null", " szóköz", "\"idézett\"", "*csillag* _al_ `kód`", "# cím",
   "- lista", "1. elem", "a\nb", "a\\*b", "[x](y)", "Int", "[String: Int]", "", "&amp;", "<b>"]) {
   assert.deepEqual(parseValue(formatValue(value)), value, JSON.stringify(value));
 }
 assert.equal(formatValue("3"), "\"3\"");
-assert.equal(formatValue("*a*"), "\\*a\\*");
-assert.equal(formatValue("[Int]"), "[Int]", "link nélkül a szögletes zárójel marad");
+for (const value of ["*a*", "_b_ `c`", "d\\\\*e", "# f"]) assert.equal(formatValue(value), value, "visszaper nélkül, változatlanul");
+assert.equal(formatValue("[Int]"), "[Int]");
 assert.equal(parseValue("  42 "), 42);
 assert.equal(parseValue("kézzel írt *szöveg*"), "kézzel írt *szöveg*");
-assert.equal(unescapeMarkdown(escapeMarkdown("a\\b*c")), "a\\b*c");
 
 // Típusszavak.
 assert.deepEqual(typeInfo("Int"), {base: "Int", collection: null, optional: false});
@@ -314,7 +313,7 @@ const tree = boxTree(swift, "swift").root;
 // (Bovitett) struct a User konténerében.
 assert.deepEqual(tree.children.map(item => item.name), ["User", "Doboz<T>"]);
 const user = tree.children[0];
-assert.equal(user.text, "*Codable, Equatable*");
+assert.equal(user.text, "Codable, Equatable");
 const prop = name => user.children.find(item => item.name === name);
 assert.deepEqual(user.children.map(item => item.name), ["id", "nev", "vezeteknev", "kor", "lakcim", "gyorsitotar", "teljesNev", "nagykoru", "cimke",
   "szamlalo", "koszon", "Cim", "Bovitett"]);
@@ -333,13 +332,13 @@ const cim = prop("Cim");
 assert.deepEqual(cim.children.map(item => [item.name, item.text]), [["varos", "String"], ["irsz", "Int?"], ["arany", "Double = 1.5"]]);
 assert.equal(prop("Bovitett").children[0].text, "Double");
 const doboz = tree.children[1];
-assert.equal(doboz.text, "*Hashable*");
+assert.equal(doboz.text, "Hashable");
 assert.deepEqual(doboz.children.find(item => item.name === "cimek").refs, ["User.Cim"]);
 assert.ok(doboz.children.find(item => item.name === "tobbsoros").text.startsWith("String = "));
 // Egyetlen felső szintű struct: maga a konténer az (név, protokollok).
 {
   const single = generateBoxes("struct Pont: Equatable {\n  var x: Double = 0\n  var y: Double = 0\n  var hossz: Double { (x * x + y * y).squareRoot() }\n}", container, {format: "swift"});
-  assert.deepEqual([single.patch.name, single.patch.text], ["Pont", "*Equatable*"]);
+  assert.deepEqual([single.patch.name, single.patch.text], ["Pont", "Equatable"]);
   const all = apply(single, container);
   assert.deepEqual(all.filter(node => node.parent === container.id).map(node => node.name), ["x", "y", "hossz"]);
   assert.equal(byName(all, "hossz").shape, "rounded");
@@ -421,16 +420,15 @@ assert.deepEqual(objectKeys([{name: ""}, {name: "a"}, {}, {name: "a"}, {name: "m
   const value = {rövid: "a", hosszú: long, darab: "x".repeat(140), sorok: "első sor\nmásodik, valamivel hosszabb sor\n\nnegyedik",
     szám: 123456789, kicsi: "ii", széles: "WWWWWWWWWWWWWWWWWW"};
   const {nodes} = generate(value);
-  const blocksOf = node => unescapeMarkdown(node.text).split("\n").map(line => ({kind: "paragraph", runs: [{text: line}]}));
   for (const node of nodes.slice(1).filter(node => node.text)) {
-    const layout = labelLayout(node, blocksOf(node));
+    const layout = labelLayout(node);
     assert.equal(layout.overflow, false, `kilóg: ${node.name} (${node.width}×${node.height})`);
     const steps = layout.lines.reduce((sum, line) => sum + line.step, 0);
     // Téglalapon oldalanként fix margó (geometry.js boxLabelMargin; a levél középre igazított: 12).
     assert.ok(node.height <= 42 || node.height - 24 - steps < (node.fontSize ?? 14) * 1.25 + 2, `fölösleges hely: ${node.name} (${node.height}, ${steps})`);
   }
   // Rövid szöveg egy sorban marad (nem tördelődik a szélessége miatt).
-  for (const name of ["rövid", "szám", "kicsi", "széles"]) assert.equal(labelLayout(byName(nodes, name), blocksOf(byName(nodes, name))).lines.length, 1, name);
+  for (const name of ["rövid", "szám", "kicsi", "széles"]) assert.equal(labelLayout(byName(nodes, name)).lines.length, 1, name);
 }
 
 // A 4096-os korlát: a túl nagy tartalom tömörebb térközzel, majd a legnagyobb belső konténerek automatikus
@@ -485,15 +483,15 @@ assert.deepEqual(objectKeys([{name: ""}, {name: "a"}, {}, {name: "a"}, {name: "m
   });
   const tree = boxTree(schema, "schema").root;
   const child = name => tree.children.find(item => item.name === name);
-  assert.equal(child("name").text, "string\n`1..`");
+  assert.equal(child("name").text, "string\n1..");
   assert.ok(!child("name").optional);
-  assert.equal(child("age").text, "integer = 18\n`0..150`");
-  assert.equal(child("email").text, "string?\n`email`");
+  assert.equal(child("age").text, "integer = 18\n0..150");
+  assert.equal(child("email").text, "string?\nemail");
   assert.equal(child("email").optional, true);
   assert.equal(child("role").note, "enum");
   assert.equal(child("role").list, true);
   assert.deepEqual(child("role").children.map(item => item.text), ['"admin"', '"user"', '"guest"']);
-  assert.equal(child("tags").text, "[string]?\n`unique`");
+  assert.equal(child("tags").text, "[string]?\nunique");
   assert.equal(child("nick").text, "string | null?");
   assert.equal(child("address").text, "Address?");
   assert.deepEqual(child("address").refs, ["Address"]);
@@ -501,10 +499,10 @@ assert.deepEqual(objectKeys([{name: ""}, {name: "a"}, {}, {name: "a"}, {name: "m
   assert.equal(child("pets").children[0].children[0].text, '= "dog"');
   assert.equal(child("contact").note, "oneOf?");
   assert.equal(child("contact").children[0].name, "Telefon");
-  assert.equal(child("contact").children[0].text, "string\n`/^\\+?[0-9]+$/`");
+  assert.equal(child("contact").children[0].text, "string\n/^\\+?[0-9]+$/");
   assert.equal(child("odd").note, "deprecated +1");
   assert.equal(child("Address").ref, "Address");
-  assert.equal(child("Address").children.find(item => item.name === "zip").text, "string?\n`/^[0-9]{4}$/`");
+  assert.equal(child("Address").children.find(item => item.name === "zip").text, "string?\n/^[0-9]{4}$/");
   // Dobozok: a kötelező típusszínnel kitöltött, az elhagyható papírszínű („csak keret”); a hivatkozásból kezelt nyíl.
   const result = generateBoxes(schema, container, {format: "schema", typeColors: {...defaultTypeColors, string: 5, integer: 4}});
   const box = name => result.nodes.find(node => node.fields.name === name);

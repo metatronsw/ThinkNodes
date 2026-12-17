@@ -270,7 +270,7 @@ private func roundTripViewsAndExports(_ browser: some TestingApplicationTester, 
     verify(svg.body.string.contains("viewBox=\"-450.000 -285.000 1300.000 480.000\""))
     verify(svg.body.string.contains("marker-start="))
     verify(svg.body.string.contains("stroke-dasharray="))
-    verify(svg.body.string.contains("font-weight=\"700\">Szöveg</tspan>"))
+    verify(svg.body.string.contains("font-weight=\"400\">**Szöveg**</tspan>"))
     verify(svg.body.string.contains("fill=\"#f9f9fb\""))
     verify(svg.body.string.contains("stroke=\"#0090ff\" stroke-width=\"5.000\""))
     verify(svg.body.string.contains("rotate(49.931)"))
@@ -284,16 +284,6 @@ private func roundTripViewsAndExports(_ browser: some TestingApplicationTester, 
     verify(markdown.body.string.contains("↔"))
     verify(markdown.body.string.contains("· Egyenes"))
     verify(markdown.body.string.contains("810.000, 12.000"))
-
-    let canvasNotes = try await browser.sendRequest(.POST, "/api/text/canvas", headers: [
-        "Cookie": editor.cookie, "X-CSRF-Token": editor.csrf
-    ]) { request in
-        try request.content.encode(["sources": ["## Próba\n\n**Szöveg**"]])
-    }
-    verify(canvasNotes.status == .ok)
-    let blocks = try canvasNotes.content.decode([String: [[MarkdownBlock]]].self)["blocks"]?.first
-    verify(blocks?.first?.kind == .heading)
-    verify(blocks?.last?.runs.first?.format.bold == true)
 
     let json = try await get(browser, "/export/json/\(path)")
     verify(try json.content.decode(Worksheet.self).nodes.count == 2)
@@ -653,7 +643,7 @@ private func roundTripAdminAndDelete(_ browser: some TestingApplicationTester, s
     let wide = (0..<(csvPreviewColumns + 10)).map(String.init).joined(separator: ",")
     let big = parseCSV(Array(repeating: wide, count: csvPreviewRows + 500).joined(separator: "\n"))
     #expect(big.count == csvPreviewRows && big.allSatisfy { $0.count == csvPreviewColumns })
-    #expect(plainFirstLine("\n# **Cím** [link](https://x)\nmásodik") == "Cím link")
+    #expect(plainFirstLine("\n  # **Cím**\nmásodik") == "# **Cím**")
 }
 
 // Élő weboldal: a doboz új mezői (webView, webScale, webSnapshot) és a vonalvég horgonya (docs/web-elo-ablak-plan.md).

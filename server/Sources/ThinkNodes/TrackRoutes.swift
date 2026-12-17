@@ -80,9 +80,7 @@ func trackRowHTML(_ ticket: TicketSummary, _ context: TrackRowContext) -> String
     let side = "<span class=\"track-side\"><span class=\"track-number\">\(ticket.number).</span>"
         + (ticket.pinned ? trackFlag("pin", "Rögzítve") : "") + (ticket.important ? trackFlag("important", "Fontos") : "")
         + (unseen ? trackFlag("unseen", "Olvasatlan") : "") + "</span>"
-    // A kivonat a markdown jelei nélkül (félkövér, áthúzás, kód, link).
-    let excerpt = ticket.excerpt.replacingOccurrences(of: #"(\*\*|__|~~|`+)"#, with: "", options: .regularExpression)
-        .replacingOccurrences(of: #"\[([^\]]*)\]\([^)]*\)"#, with: "$1", options: .regularExpression)
+    let excerpt = ticket.excerpt
     let stamp = ISO8601DateFormatter().string(from: ticket.updated)
     let exact = DateFormatter()
     exact.locale = Locale(identifier: "hu_HU")
@@ -315,7 +313,7 @@ final class TrackLive: @unchecked Sendable {
             <main class="shell track-page" id="track" data-project="\(escaped(project))" data-csrf="\(identity.csrf ?? "")" data-back="\(escaped(back))">
               <noscript><p>A Log szerkesztéséhez JavaScript szükséges. <a href="\(escaped(address))&amp;lista">A bejegyzések listája (csak olvasható)</a></p></noscript>
             </main>
-            <script type="module" src="/log.js?v=30"></script>
+            <script type="module" src="/log.js?v=31"></script>
             """, updates: pages?.subscribe(.index))
     }
 

@@ -1,0 +1,152 @@
+#!/usr/bin/env python3
+"""Próbalapok a dobozok szövegének és görgetősávjának összevetéséhez (projects/test/dobozszoveg): `fajlok` (minden
+szöveges fájltípus, rövid és görgethető, mentett görgetéssel is) és `dobozok` (sima doboz, minden igazítással és
+Markdownnal). A chrome-doboz-szoveg.mjs és a safari-doboz-szoveg.py ezeken mér; minden futás a kiinduló állapotot írja vissza.
+Futtatás: python3 Tests/Perf/make-dobozszoveg.py
+"""
+import json, os, uuid
+
+ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "..", "projects", "test", "dobozszoveg"))
+media = {}
+
+MD = """# Főcím a lapon
+
+Rövid bevezető **félkövér**, *dőlt* és `kód` résszel, amely biztosan több sorba tördelődik a doboz szélességében.
+
+## Második szint
+
+- első pont
+- második pont, hosszabb szöveggel, hogy a sor végén tördelődjön
+  - beágyazott pont
+1. számozott
+2. sor
+
+> Idézet egy sorban.
+
+```swift
+let ertek = 42
+print(ertek)
+```
+
+| Név | Érték |
+|---|---|
+| alfa | 1 |
+| béta | 2 |
+
+Záró bekezdés a végén.
+"""
+MD_SHORT = "# Cím\n\nEgy rövid bekezdés **kiemeléssel**.\n\n- egy\n- kettő\n"
+MD_PLAIN = "Sima szöveg jelölés nélkül, amely két sorban fér el a doboz szélességében.\n\nMásodik bekezdés.\n"
+JSON_SHORT = json.dumps({"nev": "ThinkNodes", "port": 8888, "aktiv": True}, ensure_ascii=False, indent=2) + "\n"
+JSON_LONG = json.dumps({"projekt": "Próba", "elemek": [{"id": i, "nev": "Elem %d" % i, "leiras": "Hosszabb leírás a(z) %d. elemhez, hogy a sor a dobozban tördelődjön" % i, "aktiv": i % 2 == 0, "ertek": i * 1.5} for i in range(1, 25)]}, ensure_ascii=False, indent=2) + "\n"
+SWIFT = "import Foundation\n\n/// Próbatípus.\nstruct Proba {\n    let nev: String\n    var ertek = 42\n\n    func leiras() -> String {\n        // megjegyzés\n        return \"\\(nev): \\(ertek)\"\n    }\n}\n\n" * 5
+TXT_SHORT = "Egyszerű szövegfájl.\nKét sorral.\n"
+TXT_LONG = "\n".join("%d. sor: az egyszerű szövegfájl hosszabb sora, amely a doboz szélén tördelődik." % i for i in range(1, 41)) + "\n"
+CSV_SHORT = "Név,Érték\nalfa,1\nbéta,2\n"
+CSV_LONG = "Nap,Hőmérséklet,Szél,Megjegyzés\n" + "".join("%d,%d,%d,borult idő\n" % (i, 10 + i % 9, i % 7) for i in range(1, 41))
+
+CSV_HUGE = "Azonosító,Név,Érték\n" + "".join("%d,Elem %d,%d\n" % (i, i, i * 37 % 1000) for i in range(1, 2001))
+MD_RICH = """Első bekezdés *dőlt szavakkal az egész sorban, hogy a tördelés is látszódjon*, majd **félkövér szavakkal az egész sorban, hogy látszódjon**.
+
+- [x] kész feladat
+- [ ] nyitott feladat ***félkövér dőlt*** szóval
+
+1. első
+   1. beágyazott
+   2. második
+2. utolsó
+
+### Harmadik *dőlt* szint
+
+Link: [ThinkNodes](https://example.com) és ~~áthúzott~~ szó.[^1]
+
+---
+
+#### Negyedik szint
+##### Ötödik szint
+
+> Idézet
+> > beágyazott idézet **félkövérrel**
+
+| Balra | Középre | Jobbra |
+|:--|:-:|--:|
+| egy | `kettő` | 3 |
+
+    behúzott kód
+
+[^1]: Lábjegyzet szövege.
+"""
+TABLE = {"format": "thinknodes-table", "version": 1, "id": "tbl-proba", "name": "Próba", "grid": True, "styles": [{}], "size": {"rows": 12, "cols": 4}, "header": {"rows": 1}, "cells": {}}
+for c, name in enumerate(("Tétel", "Darab", "Ár", "Összeg")): TABLE["cells"]["ABCD"[c] + "1"] = {"v": name}
+for r in range(2, 13): TABLE["cells"].update({"A%d" % r: {"v": "Tétel %d" % r}, "B%d" % r: {"v": r}, "C%d" % r: {"v": r * 111}, "D%d" % r: {"v": r * r * 111}})
+
+
+def asset(name, text):
+    with open(os.path.join(ROOT, name), "w", encoding="utf8") as f: f.write(text)
+    key = "file-" + str(uuid.uuid5(uuid.NAMESPACE_URL, "dobozszoveg/" + name))
+    media[key] = name
+    return {"asset": key, "filename": name, "showFilename": True}
+
+
+def node(i, kind, x, y, w, h, **extra):
+    made = {"id": i, "type": kind, "text": "", "shape": "rounded", "fill": 2, "textCol": 1, "fontSz": 13 if kind != "box" else 16, "align": "center",
+            "pos": {"x": x, "y": y}, "w": w, "h": h}
+    made.update(extra)
+    return made
+
+
+def save(name, title, nodes):
+    data = {"schemaVersion": 3, "revision": 1, "title": title, "nodes": nodes, "edges": [], "appearance": {"theme": 1, "palette": 1}, "gridStep": 32}
+    with open(os.path.join(ROOT, name + ".thnode"), "w", encoding="utf8") as f: json.dump(data, f, ensure_ascii=False, indent=1, sort_keys=True)
+    print("%s: %d doboz" % (name, len(nodes)))
+
+
+def main():
+    os.makedirs(ROOT, exist_ok=True)
+    files = [
+        ("md-short", "text", "rovid.md", MD_SHORT, 320, 200, {}), ("md-plain", "text", "sima.md", MD_PLAIN, 320, 200, {}),
+        ("md-long", "text", "hosszu.md", MD, 360, 260, {}), ("md-scrolled", "text", "gorgetett.md", MD, 360, 260, {"scroll": {"x": 0, "y": 180}}),
+        ("md-big", "text", "nagybetus.md", MD, 420, 300, {"fontSz": 18}), ("md-full", "text", "teljes.md", MD, 420, 720, {}),
+        ("json-short", "code", "rovid.json", JSON_SHORT, 320, 160, {}), ("json-long", "code", "hosszu.json", JSON_LONG, 360, 260, {}),
+        ("json-scrolled", "code", "gorgetett.json", JSON_LONG, 360, 260, {"scroll": {"x": 0, "y": 300}}),
+        ("swift-long", "code", "hosszu.swift", SWIFT, 400, 260, {"fontSz": 15}),
+        ("swift-short", "code", "rovid.swift", "let a = 1\nprint(a)\n", 320, 120, {}),
+        ("txt-short", "text", "rovid.txt", TXT_SHORT, 320, 120, {}), ("txt-long", "text", "hosszu.txt", TXT_LONG, 360, 260, {}),
+        ("txt-scrolled", "text", "gorgetett.txt", TXT_LONG, 360, 260, {"scroll": {"x": 0, "y": 200}}),
+        ("csv-short", "csv", "rovid.csv", CSV_SHORT, 320, 120, {}), ("csv-long", "csv", "hosszu.csv", CSV_LONG, 360, 220, {}),
+    ]
+    nodes = [node(i, kind, (n % 5) * 500, (n // 5) * 560 + (200 if n == 5 else 260 if n > 9 else 0), w, h, file=asset(name, text), **extra)
+             for n, (i, kind, name, text, w, h, extra) in enumerate(files)]
+    save("fajlok", "Fájldobozok", nodes)
+    more = [
+        ("rich-full", "text", "gazdag.md", MD_RICH, 420, 760, {}), ("rich-just", "text", "sorkizart.md", MD_RICH, 380, 300, {"justified": True}),
+        ("rich-11", "text", "kisbetus.md", MD_RICH, 360, 300, {"fontSz": 11}), ("rich-16", "text", "nagyobb.md", MD_RICH, 460, 300, {"fontSz": 16}),
+        ("raw-long", "text", "nyers.md", MD, 360, 260, {"rawText": True}), ("raw-scrolled", "text", "nyersgorg.md", MD, 360, 260, {"rawText": True, "scroll": {"x": 0, "y": 120}}),
+        ("csv-huge", "csv", "oriasi.csv", CSV_HUGE, 360, 240, {}), ("csv-scrolled", "csv", "gorgetett.csv", CSV_LONG, 360, 220, {"scroll": {"x": 0, "y": 300}}),
+        ("csv-wide", "csv", "szeles.csv", CSV_LONG, 220, 180, {}), ("table", "table", "tabla.tntable", json.dumps(TABLE, ensure_ascii=False), 380, 220, {}),
+        ("txt-upper", "text", "nagy.txt", TXT_LONG, 360, 220, {"uppercase": True}), ("txt-11", "text", "kicsi.txt", TXT_LONG, 360, 220, {"fontSz": 11}),
+    ]
+    save("ritkabb", "Ritkább fájldobozok", [node(i, kind, (n % 4) * 560, (n // 4) * 560 + (240 if n > 3 else 0), w, h, file=asset(name, text), **extra)
+         for n, (i, kind, name, text, w, h, extra) in enumerate(more)])
+    # Gépelési próba (safari-md-gepeles.py, chrome-md-gepeles.mjs): minden feladat a saját dobozában, saját fájllal.
+    typed = [("g-ures", ""), ("g-bekezdes", "Első bekezdés.\n\nMásodik **félkövér** bekezdés.\n\nHarmadik bekezdés.\n"), ("g-szokoz", "Első bekezdés.\n\nalma körte\n\nUtolsó bekezdés.\n"),
+             ("g-lista", "Előtte.\n\n- első\n- második\n\nUtána.\n"), ("g-torles", "# Cím\n\nElső **félkövér** szó.\n\nMásodik bekezdés.\n"), ("g-hosszu", MD)]
+    save("gepeles", "Gépelés .md dobozban", [node(i, "text", (n % 3) * 560, (n // 3) * 460, 360, 260, file=asset(i + ".md", text), fontSz=20 if i in ("g-lista", "g-szokoz") else 13) for n, (i, text) in enumerate(typed)])
+    box_md = "# Címsor\nBekezdés **félkövér** és *dőlt* szóval, amely tördelődik.\n- első\n- második\n\nZárósor `kód` résszel."
+    plain = "Egyszerű szöveg, amely a doboz szélességében több sorba tördelődik."
+    nodes, n = [], 0
+    for label, text in (("sima", plain), ("md", box_md)):
+        for align in ("left", "center", "right"):
+            nodes.append(node("%s-%s" % (label, align), "box", (n % 5) * 400, (n // 5) * 360, 300, 240, text=text, align=align)); n += 1
+    for i, extra in (("md-just", {"justified": True, "align": "left"}), ("md-top", {"vAlign": "top"}), ("md-bottom", {"vAlign": "bottom"}),
+                     ("md-fit", {"fitText": True}), ("md-github", {"github": True, "align": "left"}), ("md-github-c", {"github": True}),
+                     ("md-over", {"h": 110}), ("md-upper", {"uppercase": True}), ("md-ellipse", {"shape": "ellipse"})):
+        nodes.append(node(i, "box", (n % 5) * 400, (n // 5) * 360, 300, 240, text=box_md, **{k: v for k, v in extra.items() if k != "h"})); n += 1
+        nodes[-1]["h"] = extra.get("h", 240)
+    for i, w, h, text in (("sima-over", 300, 96, plain + " " + plain), ("egysoros-over", 200, 36, plain), ("sorok", 300, 200, "Első sor\nMásodik sor, kicsit hosszabb\n\n  behúzott sor\nUtolsó")):
+        nodes.append(node(i, "box", (n % 5) * 400, (n // 5) * 360, w, h, text=text)); n += 1
+    save("dobozok", "Dobozok", nodes)
+    with open(os.path.join(ROOT, ".settings.json"), "w", encoding="utf8") as f: json.dump({"title": "Doboz szövege", "mediaFiles": media}, f, ensure_ascii=False, indent=1)
+
+
+if __name__ == "__main__": main()

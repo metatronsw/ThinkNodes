@@ -36,12 +36,12 @@ struct McpServer: @unchecked Sendable {
         sheet (a folder path alone means its main sheet). Call browse with path "" to list the projects; browse a \
         project before you work in it. You cannot create, rename or delete projects.
 
-        Text: every box holds Markdown, and the usual Markdown conventions apply inside a box: `#` headings, \
-        **bold**, *italic*, `code`, bullet and numbered lists, [links](https://…), line breaks and blank lines for \
-        paragraphs. Format with Markdown inside one box instead of splitting a thought into many boxes; the box-level \
-        options (font_size, bold, align) style the whole box. Two things are plain text, not Markdown: a line label, \
-        and the comment under a box that shows a file or a link preview (there `text` is that comment: at most 2 lines, \
-        200 characters, no formatting; read_sheet marks such boxes with `text_is: comment`).
+        Text: box text is plain text; line breaks and blank lines are kept, Markdown marks are not interpreted and would \
+        show up as typed, so do not use them. Style a whole box with the box-level options (font_size, align); for a \
+        heading use a separate box with a larger font_size. Line labels, sheet descriptions and log messages are plain \
+        text too. The comment under a box that shows a file or a link preview is short plain text (there `text` is that \
+        comment: at most 2 lines, 200 characters; read_sheet marks such boxes with `text_is: comment`). Only a .md file \
+        shown in a box is rendered as Markdown.
 
         Creating: call create_sheet (or add_to_sheet) with an outline. You do not give coordinates, the server lays the \
         boxes out. Use `parent` for hierarchy (a tree with arrows), `inside` to group boxes in a container box, and \
@@ -202,7 +202,7 @@ struct McpServer: @unchecked Sendable {
             "type": "object",
             "properties": [
                 "id": ["type": "string", "description": "Your own short id for this box, unique within the call (e.g. \"a\", \"n1\"); used by parent, inside and links."],
-                "text": ["type": "string", "description": "Box text in Markdown; the usual conventions apply (# heading, **bold**, *italic*, `code`, lists, [link](url), blank line = new paragraph). Keep it short. With `preview: true` it is a plain comment under the box (max 2 lines, 200 characters)."],
+                "text": ["type": "string", "description": "Box text: plain text, line breaks are kept (no Markdown). Keep it short. With `preview: true` it is a plain comment under the box (max 2 lines, 200 characters)."],
                 "parent": ["type": "string", "description": "Id of the parent box in the hierarchy: draws an arrow parent → this box and places this box below (or right of) it."],
                 "inside": ["type": "string", "description": "Id of a container box: this box is drawn inside it. Either a box from the same call, or (add_to_sheet) the real id of a plain box already on the sheet: the new box goes below what is in it and the container grows. A container's own text is its heading. A box that ends up more than half on a larger box (e.g. after moving it with x/y) becomes that box's content anyway, as in the editor (see `contained` in the result)."],
                 "name": ["type": "string", "description": "Optional small caption above the box."],
@@ -227,6 +227,7 @@ struct McpServer: @unchecked Sendable {
             "animation": ["type": "string", "enum": BoxStyle.animations, "description": "pulse: focus; blink: warning; rock: uncertain; hop: next action. Use rarely."],
             "highlight": ["type": "boolean", "description": "Lifts the box with a shadow (not inside containers)."],
             "show_name": ["type": "boolean", "description": "File boxes only (images, documents, tables, text files): shows the file name above the box (default: off on images and audio, on for every other file)."],
+            "raw_markdown": ["type": "boolean", "description": ".md file boxes only: shows the Markdown source instead of the formatted view (default: off)."],
             "frame": ["type": "boolean", "description": "Images and boxes with a preview only: border on or off (images: default off; previews: default on)."],
             "frame_width": ["type": "number", "description": "Images and boxes with a preview only: border thickness 1–32 (default 3.2 on images, 1.6 on previews); turns the border on unless `frame` is false."],
             "tags": ["type": "array", "items": ["type": "string"], "description": "One-word tags (not drawn); log entries can refer to them as #tag."] as [String: Any],
@@ -382,7 +383,7 @@ struct McpServer: @unchecked Sendable {
             "inputSchema": ["type": "object", "properties": [
                 "folder": ["type": "string", "description": folderNote + " The sheet is created in this existing folder."],
                 "title": ["type": "string", "description": "Sheet title (max 120 characters)."],
-                "description": ["type": "string", "description": "Optional longer description of the sheet (markdown)."],
+                "description": ["type": "string", "description": "Optional longer description of the sheet (plain text)."],
                 "layout": ["type": "string", "enum": OutlineLayout.allCases.map(\.rawValue), "description": layoutNote],
                 "theme": ["type": "string", "description": themeNote],
                 "palette": ["type": "string", "description": paletteNote],
@@ -407,7 +408,7 @@ struct McpServer: @unchecked Sendable {
                         "label_angle": ["type": "number", "description": "Junctions only: rotation of the label around the dot in degrees (0 = right, 90 = down, -90 = up); beyond ±90 the text is turned so it stays readable."],
                         "label_auto": ["type": "boolean", "description": "Junctions only: true = automatic label place (horizontal, on the side of the dot with the fewest lines; label_angle is then ignored); false = back to label_angle."],
                         "size": ["type": "number", "description": "Junctions only: diameter of the dot: 10, 20 or 30. A junction (type `junction` in read_sheet) accepts only label, label_angle, label_auto, size, color, tags, x, y."],
-                        "id": ["type": "string"], "text": ["type": "string", "description": "Markdown box text. On boxes marked `text_is: comment` by read_sheet (files, previews) it is the plain comment under the box: max 2 lines, 200 characters, no formatting."], "name": ["type": "string", "description": "Small caption above the box (\"\" removes it)."],
+                        "id": ["type": "string"], "text": ["type": "string", "description": "Plain box text (no Markdown). On boxes marked `text_is: comment` by read_sheet (files, previews) it is the plain comment under the box: max 2 lines, 200 characters, no formatting."], "name": ["type": "string", "description": "Small caption above the box (\"\" removes it)."],
                         "comment": ["type": "string", "description": "Plain boxes only: a plain comment under the box (max 2 lines, 200 characters, no formatting; \"\" removes it)."],
                         "instance_of": ["type": "string", "description": "Id of another plain box on the sheet: this existing box becomes an instance of it. It keeps its id, place, container, lines, comment and tags, and takes the other box's text, name, size and look. Find repeated boxes with read_sheet {duplicates: true}."],
                         "detach": ["type": "boolean", "description": "true: an instance box (read_sheet shows `instance`) becomes an independent box with its current content."],
@@ -435,7 +436,7 @@ struct McpServer: @unchecked Sendable {
                 "delete_links": ["type": "array", "description": "Lines to delete, each by its `id`, or by `from` and `to` when there is only one line between those boxes.", "items": [
                     "type": "object", "properties": ["id": ["type": "string"], "from": ["type": "string"], "to": ["type": "string"]]] as [String: Any]] as [String: Any],
                 "sheet": ["type": "object", "description": "Settings of the sheet itself.", "properties": [
-                    "description": ["type": "string", "description": "Longer description of the sheet (markdown; \"\" removes it)."],
+                    "description": ["type": "string", "description": "Longer description of the sheet (plain text; \"\" removes it)."],
                     "background": ["type": "string", "description": "Canvas colour: one of the theme's canvas colours by name (the server instructions list them) or #rrggbb; \"default\" restores the theme's."],
                     "theme": ["type": "string", "description": themeNote],
                     "palette": ["type": "string", "description": paletteNote]
@@ -669,7 +670,7 @@ struct McpServer: @unchecked Sendable {
             "inputSchema": ["type": "object", "properties": [
                 "project": ["type": "string", "description": projectNote],
                 "kind": ["type": "string", "enum": ["log", "chat"]],
-                "text": ["type": "string", "description": "The message (markdown in the log)."],
+                "text": ["type": "string", "description": "The message (plain text)."],
                 "title": ["type": "string", "description": "Log entry title (required for a new log entry)."],
                 "type": ["type": "string", "enum": TicketKind.allCases.map(\.rawValue), "description": "Kind of a new log entry (default note)."],
                 "id": ["type": "string", "description": "A log entry's id: the text becomes a comment on it."]
@@ -682,7 +683,7 @@ struct McpServer: @unchecked Sendable {
             "inputSchema": ["type": "object", "properties": [
                 "project": ["type": "string", "description": "The task's project (required with `id`); without `id` it limits the list to this project."],
                 "id": ["type": "string", "description": "A task's id (from the list): report on it."],
-                "report": ["type": "string", "description": "With `id`: what you did (name the sheets by path), or your question. Markdown."],
+                "report": ["type": "string", "description": "With `id`: what you did (name the sheets by path), or your question. Plain text."],
                 "start": ["type": "boolean", "description": "With `id`: true marks the task in progress (you are taking it); `report` is optional then."],
                 "done": ["type": "boolean", "description": "With `id` and `report`: true marks the task done."]
             ] as [String: Any]] as [String: Any],

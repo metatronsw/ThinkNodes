@@ -355,7 +355,8 @@ Kliens:
   A grafikonok rajzoló csomagja külön fájl (`Public/lib/d3-chart.js`, 39 KB), és csak grafikont tartalmazó lapon töltődik le.
 - **`modulepreload`** az `editor.js` importjaira: a modulok most lépcsőzetesen derülnek ki (2–3 körben).
 - **`commonmark.js` halasztva** (99 KB): csak markdown-szöveg megjelenítésekor kell. (2026-11-29 óta megszűnt: a dobozok
-  szövegének blokkjait a szerver adja – cmark-gfm, `POST /api/text/canvas` –, a böngészőben nincs markdown-elemző.)
+  szövegének blokkjait a szerver adja – cmark-gfm, `POST /api/text/canvas` –, a böngészőben nincs markdown-elemző.
+  2026-12-17 óta a doboz szövege sima szöveg, a végpont is megszűnt.)
 - A korábbi nyitott tételek változatlanok („Ami nem javult vagy nyitva maradt”); az új táblázat-fejlécsávok görgetési
   sebessége nincs mérve.
 

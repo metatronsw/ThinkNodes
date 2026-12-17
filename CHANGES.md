@@ -1,5 +1,21 @@
 # Változások
 
+## 2026-12-17 – Markdown csak a .md fájldobozban, új .md szerkesztő
+
+- **A sima doboz szövege sima szöveg:** pontosan az látszik, amit beírsz; a sortörések, a behúzás és a szóközök megmaradnak, a `#`, `**` és `-` jelek nem formáznak. Ugyanígy a lap leírása, a Log és a buboréksúgó. A régi dobozokban lévő jelek nyersen látszanak.
+- **Megszűnt** a sima doboz GitHub-nézete és külön ablaka. A „Markdown forrásnézetben” kapcsoló csak a .md fájlokra hat.
+- **A .md doboz a formázott nézetben szerkeszthető:** a szöveg a helyén marad, a Markdown jelei gépelés közben sem látszanak. Enter: új bekezdés, listában új elem (üres elemen a lista vége), táblázatban új sor; Shift + Enter: sortörés. A több egymás utáni szóköz megmarad. A kurzor oda kerül, ahová duplán kattintottál.
+- **Nyers nézet:** a .md doboz helyi menüjében (és a `/nyersnézet` paranccsal) dobozonként a színezett forrás látszik és szerkeszthető; MCP: `raw_markdown`.
+- **Szövegfájl szerkesztése visszavonható:** szerkesztés közben lépésenként, a befejezése után egyetlen lépésben.
+- **Új fájl** létrehozásakor a doboz azonnal írható.
+- **Új dobozok betűmérete 20,** a fájl-, táblázat- és grafikondobozoké is.
+- **NAGYBETŰS** a .txt, .md és kódfájl dobozán nincs többé.
+- **A sima doboz nem görgethető:** ha nem fér ki minden sora, az utolsó látható sor helyén ••• áll.
+- **Tallózás:** a kijelölt fájl a „Törlés” gombbal a lomtárba helyezhető.
+- **Megszűnt** az Alt lenyomására megjelenő átméretezés; a kijelölt doboz a sarkainál fogva méretezhető.
+- **A fájldobozok kijelöléskor nem villannak,** a szövegük és a görgetősávjuk kijelölve, szerkesztve és nyugalomban egyezik.
+- **MCP:** a dobozok szövege sima szöveg, Markdown nélkül.
+
 ## 2026-12-17 – Új paletták, vászonpanel bezárása
 
 - **Fakó pasztell:** új, deszaturált paletta az alaptémában, 4 meleg szürkével, 10 halvány és 10 tompa színnel.

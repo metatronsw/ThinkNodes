@@ -1557,7 +1557,7 @@ package final class WorksheetStore: @unchecked Sendable {
     /// dobozok (táblázat, szöveg-, kód-, CSV-fájl, grafikon) nyugalmi képeként teszi ki; ugyanaz a rajz, mint az exportban.
     /// `tag`: a rajz tartalmi kulcsa (a doboz tulajdonságai, a fájl szövege, a megjelenés, a mód) – ETag és a
     /// darab-gyorsítótár kulcsa; a változatlan doboz nem rajzolódik újra.
-    package func boxDrawing(_ path: WorksheetPath, node id: String, user: User?, unlocks: Set<String> = [], mode: String? = nil) throws -> (svg: String, tag: String) {
+    package func boxDrawing(_ path: WorksheetPath, node id: String, user: User?, unlocks: Set<String> = [], mode: String? = nil, raw: Bool = false, fontZoom: Int = 1) throws -> (svg: String, tag: String) {
         try lock.withLock {
             if try readSettings().requireLogin && user == nil { throw Abort(.unauthorized) }
             let url = try worksheetURL(path)
@@ -1574,21 +1574,23 @@ package final class WorksheetStore: @unchecked Sendable {
             var host = parents[id]
             while let current = host, kept.insert(current).inserted { host = parents[current] }
             piece.nodes = sheet.nodes.filter { kept.contains($0.id) }
+            // A néző saját beállítása (Markdown forrásnézetben): a .md doboz képe is a forrás.
+            if raw { for index in piece.nodes.indices where piece.nodes[index].id == id { piece.nodes[index].rawText = true } }
             piece.text = nil
             let texts = textContents(piece, url: url, metadata: ctx.local, project: path)
             // Tartalmi kulcs: a megmaradt dobozok és vonalak, a fájlszövegek, a megjelenés, a mód és a rajzolás alapja (Themes.renderEpoch).
             var hasher = SHA256()
             hasher.update(data: (try? JSONEncoder().encode(piece)) ?? Data())
             for key in texts.keys.sorted() { hasher.update(data: Data((key + "\u{0}" + (texts[key] ?? "") + "\u{0}").utf8)) }
-            hasher.update(data: Data("\(mode ?? "")|\(Themes.renderEpoch.timeIntervalSince1970)|sav2".utf8))
+            hasher.update(data: Data("\(mode ?? "")|\(Themes.renderEpoch.timeIntervalSince1970)|sav2|\(fontZoom)".utf8))
             let tag = hasher.finalize().prefix(12).map { String(format: "%02x", $0) }.joined()
             if let cached = boxDrawings[tag] { return (cached, tag) }
             let frame = (x: node.position.x - node.width / 2, y: node.position.y - node.height / 2, width: max(1, node.width), height: max(1, node.height))
             // A nyugalmi kép a szerkesztőé: a görgethető tartalmon görgetősáv (StaticRest).
-            let svg = StaticRest.$scrollbars.withValue(true) { StaticRest.$contentOnly.withValue(true) {
+            let svg = StaticRest.$scrollbars.withValue(true) { StaticRest.$contentOnly.withValue(true) { StaticRest.$fontZoom.withValue(fontZoom) {
                 boardSVG(piece, assetBase: "/" + path.url, linkBase: path.folderURL, mode: mode, frame: frame, fileText: { $0.file.flatMap { texts[$0.textKey] } },
                          only: [id])
-            } }
+            } } }
             // Darab-gyorsítótár: legfeljebb 256 rajz, a legrégebbi esik ki.
             if boxDrawingOrder.count >= 256 { boxDrawings[boxDrawingOrder.removeFirst()] = nil }
             boxDrawings[tag] = svg

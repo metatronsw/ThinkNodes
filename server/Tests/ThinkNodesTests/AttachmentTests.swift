@@ -390,19 +390,8 @@ import VaporTesting
         #expect(html.contains("<h1 id=\"md-1\">Cím</h1>") && html.contains("<h2 id=\"md-2\">Második &amp; harmadik</h2>"))
         #expect(html.contains("<a href=\"#md-1\">Cím</a>") && html.contains("<a href=\"#md-2\">Második &amp; harmadik</a>") && !html.contains("md-3"))
         #expect(try await get(browser, "/jegyzet/?md=txt", headers: ["Cookie": session.cookie]).status == .notFound)
-        // Sima doboz szövege (2026-12-07): a forrás az oldalba ágyazva, mentés a `/api/box-text`-tel, ütközés a kiinduló szövegen.
-        let box = try await get(browser, "/jegyzet/?md=doboz", headers: ["Cookie": session.cookie])
-        #expect(box.status == .ok && box.body.string.contains("data-box=\"true\"") && box.body.string.contains(">nem fájl</textarea>"))
-        struct Change: Content { let id: String; let text: String; let base: String }
-        let saved = try await browser.sendRequest(.PUT, "/api/box-text/jegyzet", headers: ["Cookie": session.cookie, "X-CSRF-Token": session.csrf,
-            "Content-Type": "application/json"]) { try $0.content.encode(Change(id: "doboz", text: "# Új", base: "nem fájl")) }
-        #expect(saved.status == .noContent)
-        #expect(try store.load(project, user: admin).nodes.first { $0.id == "doboz" }?.text == "# Új")
-        let stale = try await browser.sendRequest(.PUT, "/api/box-text/jegyzet", headers: ["Cookie": session.cookie, "X-CSRF-Token": session.csrf,
-            "Content-Type": "application/json"]) { try $0.content.encode(Change(id: "doboz", text: "régi", base: "nem fájl")) }
-        #expect(stale.status == .conflict)
-        #expect(try await browser.sendRequest(.PUT, "/api/box-text/jegyzet", headers: ["Cookie": session.cookie, "X-CSRF-Token": session.csrf,
-            "Content-Type": "application/json"]) { try $0.content.encode(Change(id: "md", text: "x", base: "")) }.status == .notFound)
+        // Sima doboznak nincs külön ablaka: a szövege nem Markdown.
+        #expect(try await get(browser, "/jegyzet/?md=doboz", headers: ["Cookie": session.cookie]).status == .notFound)
         // Belépés nélkül (nyilvános projekt): csak olvasható nézet, forrás és mentés nélkül.
         let reader = try await get(browser, "/jegyzet/?md=md")
         #expect(reader.status == .ok && reader.body.string.contains("data-editable=\"false\"") && reader.body.string.contains("<h1 id=\"md-1\">Cím</h1>"))

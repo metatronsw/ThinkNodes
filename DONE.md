@@ -1,3 +1,14 @@
+- 2026-12-17 · .md gépelés: eltűnő szóköz, ugráló sor, nem tördelt hosszú sor és késve megjelenő betű javítva; valódi billentyűs próba Safarira és Chrome-ra (`safari-md-gepeles.py`, `chrome-md-gepeles.mjs`).
+- 2026-12-17 · A szövegfájl mentése alatt beírt betűk már nem vesznek el.
+- 2026-12-17 · Szövegfájl szerkesztése visszavonható a befejezése után is; a fájl mentése nem külön visszavonási lépés.
+- 2026-12-17 · Helyesírás-ellenőrző a fájlszerkesztőkben kikapcsolva.
+- 2026-12-17 · A vászonról törölt, de a projektben meglévő fájl újra beilleszthető (a rövid fájl részletkérése 400-at adott).
+- 2026-12-17 · Nyers nézet kapcsoló a .md dobozon; NAGYBETŰS a szövegfájlokról levéve; új dobozok betűmérete 20.
+- 2026-12-17 · Alt-os átméretezés megszűnt, a görgetősáv legalább 50 px, „Törlés” gomb a fájlböngészőben.
+- 2026-12-17 · Fájldobozok: villanás, dupla görgetősáv, eltérő betű és tördelés kijelöléskor megszűnt (Chrome: 15 próbadoboz képpontra egyezik).
+- 2026-12-17 · A .md doboz új, formázott nézetű szerkesztője: a nyugalmi, a kijelölt és a szerkesztett kép egyezik (Safari, Chrome, 100%).
+- 2026-12-17 · Markdown csak a .md fájldobozban: a doboz, a Leírás, a Log és a súgó sima szöveg, a `CanvasMarkdown.swift` és a hozzá tartozó végpontok törölve.
+- 2026-12-17 · JSON- és Swift-konténer dobozai visszaper nélkül, változatlan jelekkel íródnak.
 - 2026-12-17 · Fakó pasztell paletta az alaptémában, a Blueprint palettája 4+10+10 színű; a vászonpanel vászonra kattintva bezárul.
 - 2026-12-17 · Egy munkalapon egy fájl csak egyszer szerepelhet: klón, példány és ismételt beillesztés tiltva (szerkesztő, MCP).
 - 2026-12-17 · A vászonszínű doboz kerete sötét módban és a WhiteBoardon is látszik.

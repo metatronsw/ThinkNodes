@@ -72,7 +72,8 @@ private let at = Point(x: 0, y: 0)
     // A kód a kódszínezés színeivel (a fájldoboz tintájából keverve).
     #expect(svg.range(of: ##"<tspan fill="#[0-9a-f]{6}">let</tspan>"##, options: .regularExpression) != nil)
     #expect(svg.contains(">1. A jegyzet.</tspan>"))
-    // Görgetve a tartalom eleje kimarad.
+    // Görgetve a tartalom eleje kimarad (a tartalomnál magasabb dobozon nincs görgetés).
+    node.height = 200
     node.scroll = Point(x: 0, y: 400)
     #expect(!boardSVG(Worksheet(title: "MD", nodes: [node]), fileText: { _ in source }).contains(">Cím</tspan>"))
 }

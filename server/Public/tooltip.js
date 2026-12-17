@@ -54,7 +54,7 @@ export function showTooltip(event, render, justified, colors, alignment) {
       const anchor = currentTarget.querySelector?.(".node-file, .node-surface, .node-site-preview") ?? currentTarget;
       const box = clientRect(anchor);
       tooltip = document.createElement("div");
-      tooltip.className = "formatted-text canvas-tooltip";
+      tooltip.className = "canvas-tooltip";
       if (justified) tooltip.classList.add("justified-text");
       else if (["left", "center", "right"].includes(alignment)) tooltip.style.textAlign = alignment;
       tooltip.setAttribute("role", "tooltip");

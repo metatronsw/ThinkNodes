@@ -726,11 +726,7 @@ extension Outline {
         let limit = (text.count > 160 ? 380.0 : 250.0) * max(1, base / 16)
         var widest = 0.0, height = 0.0
         for raw in text.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline) {
-            var line = raw.trimmingCharacters(in: .whitespaces)
-            var scale = 1.0
-            if line.hasPrefix("#") { scale = 1.4; line = String(line.drop { $0 == "#" || $0 == " " }) }
-            line = line.replacingOccurrences(of: #"[*_`~]"#, with: "", options: .regularExpression)
-            let font = base * scale
+            let line = raw.trimmingCharacters(in: .whitespaces), font = base
             var rows = 1, row = 0.0
             let space = sansWidth(" ", size: font, weight: 600)
             for word in line.split(separator: " ") {

@@ -294,8 +294,8 @@ public enum TrackLimits {
     public static let groups = 200
     public static let groupMembers = 500
     public static let excerpt = 240
-    /// A kivonat szabályának változata: 2 = markdown-jelek nélküli sima szöveg (TrackText.plainText, 2026-11-28).
-    public static let excerptRule = 2
+    /// A kivonat szabályának változata: 3 = a szöveg egy sorban, változatlan jelekkel (TrackText.plainText, 2026-12-17).
+    public static let excerptRule = 3
     public static let deletions = 2_000
     /// Egy ticket fájljának legnagyobb mérete (szöveg, hozzászólások, napló). Fölötte új hozzászólás és
     /// szöveg nem fér bele (a napló véglegesítése és a reakció igen).

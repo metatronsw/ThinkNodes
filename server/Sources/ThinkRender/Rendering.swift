@@ -12,12 +12,39 @@ package func escaped(_ value: String) -> String {
         .replacingOccurrences(of: "'", with: "&#39;")
 }
 
+/// A szövegben egymást követő szóközök megmaradnak (`md-sp`, app.css): a böngésző egyetlen szóközzé vonná össze őket, és a szerkesztett
+/// szöveg a beírtnál rövidebb volna. A címkék és a kódblokkok érintetlenek.
+func keptSpaces(_ html: String) -> String {
+    guard html.contains("  ") else { return html }
+    var out: [UInt8] = [], run = 0, tag = false, pre = false, quote: UInt8 = 0
+    let bytes = Array(html.utf8), open = Array("<pre".utf8), close = Array("</pre".utf8)
+    out.reserveCapacity(bytes.count + 256)
+    func flush() {
+        if run > 1 { out += Array("<span class=\"md-sp\">".utf8) + Array(repeating: 0x20, count: run) + Array("</span>".utf8) }
+        else if run == 1 { out.append(0x20) }
+        run = 0
+    }
+    for (index, byte) in bytes.enumerated() {
+        if tag {
+            out.append(byte)
+            if quote != 0 { if byte == quote { quote = 0 } } else if byte == 0x22 { quote = byte } else if byte == 0x3E { tag = false }
+        } else if byte == 0x3C {
+            flush()
+            tag = true
+            if bytes[index...].starts(with: open) { pre = true } else if bytes[index...].starts(with: close) { pre = false }
+            out.append(byte)
+        } else if byte == 0x20, !pre { run += 1 } else { flush(); out.append(byte) }
+    }
+    flush()
+    return String(decoding: out, as: UTF8.self)
+}
+
 /// GitHub-nézet (.md fájldoboz): a GitHub saját motorja (cmark-gfm) a GFM-kiterjesztésekkel
 /// (táblázat, áthúzás, automatikus link, feladatlista, lábjegyzet, veszélyes HTML-címkék szűrése), a GitHub fájlnézetének
 /// szabályaival (a sima sortörés szóköz). Nyers HTML nem kerül át. Az ismert nyelvű kódblokk (json, css, js, swift, html,
 /// md) a saját színezőnkkel (ThinkHighlight) színeződik; a stílus: app.css `.md-github`.
-/// `hardBreaks`: a sima sortörés új sor (a GitHub hozzászólásainak szabálya; a Log bejegyzései és hozzászólásai).
-package func githubMarkdownHTML(_ text: String, hardBreaks: Bool = false) -> String {
+/// `places`: a blokkok a forrásbeli sorukat viszik (`data-sourcepos`) – a szerkesztő ehhez szövi a forrást (Public/md-weave.js).
+package func githubMarkdownHTML(_ text: String, places: Bool = false) -> String {
     // A jelölő két magánhasználatú karaktere a forrásban nem maradhat meg nyersen.
     let source = text.replacingOccurrences(of: "\u{E000}", with: "\u{FFFD}").replacingOccurrences(of: "\u{E001}", with: "\u{FFFD}")
     // A kódblokkok jelölője hívásonként véletlen: a forrás (karakterhivatkozással, `&#xE000;` sem) nem állíthat elő ilyet,
@@ -46,7 +73,7 @@ package func githubMarkdownHTML(_ text: String, hardBreaks: Bool = false) -> Str
             highlighted.append(html)
         }
     }
-    guard let rendered = cmark_render_html(document, options | (hardBreaks ? CMARK_OPT_HARDBREAKS : 0),
+    guard let rendered = cmark_render_html(document, places ? options | CMARK_OPT_SOURCEPOS : options,
                                            cmark_parser_get_syntax_extensions(parser)) else { return "" }
     defer { free(rendered) }
     var html = String(cString: rendered)
@@ -63,7 +90,7 @@ package func githubMarkdownHTML(_ text: String, hardBreaks: Bool = false) -> Str
     // A csak képekből álló bekezdés (`md-images`): a képek a teljes szélességben, 16:9-es, legfeljebb 400 px magas
     // helyen (app.css), mint a letöltött SVG-ben (StaticBoxes.swift githubMarkdownSVG) – a kép saját mérete egyikben sem számít.
     let range = NSRange(html.startIndex..., in: html)
-    return imageParagraph.stringByReplacingMatches(in: html, range: range, withTemplate: "<p class=\"md-images\">$1</p>")
+    return keptSpaces(imageParagraph.stringByReplacingMatches(in: html, range: range, withTemplate: "<p class=\"md-images\"$1>$2</p>"))
     } ?? escaped(source)
 }
 
@@ -97,7 +124,7 @@ private let headingTag = try! NSRegularExpression(pattern: #"<h([1-6])>(.*?)</h\
 /// Minden ismétlés birtokló (`*+`, `++`), és egy szöveg csak egyféleképpen osztható fel: nincs visszalépés, az idő a
 /// szöveg hosszával arányos (SECURITY.md H1).
 private let imageParagraph = try! NSRegularExpression(
-    pattern: #"<p>(\s*+(?:(?:<a [^>]*+>)?+<img [^>]*+>(?:</a>)?+\s*+(?:<br />\s*+)?+)++)</p>"#)
+    pattern: #"<p( data-sourcepos="[^"]*+")?+>(\s*+(?:(?:<a [^>]*+>)?+<img [^>]*+>(?:</a>)?+\s*+(?:<br />\s*+)?+)++)</p>"#)
 
 /// A GitHub-nézet elemzése (githubMarkdownHTML és a letöltött SVG githubMarkdownSVG-je közös): cmark-gfm a GFM-kiterjesztésekkel
 /// és lábjegyzettel; a `body` a dokumentum gyökerét, az elemzőt és a beállításokat kapja (a hívás után felszabadulnak).
@@ -423,7 +450,7 @@ package func outsideTextBoxes(_ node: Idea) -> [(x0: Double, x1: Double, y0: Dou
     var boxes: [(x0: Double, x1: Double, y0: Double, y1: Double)] = []
     if let name = nameLayout(node) {
         let measure = letterMeasure(size: nameFontSize, bold: true, monospace: false)
-        let widest: Double = name.lines.map { line in line.reduce(0.0) { $0 + measure($1, nil) } }.max() ?? 0
+        let widest: Double = name.lines.map { line in line.reduce(0.0) { $0 + measure($1) } }.max() ?? 0
         let half = widest / 2 + 3
         boxes.append((-half, half, -node.height / 2 - name.height, -node.height / 2))
     }
@@ -602,14 +629,10 @@ private func roundedWireCorners(_ vertices: [Point], wide: Bool, cap: Double? = 
 private struct IdeaLabelLine {
     package var text: String
     package let size: Double
-    package let weight: Int
     package let color: String
-    package var runs: [MarkdownRun] = []
     package var gap: Double = 0
     package var justify = false
     package var wrapped = false
-    package var indent: Double = 0
-    package var code = false
     /// Becsült sorszélesség (a tördelés mérte).
     package var width: Double = 0
     /// Körbefuttatott sor helye a címketerület bal széléhez mérve (nil = a teljes szélesség).
@@ -635,8 +658,6 @@ private struct IdeaDrawing {
     package let lines: [IdeaLabelLine]
     package var extentX: Double = 0
     package var extentY: Double = 0
-    /// Markdown forrásnézet (sourceLabelLines): a sorok ezek, a `lines` üres.
-    package var source: SourceLabel? = nil
     /// Látható részükkel illesztett sorok (inkFitted): az első sor tetejének helye a címketerület tetejétől.
     package var inkShift: Double? = nil
 }
@@ -668,18 +689,15 @@ package func isMonospaceFont(_ family: String) -> Bool {
 /// méretpontonként 1,1%; az egyenközű betűre nem vonatkozik.
 package func smallTextScale(_ size: Double) -> Double { 1 + max(0, 16 - size) * 0.011 }
 
-package func letterMeasure(size: Double, bold: Bool, monospace: Bool) -> (Character, MarkdownFormat?) -> Double {
+package func letterMeasure(size: Double, bold: Bool, monospace: Bool) -> (Character) -> Double {
     let scale = size * smallTextScale(size)
-    return { letter, format in
-        let mono = monospace || format?.code == true
-        return letterWidth(letter, monospace: mono) * (mono ? size : scale) * (bold || format?.bold == true ? boldFactor : 1)
-    }
+    return { letter in letterWidth(letter, monospace: monospace) * (monospace ? size : scale) * (bold ? boldFactor : 1) }
 }
 
 package func textWidth(_ value: String, size: Double) -> Double {
     let measure = letterMeasure(size: size, bold: false, monospace: false)
     var width = 0.0
-    for letter in value { width += measure(letter, nil) }
+    for letter in value { width += measure(letter) }
     return width
 }
 
@@ -701,8 +719,7 @@ package func nameLayout(_ node: Idea) -> (lines: [String], height: Double, marke
     guard !name.isEmpty || marker != nil || note != nil else { return nil }
     let display = [note, name.isEmpty ? nil : name, marker].compactMap { $0 }.joined(separator: " ")
     let measure = letterMeasure(size: nameFontSize, bold: true, monospace: false)
-    let rows = wrapMarkdown([MarkdownRun(text: display)], limit: max(24, node.width - 8), width: measure)
-    let lines = rows.map { row in row.pieces.map(\.text).joined() }
+    let lines = wrapText(display, limit: max(24, node.width - 8), width: measure).map(\.text)
     return (lines, Double(lines.count) * nameLineHeight + nameGap + (node.type == "preview" ? previewNameLift : 0), marker, note)
 }
 
@@ -729,6 +746,9 @@ private func nameSVG(_ node: Idea) -> String {
     return "<text class=\"node-name\" text-anchor=\"\(anchor)\" font-family=\"system-ui, sans-serif\" font-size=\"\(number(nameFontSize))\" font-weight=\"600\" fill=\"\(escaped(node.canvasInk ?? node.textColor))\" xml:space=\"preserve\">\(spans)</text>"
 }
 
+/// A ki nem férő sorok jele: a doboz utolsó látható sora (geometry.js moreRows).
+private let moreRows = "•••"
+
 /// Levágja-e a rajzoló a doboz szövegét („…”, elhagyott sorok): ugyanaz a tördelés, mint a rajzon (alakzat, nagybetűsítés,
 /// a téma betűtípusa). Az MCP ellenőrzése és méretezése használja; `theme`: a lap témájának azonosítója.
 package func labelOverflows(_ node: Idea, theme: Int?) -> Bool {
@@ -739,42 +759,24 @@ package func labelOverflows(_ node: Idea, theme: Int?) -> Bool {
 /// Egysoros felirat (link, fájlnév, címke): ha nem fér el, „…”-tal rövidül (geometry.js fitCaption).
 package func fitCaption(_ text: String, size: Double, available: Double) -> String {
     if textWidth(text, size: size) <= available { return text }
-    let line = IdeaLabelLine(text: text, size: size, weight: 400, color: "")
+    let line = IdeaLabelLine(text: text, size: size, color: "")
     return shortenLine(line, width: available, measure: letterMeasure(size: size, bold: false, monospace: false)).text
 }
 
-private func shortenLine(_ line: IdeaLabelLine, width: Double, measure: (Character, MarkdownFormat?) -> Double) -> IdeaLabelLine {
+private func shortenLine(_ line: IdeaLabelLine, width: Double, measure: (Character) -> Double) -> IdeaLabelLine {
     var result = line
-    var remaining = width - measure("…", nil)
-    var runs: [MarkdownRun] = []
-    var used = 0.0
-    for run in line.runs.isEmpty ? [MarkdownRun(text: line.text)] : line.runs {
-        var prefix = ""
-        for letter in run.text {
-            let size = measure(letter, run.format)
-            remaining -= size
-            if remaining < 0 { break }
-            used += size
-            prefix.append(letter)
-        }
-        if !prefix.isEmpty { runs.append(MarkdownRun(text: prefix, format: run.format)) }
+    var remaining = width - measure("…"), used = 0.0, prefix = ""
+    for letter in line.text {
+        let size = measure(letter)
+        remaining -= size
         if remaining < 0 { break }
+        used += size
+        prefix.append(letter)
     }
-    runs.append(MarkdownRun(text: "…"))
-    result.text = runs.map(\.text).joined()
+    result.text = prefix + "…"
     result.wrapped = false
-    result.runs = runs
-    result.width = used + measure("…", nil)
+    result.width = used + measure("…")
     return result
-}
-
-/// Címsor mérete az alapméret arányában (docs/node-types.md, Text képesség).
-package func headingScale(_ level: Int?) -> Double {
-    switch level ?? 3 {
-    case 1: 1.6
-    case 2: 1.3
-    default: 1.15
-    }
 }
 
 /// A link rövid felirata a dobozon: domain, munkalap-útvonal vagy .web mappa neve.
@@ -797,12 +799,12 @@ package struct TextObstacle: Equatable {
 
 /// Körbefuttatott szöveg egy sorának helye (geometry.js textSlot párja; pontosan egyezniük kell).
 private func textSlot(_ obstacles: [(left: Double, right: Double, top: Double, bottom: Double)], width: Double,
-                      top start: Double, height: Double, indent: Double) -> TextSlot {
+                      top start: Double, height: Double) -> TextSlot {
     var top = start
-    let least = min(width - indent, max(40, height * 2))
+    let least = min(width, max(40, height * 2))
     for _ in 0...obstacles.count {
         let blocking = obstacles.filter { $0.top < top + height && $0.bottom > top }
-        var free: [(Double, Double)] = [(indent, width)]
+        var free: [(Double, Double)] = [(0, width)]
         for o in blocking {
             free = free.flatMap { part -> [(Double, Double)] in
                 if o.right <= part.0 || o.left >= part.1 { return [part] }
@@ -815,15 +817,14 @@ private func textSlot(_ obstacles: [(left: Double, right: Double, top: Double, b
         if blocking.isEmpty { break }
         top = max(top + 1, blocking.map(\.bottom).min()!)
     }
-    return TextSlot(x: indent, width: width - indent, skip: top - start)
+    return TextSlot(x: 0, width: width, skip: top - start)
 }
 
-private func ideaDrawing(_ idea: Idea, graphics: VisualTheme.Graphics? = nil, obstacles: [TextObstacle] = [], markdownSource: Bool = false) -> IdeaDrawing {
+/// A dobozon megjelenő szöveg legfeljebb ennyi betű (geometry.js labelTextLimit).
+private let labelTextLimit = 10_000
+
+private func ideaDrawing(_ idea: Idea, graphics: VisualTheme.Graphics? = nil, obstacles: [TextObstacle] = []) -> IdeaDrawing {
     var node = idea
-    if markdownSource, let source = sourceLabelLines(idea, obstacles: obstacles) {
-        return IdeaDrawing(node: node, labelWidth: source.labelWidth, available: source.labelHeight, overflow: source.overflow, lines: [],
-                           extentX: node.width / 2, extentY: node.height / 2, source: source)
-    }
     if node.isJunction {
         if ![.ellipse,.rectangle,.diamond].contains(node.shape) { node.shape = .ellipse }
         return IdeaDrawing(node: node, labelWidth: 0, lines: [])
@@ -837,22 +838,16 @@ private func ideaDrawing(_ idea: Idea, graphics: VisualTheme.Graphics? = nil, ob
     }
     let area = labelArea(node)
     let fitText = node.fitText == true
+    // A doboz szövege sima szöveg: a sortörések és az üres sorok megmaradnak, jelölés nincs (Markdown csak a .md fájldobozban).
     // NAGYBETŰS: a tördelés előtt, mert a nagybetűs szöveg szélesebb (geometry.js labelLayout).
-    let blocks = canvasMarkdown(node.text).map { block in
-        guard node.uppercase == true else { return block }
-        var upper = block
-        upper.runs = block.runs.map { MarkdownRun(text: $0.text.uppercased(with: Locale(identifier: "hu")), format: $0.format) }
-        return upper
-    }
+    let shown = node.uppercase == true ? node.text.uppercased(with: Locale(identifier: "hu")) : node.text
+    let paragraphs = String(shown.prefix(labelTextLimit)).components(separatedBy: "\n")
     let labelWidth = area.width
     let iconSpace: Double = 0  // a link felirata a doboz alatt, a dobozon kívül áll
     let previewSpace: Double = 0  // előnézet csak teljes kitöltéssel (fillsWithPreview)
     let labelHeight = area.height - iconSpace - previewSpace
-    let strong = false  // a Félkövér gomb megszűnt
     let monospace = isMonospaceFont((graphics ?? VisualTheme.Graphics()).fontFamily(node.font))
-    func measure(for line: IdeaLabelLine) -> (Character, MarkdownFormat?) -> Double {
-        letterMeasure(size: line.size, bold: line.weight >= 700, monospace: monospace || line.code)
-    }
+    func measure(for line: IdeaLabelLine) -> (Character) -> Double { letterMeasure(size: line.size, bold: false, monospace: monospace) }
     // Körbefuttatás: az akadályok a címketerület bal felső sarkához mérve, térközzel: fent és lent 8, két oldalt 18 képpont (geometry.js labelLayout).
     let flow = !obstacles.isEmpty
     let margin = 8.0, sideMargin = 18.0
@@ -860,40 +855,30 @@ private func ideaDrawing(_ idea: Idea, graphics: VisualTheme.Graphics? = nil, ob
         (left: o.x - area.x - o.width / 2 - sideMargin + labelWidth / 2, right: o.x - area.x + o.width / 2 + sideMargin + labelWidth / 2,
          top: o.y - o.height / 2 - margin + max(0, labelHeight) / 2, bottom: o.y + o.height / 2 + margin + max(0, labelHeight) / 2)
     }
-    func room(_ line: IdeaLabelLine) -> Double { line.slotWidth ?? labelWidth - line.indent }
+    func room(_ line: IdeaLabelLine) -> Double { line.slotWidth ?? labelWidth }
 
     func makeLines(base: Double, start: Double = 0) -> [IdeaLabelLine] {
+        let size = fitText ? base : base.rounded(), step = size * 1.25
+        let measure = letterMeasure(size: size, bold: false, monospace: monospace)
         var lines: [IdeaLabelLine] = []
-        var cursor = start
-        for (_, block) in blocks.enumerated() {
-            let heading = block.kind == .heading
-            var size = heading ? base * headingScale(block.level) * (strong ? 1.1 : 1) : base
-            if !fitText { size = size.rounded() }
-            let weight = heading ? (strong ? 900 : 700) : (strong ? 650 : 400)
-            let indent = Double(max(0, (block.indent ?? 0) - 1)) * base * 1.2
-            let code = block.kind == .code
-            var runs = block.runs
-            if block.kind == .quote { runs.insert(MarkdownRun(text: "› "), at: 0) }
-            let measure = letterMeasure(size: size, bold: weight >= 700, monospace: monospace || code)
-            let blank = Double(block.blankLines ?? 0) * base * 1.25
-            var first = true
+        var cursor = start, blank = 0.0
+        for paragraph in paragraphs {
             let slots: (() -> TextSlot)? = !flow ? nil : {
-                let lead = first ? blank : 0
-                first = false
-                let slot = textSlot(blocked, width: labelWidth, top: cursor + lead, height: size * 1.25, indent: indent)
-                cursor += lead + slot.skip + size * 1.25
+                let slot = textSlot(blocked, width: labelWidth, top: cursor + blank, height: step)
+                cursor += blank + slot.skip + step
+                blank = 0
                 return slot
             }
-            for (row, wrappedLine) in wrapMarkdown(runs, limit: labelWidth - indent, slots: slots, preformatted: code, width: measure).enumerated() {
-                let pieces = wrappedLine.pieces
-                // Ahány üres sor van a forrásban, annyi üres sor marad a dobozon is.
-                let gap = (row == 0 ? blank : 0) + (wrappedLine.slot?.skip ?? 0)
-                lines.append(IdeaLabelLine(text: pieces.map(\.text).joined(), size: size, weight: weight,
-                                           color: node.labelInk ?? node.textColor, runs: pieces, gap: gap,
-                                           justify: node.justified == true && !code && !heading,
-                                           wrapped: wrappedLine.wrapped, indent: indent, code: code, width: wrappedLine.width,
-                                           slotX: wrappedLine.slot?.x, slotWidth: wrappedLine.slot?.width))
+            // Ahány üres sor van a forrásban, annyi üres sor marad a dobozon is (a szöveg végén állók nem számítanak).
+            let lead = blank
+            let rows = wrapText(paragraph, limit: labelWidth, slots: slots, width: measure)
+            if rows.isEmpty { blank += step; continue }
+            for (index, row) in rows.enumerated() {
+                lines.append(IdeaLabelLine(text: row.text, size: size, color: node.labelInk ?? node.textColor,
+                                           gap: (index == 0 ? lead : 0) + (row.slot?.skip ?? 0), justify: node.justified == true,
+                                           wrapped: row.wrapped, width: row.width, slotX: row.slot?.x, slotWidth: row.slot?.width))
             }
+            blank = 0
         }
         return lines
     }
@@ -956,9 +941,16 @@ private func ideaDrawing(_ idea: Idea, graphics: VisualTheme.Graphics? = nil, ob
     }
     let omitted = visible.count < lines.count
     var overflow = omitted
+    // Ha nem minden sor fér ki, az utolsó látható sor helyén „•••” áll; egyetlen látható sor „…”-tal rövidül (geometry.js).
+    if omitted, visible.count > 1, let last = visible.last {
+        let letter = measure(for: last)
+        visible[visible.count - 1].text = moreRows
+        visible[visible.count - 1].wrapped = false
+        visible[visible.count - 1].width = moreRows.reduce(0) { $0 + letter($1) }
+    }
     for index in visible.indices {
         let line = visible[index]
-        if line.width > room(line) || (omitted && index == visible.count - 1) {
+        if line.width > room(line) || (omitted && visible.count == 1) {
             visible[index] = shortenLine(line, width: room(line), measure: measure(for: line))
             overflow = true
         }
@@ -969,194 +961,12 @@ private func ideaDrawing(_ idea: Idea, graphics: VisualTheme.Graphics? = nil, ob
                        inkShift: inkFits ? inkBlock.map { (available - $0.height) * rank - $0.from } : nil)
 }
 
-/// Markdown forrásnézet sora: a szakaszok a színezés fajtájával (`nil` = a doboz szövegszíne).
-package struct SourceLabelLine {
-    package var text: String
-    package var runs: [(text: String, kind: CodeTokenKind?)]
-    package var x: Double
-    package var y: Double
-}
-
-package struct SourceLabel {
-    package var lines: [SourceLabelLine]
-    package var size: Double
-    package var overflow: Bool
-    package var labelWidth: Double
-    package var labelHeight: Double
-}
-
-/// A doboz szövege forrásnézetben (geometry.js sourceLabelLayout és editLabelLayout
-/// `source` módja – pontosan egyezniük kell, a Tests/Fixtures/source-layout.json őrzi): egyenközű betű, balra zárva, a
-/// markdown-jelek színezve. Szavanként tördel, a túl hosszú szót betűnként; a körbefuttatás, a „Szöveg a dobozhoz”
-/// és a függőleges igazítás ugyanúgy hat, mint szerkesztéskor. `nil`: a doboz nem szöveges (előnézettel kitöltött link).
-/// Jelenleg kikapcsolva: a forrásnézet csak a felhasználó saját szerkesztőjében látszik, a megtekintő, az előnézet és a
-/// letöltött SVG mindig formázott (renderWorksheetCanvas `markdownSource`, alapból ki; a szerver nem kapcsolja be).
-package func sourceLabelLines(_ node: Idea, obstacles: [TextObstacle]) -> SourceLabel? {
-    guard node.type == "box", !node.fillsWithPreview else { return nil }
-    let all = Array(node.text.unicodeScalars)
-    let newline = Unicode.Scalar(10)
-    let shown = all
-    let area = labelArea(node)
-    let labelWidth = area.width, labelHeight = max(0, area.height)
-    let flow = !obstacles.isEmpty
-    let margin = 8.0, sideMargin = 18.0
-    let blocked = obstacles.map { o in
-        (left: o.x - area.x - o.width / 2 - sideMargin + labelWidth / 2, right: o.x - area.x + o.width / 2 + sideMargin + labelWidth / 2,
-         top: o.y - o.height / 2 - margin + labelHeight / 2, bottom: o.y + o.height / 2 + margin + labelHeight / 2)
-    }
-    struct Row { var from: Int, to: Int, x: Double, width: Double, gap: Double }
-    // Forrássorok: [eleje, vége) a sortörés nélkül.
-    var paragraphs: [(Int, Int)] = []
-    var lineStart = 0
-    for (index, scalar) in shown.enumerated() where scalar == newline { paragraphs.append((lineStart, index)); lineStart = index + 1 }
-    paragraphs.append((lineStart, shown.count))
-
-    func makeRows(_ size: Double, start: Double = 0) -> (rows: [Row], fits: Bool, height: Double) {
-        let letter = 0.62 * size, step = size * 1.25, space = letter
-        var rows: [Row] = [], cursor = start, fits = true
-        for (from, end) in paragraphs {
-            let next = end >= shown.count ? end : end + 1   // a sortörés a bekezdés utolsó sorához tartozik
-            if shown[from..<end].allSatisfy(\.properties.isWhitespace) {
-                rows.append(Row(from: from, to: next, x: 0, width: labelWidth, gap: 0))
-                cursor += step
-                continue
-            }
-            var row = from, used = 0.0, slot: TextSlot?
-            func place() -> Double {
-                guard flow else { return labelWidth }
-                if slot == nil {
-                    let found = textSlot(blocked, width: labelWidth, top: cursor, height: step, indent: 0)
-                    slot = found
-                    cursor += found.skip + step
-                }
-                return slot!.width
-            }
-            func endRow(_ to: Int) {
-                let width = place()
-                if used > width { fits = false }
-                rows.append(Row(from: row, to: to, x: slot?.x ?? 0, width: width, gap: slot?.skip ?? 0))
-                if !flow { cursor += step }
-                row = to; used = 0; slot = nil
-            }
-            var at = from, word = 0
-            func endWord(_ until: Int) {
-                guard word > 0 else { return }
-                let wordWidth = Double(word) * letter
-                if used > 0 {
-                    if used + space + wordWidth > place() { endRow(at) } else { used += space }
-                }
-                for index in at..<until {
-                    if used > 0 && used + letter > place() { endRow(index) }
-                    used += letter
-                }
-                word = 0
-            }
-            for index in from..<end {
-                if shown[index].properties.isWhitespace { endWord(index) } else {
-                    if word == 0 { at = index }
-                    word += 1
-                }
-            }
-            endWord(end)
-            endRow(next)
-        }
-        return (rows, fits, rows.reduce(0) { $0 + step + $1.gap })
-    }
-
-    var size = node.fitText == true ? 1 : node.fontSize.rounded()
-    var made: (rows: [Row], fits: Bool, height: Double)
-    if node.fitText == true {
-        var low = 1, high = Int((labelHeight / 1.25).rounded(.down))
-        made = makeRows(1)
-        while low <= high {
-            let middle = (low + high) / 2, candidate = makeRows(Double(middle))
-            if candidate.height <= labelHeight && candidate.fits { made = candidate; size = Double(middle); low = middle + 1 } else { high = middle - 1 }
-        }
-    } else {
-        made = makeRows(size)
-    }
-    let rank: Double = switch node.verticalAlignment {
-    case .top: 0
-    case .bottom: 1
-    default: 0.5
-    }
-    var flowStart = 0.0
-    if flow && rank > 0 && node.fitText != true {
-        for _ in 0..<3 {
-            let next = max(0, ((labelHeight - made.height) * rank).rounded())
-            if next == flowStart { break }
-            flowStart = next
-            made = makeRows(size, start: flowStart)
-        }
-        var attempt = 0
-        while attempt < 8 && flowStart > 0 && flowStart + made.height > labelHeight {
-            flowStart = max(0, flowStart - (flowStart + made.height - labelHeight).rounded(.up))
-            made = makeRows(size, start: flowStart)
-            attempt += 1
-        }
-    }
-
-    // A színezés szakaszai (UTF-8 bájthatárok) a betűk sorszámára vetítve.
-    let source = String(String.UnicodeScalarView(shown))
-    var offsets: [Int] = [], offset = 0
-    offsets.reserveCapacity(shown.count + 1)
-    for scalar in shown { offsets.append(offset); offset += String(scalar).utf8.count }
-    offsets.append(offset)
-    var kinds = [CodeTokenKind?](repeating: nil, count: shown.count)
-    var index = 0
-    for token in CodeHighlight.tokens(source, ext: "md") ?? [] {
-        while index < shown.count, offsets[index] < token.range.lowerBound { index += 1 }
-        var at = index
-        while at < shown.count, offsets[at] < token.range.upperBound { kinds[at] = token.kind; at += 1 }
-    }
-
-    let step = size * 1.25, top = -labelHeight / 2
-    var cursor = flow ? flowStart : max(0, (labelHeight - made.height) * rank)
-    var lines: [SourceLabelLine] = [], overflow = shown.count < all.count, lastRow: Row?
-    for row in made.rows {
-        let rowTop = cursor + row.gap
-        if rowTop + step > labelHeight { overflow = true; break }
-        cursor = rowTop + step
-        lastRow = row
-        let end = row.to > row.from && shown[row.to - 1] == newline ? row.to - 1 : row.to
-        var runs: [(text: String, kind: CodeTokenKind?)] = []
-        var at = row.from
-        while at < end {
-            var stop = at + 1
-            while stop < end, kinds[stop] == kinds[at] { stop += 1 }
-            runs.append((String(String.UnicodeScalarView(shown[at..<stop])), kinds[at]))
-            at = stop
-        }
-        lines.append(SourceLabelLine(text: runs.map(\.text).joined(), runs: runs, x: area.x - labelWidth / 2 + row.x,
-                                     y: top + rowTop + size * (1.25 / 2 + 0.33)))
-    }
-    // Ami nem fér ki, az lemarad: az utolsó látható sor végén „…” jelzi (a sor végi szóközök nélkül; ha a jel nem fér el
-    // mellette, az utolsó betű(k) helyén). geometry.js sourceLabelLayout ugyanígy.
-    if overflow, let row = lastRow, var last = lines.popLast() {
-        let room = max(1, Int((row.width / (0.62 * size) + 1e-6).rounded(.down)))
-        var letters = Array(last.text.unicodeScalars)
-        while let tail = letters.last, tail == " " || tail == "\t" || tail == "\u{00A0}" { letters.removeLast() }
-        var keep = min(letters.count, room - 1)
-        var runs: [(text: String, kind: CodeTokenKind?)] = []
-        for run in last.runs where keep > 0 {
-            let scalars = Array(run.text.unicodeScalars)
-            runs.append((String(String.UnicodeScalarView(scalars.prefix(keep))), run.kind))
-            keep -= min(keep, scalars.count)
-        }
-        runs.append(("…", nil))
-        last.runs = runs
-        last.text = runs.map(\.text).joined()
-        lines.append(last)
-    }
-    return SourceLabel(lines: lines, size: size, overflow: overflow, labelWidth: labelWidth, labelHeight: labelHeight)
-}
-
 /// Egységes vászon-osztálynév: `node is-<típus>` (+ `has-children` konténernél). Az editor.js `nodeClasses` ugyanezt adja.
 package func nodeClasses(_ node: Idea, hasChildren: Bool = false) -> String {
     var classes = "node is-" + node.type
     if node.root != node.type { classes += " is-" + node.root }
     if node.link != nil { classes += " has-link" }
-    if node.uppercase == true { classes += " is-uppercase" }
+    if node.uppercase == true, node.type != "text" { classes += " is-uppercase" }
     if hasChildren { classes += " has-children" }
     return classes
 }
@@ -1653,24 +1463,15 @@ private func nodeSVG(_ drawing: IdeaDrawing, siteHost: String?, graphics: Visual
     default: 0.5
     }
     let rank = aligned
-    let strong = false  // a Félkövér/Dőlt/Aláhúzott gombok megszűntek; a markdown formázás marad
     let extra = drawing.available - drawing.lines.reduce(0) { $0 + $1.step }
     var offset = -(drawing.available + drawing.iconSpace + drawing.previewSpace) / 2 + drawing.previewSpace
-    // Markdown forrásnézet: balra zárt, egyenközű sorok, a szakaszok a kódszínezés osztályaival (app.css .md-source).
-    let sourceSpans = drawing.source.map { source in
-        let color = escaped(node.labelInk ?? node.textColor)
-        return source.lines.map { line in
-            let content = line.runs.map { run in run.kind.map { "<tspan class=\"hl-\($0.rawValue)\">\(escaped(run.text))</tspan>" } ?? escaped(run.text) }.joined()
-            return "<tspan text-anchor=\"start\" x=\"\(number(line.x))\" y=\"\(number(line.y))\" fill=\"\(color)\" color=\"\(color)\" font-size=\"\(number(source.size))\" font-weight=\"400\">\(content)</tspan>"
-        }.joined()
-    }
-    let spans = sourceSpans ?? drawing.lines.map { line in
+    let spans = drawing.lines.map { line in
         let top = offset + (drawing.flow ? drawing.flowStart : drawing.inkShift ?? extra * rank)
         let textX: Double
         let anchor: String
-        let left = drawing.labelX - labelWidth / 2 + (line.slotX ?? line.indent)
-        let span = line.slotWidth ?? labelWidth - line.indent
-        switch line.justify || line.indent > 0 ? .left : node.alignment {
+        let left = drawing.labelX - labelWidth / 2 + (line.slotX ?? 0)
+        let span = line.slotWidth ?? labelWidth
+        switch line.justify ? .left : node.alignment {
         case .left: (textX, anchor) = (left, "start")
         case .right: (textX, anchor) = (line.slotWidth == nil ? drawing.labelX + labelWidth / 2 : left + span, "end")
         case .center: (textX, anchor) = (line.slotWidth == nil ? drawing.labelX : left + span / 2, "middle")
@@ -1683,21 +1484,8 @@ private func nodeSVG(_ drawing: IdeaDrawing, siteHost: String?, graphics: Visual
         }
         let baseline = top + line.gap + line.size * (1.25 / 2 + 0.33)
         offset += line.step
-        let content = line.runs.map { run in
-            let format = run.format
-            var attributes = ""
-            if format.bold {
-                attributes += " font-weight=\"\(strong ? 900 : 700)\""
-                if strong { attributes += " font-size=\"\(number(line.size * 1.1))\"" }
-            }
-            if format.italic { attributes += " font-style=\"italic\"" }
-            if format.code { attributes += " font-family=\"monospace\" xml:space=\"preserve\"" }
-            let decoration = [format.link ? "underline" : nil, format.strike == true ? "line-through" : nil].compactMap { $0 }
-            if !decoration.isEmpty { attributes += " text-decoration=\"\(decoration.joined(separator: " "))\"" }
-            return attributes.isEmpty ? escaped(run.text) : "<tspan\(attributes)>\(escaped(run.text))</tspan>"
-        }.joined()
         return """
-            <tspan text-anchor="\(anchor)"\(style) x="\(number(textX))" y="\(number(baseline))" fill="\(escaped(line.color))" font-size="\(number(line.size))" font-weight="\(line.weight)">\(content)</tspan>
+            <tspan text-anchor="\(anchor)"\(style) x="\(number(textX))" y="\(number(baseline))" fill="\(escaped(line.color))" font-size="\(number(line.size))" font-weight="400">\(escaped(line.text))</tspan>
             """
     }.joined()
     let inset = node.shape.labelRatios.link
@@ -1727,19 +1515,7 @@ private func nodeSVG(_ drawing: IdeaDrawing, siteHost: String?, graphics: Visual
     let playMark = video ? videoPlayMark(width: width, height: height) : ""
     let publicMark = node.link?.kind == .web && node.webPublic == true
         ? "<svg class=\"ui-icon web-public-mark\" x=\"-10\" y=\"\(number(-y - (node.type == "preview" ? 44 : 26)))\" width=\"20\" height=\"20\" viewBox=\"0 0 24 24\" color=\"\(escaped(node.textColor))\" pointer-events=\"none\"><use href=\"/icons.svg#butterfly\"/></svg>" : ""
-    // GitHub-nézet (`node.github`): a doboz szövege a .md fájldoboz nézetével (sima sortöréssel), a szövegterület bal felső
-    // sarkától, a dobozra vágva (editor.js renderGitHubLabel párja).
-    let labelText: String
-    if node.github == true, node.type == "box", !node.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-        let area = gitHubLabelArea(node)
-        let layout = githubMarkdownSVG(node.text, left: area.x, top: area.y, width: area.width, ink: node.labelInk ?? node.textColor,
-                                       surface: hexColor(node.fill), base: node.fontSize, hardBreaks: true)
-        let clip = "github-clip-" + node.id
-        labelText = "<clipPath id=\"\(escaped(clip))\"><rect x=\"\(number(area.x))\" y=\"\(number(area.y))\" width=\"\(number(area.width))\" height=\"\(number(area.height))\"/></clipPath>"
-            + "<g class=\"node-github\" clip-path=\"url(#\(escaped(clip)))\" pointer-events=\"none\">" + layout.pieces.filter { $0.top < area.height }.map(\.svg).joined() + "</g>"
-    } else {
-        labelText = "<text class=\"node-text\(drawing.source == nil ? "" : " md-source")\" text-rendering=\"geometricPrecision\" font-family=\"\(escaped((graphics ?? VisualTheme.Graphics()).fontFamily(node.font)))\" xml:space=\"preserve\" pointer-events=\"none\">\(spans)</text>"
-    }
+    let labelText = "<text class=\"node-text\" text-rendering=\"geometricPrecision\" font-family=\"\(escaped((graphics ?? VisualTheme.Graphics()).fontFamily(node.font)))\" xml:space=\"preserve\" pointer-events=\"none\">\(spans)</text>"
     let contents = """
         \(elevationShadow(node, geometry: geometry, graphics: graphics))
         \(boxSurface(node, geometry: geometry, graphics: graphics))
@@ -1751,14 +1527,6 @@ private func nodeSVG(_ drawing: IdeaDrawing, siteHost: String?, graphics: Visual
           \(animatedBox(contents, mode: node.animation, speed: graphics?.motionSpeed ?? 1))
         </g>
         """
-}
-
-/// A GitHub-nézetű doboz szövegterülete a doboz közepéhez képest (editor.js renderGitHubLabel párja): a doboz
-/// címketerülete (`labelArea`), középre zárva.
-func gitHubLabelArea(_ node: Idea) -> (x: Double, y: Double, width: Double, height: Double) {
-    let area = labelArea(node)
-    let width = max(10, area.width), height = max(0, area.height)
-    return (area.x - width / 2, -height / 2, width, height)
 }
 
 private func wireArrowLength(_ width: Double) -> Double {
@@ -2106,14 +1874,12 @@ package func boardSVG(_ board: Worksheet, siteHost: String? = nil, assetBase: St
 }
 
 /// - Parameter fileText: szövegfájl-objektum (`text`, `code`, `csv`) tartalma; a vásznon csak az eleje jelenik meg.
-/// `markdownSource`: a markdown-szövegek forrásnézetben. Kikapcsolva (alapból ki, a szerver nem kapcsolja be): a megtekintő,
-/// az előnézet és a letöltött SVG mindig formázott; a forrásnézet csak a felhasználó saját szerkesztőjében látszik.
 /// `linkBase`: a lap mappájának címe (`WorksheetPath.folderURL`), ehhez viszonyulnak a relatív laplinkek; nélküle a
 /// `assetBase` (a mappa főlapjánál ugyanaz). A lap interaktív rajza (a megtekintőé) a megtekintővel megszűnt (2026-12-03):
 /// ez az önálló SVG (letöltés, előnézet, bélyegkép).
 package func renderWorksheetCanvas(_ board: Worksheet, siteHost: String?, assetBase: String? = nil, linkBase: String? = nil,
                            frame: (x: Double, y: Double, width: Double, height: Double)? = nil, aspect: Double? = nil,
-                           fileText: (Idea) -> String? = { _ in nil }, markdownSource: Bool = false,
+                           fileText: (Idea) -> String? = { _ in nil },
                            anchors: WebAnchors = [:], showGrid: Bool = true, only: Set<String>? = nil,
                            geometry: DrawnGeometry? = nil) -> String {
     let graphics = Themes.catalog.first { $0.id == board.appearance?.theme }?.graphics
@@ -2153,8 +1919,8 @@ package func renderWorksheetCanvas(_ board: Worksheet, siteHost: String?, assetB
     let fragments = FragmentCache.shared
     var drawings = board.nodes.map { node in
         let blocking = obstacles[node.id] ?? []
-        return fragments.drawing(node, graphics: graphics, obstacles: blocking, markdownSource: markdownSource) {
-            ideaDrawing(node, graphics: graphics, obstacles: blocking, markdownSource: markdownSource)
+        return fragments.drawing(node, graphics: graphics, obstacles: blocking) {
+            ideaDrawing(node, graphics: graphics, obstacles: blocking)
         }
     }
     let renderedIdeas = drawings.map(\.node)
@@ -2741,7 +2507,7 @@ package func renderWorksheetCanvas(_ board: Worksheet, siteHost: String?, assetB
     // adatforrás-szöveg, a címek alapja, a lap sötétsége, a konténerség és a nyugalmi kép változata).
     let dark = darkBackground(board)
     let renderContext = [siteHost ?? "", assetBase ?? "\u{1}", linkBase ?? "\u{1}", dark ? "d" : "l",
-                         StaticRest.scrollbars ? "s" : "", StaticRest.contentOnly ? "c" : ""].joined(separator: "|")
+                         StaticRest.scrollbars ? "s" : "", StaticRest.contentOnly ? "c\(StaticRest.fontZoom)" : ""].joined(separator: "|")
     func render(_ drawing: IdeaDrawing) -> String {
         let node = drawing.node
         let text = node.file != nil && (node.isTextFile || node.root == "audio") ? fileText(node) : nil
@@ -2749,7 +2515,7 @@ package func renderWorksheetCanvas(_ board: Worksheet, siteHost: String?, assetB
         let chartText = chart.flatMap(fileText)
         // Az automatikus címkéjű csomópont rajza a szomszédai helyétől is függ: nem a gyorsítótárból (olcsó rajz).
         if node.isJunction, node.labelAuto == true { return renderFresh(drawing, text: nil, chartText: nil) }
-        return fragments.markup(drawing.node, context: renderContext, graphics: graphics, obstacles: obstacles[node.id] ?? [], markdownSource: markdownSource,
+        return fragments.markup(drawing.node, context: renderContext, graphics: graphics, obstacles: obstacles[node.id] ?? [],
                                 hasChildren: containers.contains(node.id), text: text, chart: chart, chartText: chartText) {
             renderFresh(drawing, text: text, chartText: chartText)
         }
@@ -2941,12 +2707,12 @@ package func worksheetMarkdown(_ worksheet: Worksheet) -> String {
 package final class FragmentCache: @unchecked Sendable {
     package static let shared = FragmentCache()
     private struct DrawingEntry {
-        let node: Idea, graphics: VisualTheme.Graphics?, obstacles: [TextObstacle], markdownSource: Bool
+        let node: Idea, graphics: VisualTheme.Graphics?, obstacles: [TextObstacle]
         let drawing: IdeaDrawing
         var used: UInt64
     }
     private struct MarkupEntry {
-        let node: Idea, context: String, graphics: VisualTheme.Graphics?, obstacles: [TextObstacle], markdownSource: Bool, hasChildren: Bool
+        let node: Idea, context: String, graphics: VisualTheme.Graphics?, obstacles: [TextObstacle], hasChildren: Bool
         let text: String?, chart: Idea?, chartText: String?
         let markup: String
         var used: UInt64
@@ -2959,12 +2725,12 @@ package final class FragmentCache: @unchecked Sendable {
     private let limit = 64 << 20
     package private(set) var hits = 0, misses = 0
 
-    fileprivate func drawing(_ node: Idea, graphics: VisualTheme.Graphics?, obstacles: [TextObstacle], markdownSource: Bool,
+    fileprivate func drawing(_ node: Idea, graphics: VisualTheme.Graphics?, obstacles: [TextObstacle],
                              make: () -> IdeaDrawing) -> IdeaDrawing {
         let key = node.id
         lock.lock()
         clock += 1
-        if var entry = drawings[key], entry.node == node, entry.markdownSource == markdownSource, entry.obstacles == obstacles,
+        if var entry = drawings[key], entry.node == node, entry.obstacles == obstacles,
            entry.graphics == graphics {
             entry.used = clock
             drawings[key] = entry
@@ -2976,18 +2742,18 @@ package final class FragmentCache: @unchecked Sendable {
         lock.lock()
         clock += 1
         if drawings[key] == nil, drawings.count >= 20_000 { drawings.removeAll(keepingCapacity: true) }
-        drawings[key] = DrawingEntry(node: node, graphics: graphics, obstacles: obstacles, markdownSource: markdownSource, drawing: made, used: clock)
+        drawings[key] = DrawingEntry(node: node, graphics: graphics, obstacles: obstacles, drawing: made, used: clock)
         lock.unlock()
         return made
     }
 
-    fileprivate func markup(_ node: Idea, context: String, graphics: VisualTheme.Graphics?, obstacles: [TextObstacle], markdownSource: Bool, hasChildren: Bool,
+    fileprivate func markup(_ node: Idea, context: String, graphics: VisualTheme.Graphics?, obstacles: [TextObstacle], hasChildren: Bool,
                             text: String?, chart: Idea?, chartText: String?, make: () -> String) -> String {
         // Egy dobozhoz változatonként (letöltés, előnézet, nyugalmi kép) külön rajz.
         let key = context + "|" + node.id
         lock.lock()
         clock += 1
-        if var entry = markups[key], entry.node == node, entry.hasChildren == hasChildren, entry.markdownSource == markdownSource,
+        if var entry = markups[key], entry.node == node, entry.hasChildren == hasChildren,
            entry.obstacles == obstacles, entry.graphics == graphics, entry.text == text, entry.chart == chart, entry.chartText == chartText {
             entry.used = clock
             markups[key] = entry
@@ -3001,7 +2767,7 @@ package final class FragmentCache: @unchecked Sendable {
         lock.lock()
         clock += 1
         if let old = markups[key] { bytes -= old.markup.utf8.count }
-        markups[key] = MarkupEntry(node: node, context: context, graphics: graphics, obstacles: obstacles, markdownSource: markdownSource, hasChildren: hasChildren,
+        markups[key] = MarkupEntry(node: node, context: context, graphics: graphics, obstacles: obstacles, hasChildren: hasChildren,
                                    text: text, chart: chart, chartText: chartText, markup: made, used: clock)
         bytes += made.utf8.count
         if bytes > limit { evict() }

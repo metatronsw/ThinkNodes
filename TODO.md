@@ -3,6 +3,9 @@ Jelölés – minden tétel ezzel kezdődik:
 - AI által megoldható vagy ellenőrizhető
 * mindenképpen megbeszélendő (döntés, igény, terv)
 
+# Markdown csak a .md fájldobozban (2026-12-17)
+* A ThinkDemo, a Manual és a Test generált lapjainak dobozaiban Markdown-jelek vannak (`Tools/demo`), ezek most nyersen látszanak: a generátor és a lapok átírása (címsor külön, nagyobb betűs dobozba), vagy maradjanak így.
+
 # Módosításalapú szinkron (`server/docs/szinkron-modositasok-plan.md`, 2026-12-13)
 - Hiteles időmérés a rögzített készlettel (`Tests/Perf/sync-measure.mjs`, release build, előtte szólni); a forgalom fázisonként a `server/docs/szinkron-meresek-plan.md` naplóban van, az időadatok ott debug buildből valók.
 - A virtuális résztvevő (`virtual-client.mjs`) egy dobozt mozgat vagy gépel (`--type`): csoportos húzás (`grab`), átméretezés, törlés, új doboz, vonal és a lap mezői is kellenek a konvergencia-próbába és a mérésbe.
@@ -140,3 +143,6 @@ Közös fájlok / .web / lomtár – hátralévő (2026-11-23):
 
 # Google-bejelentkezés (`server/deploy/GOOGLE.md`)
 - Google-profilkép: Chrome-próba két felhasználóval a `projects/test/avatar` mappában (kérésre; a terv 5. fázisa).
+
+# Log
+* Log bejegyzések Markdown-formázása: megbeszélendő, hogy a későbbiekben kell-e.

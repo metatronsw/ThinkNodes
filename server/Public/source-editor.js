@@ -1,6 +1,6 @@
-// Markdown forrásszerkesztő HTML-oldalakra (a Log bejegyzései és hozzászólásai): egyetlen
-// réteg – maga a színezett szöveg szerkeszthető (`contenteditable`), nincs fölötte szövegmező. Egyenközű, egyforma betű,
-// a markdown-jelek színezve (Public/highlight/markdown.js), mint a vászon dobozainak szerkesztésekor (editor.js codeEdit).
+// Szövegszerkesztő HTML-oldalakra (a Log bejegyzései és hozzászólásai; a .md fájl külön ablaka): egyetlen réteg – maga a
+// szöveg szerkeszthető (`contenteditable`), nincs fölötte szövegmező. `markdown`: egyenközű betű, a markdown-jelek színezve
+// (Public/highlight/markdown.js; csak a .md fájlnál), nélküle sima szöveg.
 //
 // A szöveg egy helyen él: a böngésző a DOM-ot nem módosítja, minden bevitelt a `beforeinput` fog el, a szöveget mi írjuk
 // át, újraszínezzük, és a kurzort karakterpozíció szerint visszatesszük. Kivétel az összetett bevitel (holt billentyű,
@@ -10,14 +10,14 @@
 // `input` esemény), így a hívó ugyanúgy kezelheti, mint egy `<textarea>`-t.
 // `lines`: soronként rajzol (`<span class="code-line">`), és gépeléskor csak a megváltozott sorokat cseréli – nagy fájlhoz
 // (a .md külön ablaka, md-window.js), ahol a teljes tartalom újraírása leütésenként lassú volna.
-import {highlightHTML, highlightTokens, tokensHTML} from "./highlight/index.js?v=5";
+import {highlightTokens, tokensHTML} from "./highlight/index.js?v=5";
 
 // Visszavonási lista szerkesztőnként (`key`): a Log minden frissítéskor újraépíti az elemeket, a lista így megmarad.
 const histories = new Map();
 
-export function sourceEditor({value = "", key = "", label = "", placeholder = "", rows = 4, maxLength = Infinity, lines = false} = {}) {
+export function sourceEditor({value = "", key = "", label = "", placeholder = "", rows = 4, maxLength = Infinity, lines = false, markdown = false} = {}) {
   const el = document.createElement("pre");
-  el.className = "md-source source-editor";
+  el.className = markdown ? "md-source source-editor" : "source-editor";
   el.contentEditable = "plaintext-only";
   if (el.contentEditable !== "plaintext-only") el.contentEditable = "true";
   el.setAttribute("role", "textbox");
@@ -39,7 +39,7 @@ export function sourceEditor({value = "", key = "", label = "", placeholder = ""
   // `starts`: a sorok kezdete a szövegben – a kurzor helye így soron belül számolódik (nem az egész dokumentumon át).
   let shown = null, starts = [0];
   const renderLines = () => {
-    const tokens = highlightTokens(text, "md") ?? [], next = [];
+    const tokens = (markdown && highlightTokens(text, "md")) || [], next = [];
     starts = [];
     for (let start = 0; ;) {
       const end = text.indexOf("\n", start), stop = end < 0 ? text.length : end;
@@ -72,7 +72,7 @@ export function sourceEditor({value = "", key = "", label = "", placeholder = ""
     shown = next;
   };
   const render = () => {
-    if (lines) renderLines(); else el.innerHTML = highlightHTML(text, "md") + "\n";
+    if (lines) renderLines(); else el.innerHTML = tokensHTML(text, (markdown && highlightTokens(text, "md")) || []) + "\n";
     if (text) delete el.dataset.empty; else el.dataset.empty = "";
     history.text = text;
   };

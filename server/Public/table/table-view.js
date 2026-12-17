@@ -235,7 +235,7 @@ export function renderTableEditor(h, edit, {onExit = () => {}, focusGrid = false
     addEventListener("pointerup", up);
   };
 
-  const cellInput = () => lineField(h, {class: "tn-cell-input", value: draft, spellcheck: false, "aria-label": "Cella " + edit.activeName,
+  const cellInput = row => lineField(h, {class: "tn-cell-input", style: {"--tn-row": rowHeight(doc, row) + "px"}, value: draft, spellcheck: false, "aria-label": "Cella " + edit.activeName,
     onVnodeMounted: ({el}) => { el.focus({preventScroll: true}); el.setSelectionRange?.(el.value.length, el.value.length); },
     onInput: e => edit.setDraft(e.target.value), onPointerdown: e => e.stopPropagation()});
 
@@ -255,12 +255,15 @@ export function renderTableEditor(h, edit, {onExit = () => {}, focusGrid = false
       }}, [h("div", {class: "tn-col-inner"}, [
         h("span", {class: "tn-col-name"}, columnName(c)), h("span", {class: "tn-resize", title: "Oszlopszélesség"}),
       ])])));
-  const headRows = [h("tr", {key: "top", class: "tn-spacer", style: {height: top + "px"}})];
+  // Térköz-sor a ki nem rajzolt sorok helyén, csak ha van mit kihagyni: a keret nélküli első vagy utolsó sor az összevont keretből
+  // fél képpontot elvett, és szerkesztésbe lépéskor a táblázat ennyivel elmozdult (app.css .tn-spacer td).
+  const spacer = (key, height, columns) => height ? [h("tr", {key, class: ["tn-spacer", key], style: {height: height + "px"}}, [h("td", {colspan: columns})])] : [];
+  const headRows = spacer("top", top, 1);
 
   const bodyRows = [];
   // A sorok kulcsa a sorszám: görgetéskor a megmaradó sorok DOM-ja érintetlen marad, csak a belépő és kilépő sorok
   // jönnek létre, illetve tűnnek el. Kulcs nélkül minden látható cella tartalma kicserélődött (teljes újraelrendezés).
-  bodyRows.push(h("tr", {key: "top", class: "tn-spacer", style: {height: top + "px"}}));
+  bodyRows.push(...spacer("top", top, doc.size.cols));
   for (let r = first; r < last; r++) {
     headRows.push(h("tr", {key: r, style: {height: rowHeight(doc, r) + "px"}}, [h("th", {class: ["tn-rowhead", {selected: r >= sel.r0 && r <= sel.r1}],
       onPointerdown: e => { e.stopPropagation(); edit.selectRow(r, e.shiftKey); }}, String(r + 1))]));
@@ -277,13 +280,13 @@ export function renderTableEditor(h, edit, {onExit = () => {}, focusGrid = false
         style: cellStyle(style), title: cell?.fx ? "Rögzített érték (az eredeti képlet: " + cell.fx + ")" : undefined,
         onPointerdown: e => pressCell(e, r, c), onPointerenter: e => enterCell(e, r, c),
         onDblclick: e => { e.stopPropagation(); edit.select(r, c); edit.startDraft(); },
-      }, isActive && draft != null ? [cellInput()] : display(cell?.v, style.fmt)));
+      }, isActive && draft != null ? [cellInput(r)] : display(cell?.v, style.fmt)));
     }
     bodyRows.push(h("tr", rowHeight(doc, r) === defaultRowHeight ? {key: r} : {key: r, style: {height: rowHeight(doc, r) + "px"}}, cells));
   }
-  bodyRows.push(h("tr", {key: "bottom", class: "tn-spacer", style: {height: rest + "px"}}));
+  bodyRows.push(...spacer("bottom", rest, doc.size.cols));
   // A sávok alján / végén ráhagyás van, hogy a rács görgetősávja miatti többletet is követni tudják.
-  headRows.push(h("tr", {key: "bottom", class: "tn-spacer", style: {height: rest + headSlack + "px"}}));
+  headRows.push(...spacer("bottom", rest + headSlack, 1));
 
   const stop = e => e.stopPropagation();
   return h("div", {class: "tn-table-editor", tabindex: -1, "data-table-editor": "",

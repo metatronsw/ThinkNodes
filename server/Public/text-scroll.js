@@ -10,8 +10,7 @@ const lineHeight = 1.4, maxLines = 20000;
 const layouts = new WeakMap();
 
 function textPre(note) {
-  // A formázott nézet betűjével szerkesztett markdown (.md-styled) a formázott nézethez hasonlóan képpontban megy.
-  return note?.querySelector?.(":scope > pre.node-code, :scope > pre.node-plain:not(.md-styled)") ?? null;
+  return note?.querySelector?.(":scope > pre.node-code, :scope > pre.node-plain") ?? null;
 }
 
 function layout(note) {

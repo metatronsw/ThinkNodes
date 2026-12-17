@@ -16,8 +16,10 @@ package let staticSans = "system-ui, -apple-system, 'Segoe UI', Roboto, Helvetic
 /// 0,618 em, sormagasság 1,4 em). A kódé is név szerint megy: a `monospace` SVG-képben Safariban Courier, a lapon Menlo.
 package let staticPlainMono = "ui-monospace, SFMono-Regular, Menlo, monospace"
 /// A markdown kódrészleteinek betűje (generic monospace – Macen Menlo, 0,602 em).
-package let staticMono = "monospace"
 package let monoAdvance = 0.602, plainMonoAdvance = 0.618
+/// Az alapvonal a sor közepe alatt, a betűméret arányában (Chrome és Safari élő tartalmán mérve, 2026-12-17): a rendszerbetűé
+/// és az egyenközűé. A nyugalmi kép sorai így ott állnak, ahol a kijelölt doboz sorai.
+private let sansDrop = 0.375, monoDrop = 0.335
 /// A szöveg- és kódfájl sorának magassága: 1,4 em, egész képpontra lefelé kerekítve (app.css .node-code, .node-plain:
 /// `round(down, 1.4em, 1px)` – a Safari a tört sormagasságot egyébként is egészre vágja).
 package func monoLineHeight(_ size: Double) -> Double { max(1, (size * 1.4 + 0.0001).rounded(.down)) }
@@ -107,19 +109,9 @@ private struct TextDefaults {
     }
 }
 
-/// Egy `<text>` elem; a `runs` formázása (félkövér, dőlt, kód, link) `<tspan>`-ként. `defaults`: a csoport közös
-/// tulajdonságai (ezek kimaradnak).
-private func svgText(_ runs: [MarkdownRun], x: Double, y: Double, size: Double, color: String, weight: Int = 400,
-                     anchor: String = "start", family: String = staticSans, extra: String = "", defaults: TextDefaults? = nil) -> String {
-    let content = runs.map { run -> String in
-        var attributes = ""
-        if run.format.bold && weight < 700 { attributes += " font-weight=\"700\"" }
-        if run.format.italic { attributes += " font-style=\"italic\"" }
-        if run.format.code && family != staticMono { attributes += " font-family=\"\(staticMono)\"" }
-        let decoration = [run.format.link ? "underline" : nil, run.format.strike == true ? "line-through" : nil].compactMap { $0 }
-        if !decoration.isEmpty { attributes += " text-decoration=\"\(decoration.joined(separator: " "))\"" }
-        return attributes.isEmpty ? escaped(run.text) : "<tspan\(attributes)>\(escaped(run.text))</tspan>"
-    }.joined()
+/// Egy `<text>` elem; `defaults`: a csoport közös tulajdonságai (ezek kimaradnak).
+private func plainText(_ text: String, x: Double, y: Double, size: Double, color: String, weight: Int = 400,
+                       anchor: String = "start", family: String = staticSans, extra: String = "", defaults: TextDefaults? = nil) -> String {
     let anchorAttribute = anchor == "start" ? "" : " text-anchor=\"\(anchor)\""
     let weightAttribute = weight == 400 ? "" : " font-weight=\"\(weight)\""
     var shared = ""
@@ -127,12 +119,7 @@ private func svgText(_ runs: [MarkdownRun], x: Double, y: Double, size: Double, 
     if defaults?.size != size { shared += " font-size=\"\(n(size))\"" }
     if defaults?.color != color { shared += " fill=\"\(escaped(color))\"" }
     if defaults == nil { shared += " xml:space=\"preserve\"" }
-    return "<text x=\"\(n(x))\" y=\"\(n(y))\"\(shared)\(weightAttribute)\(anchorAttribute)\(extra)>\(content)</text>"
-}
-
-private func plainText(_ text: String, x: Double, y: Double, size: Double, color: String, weight: Int = 400,
-                       anchor: String = "start", family: String = staticSans, extra: String = "", defaults: TextDefaults? = nil) -> String {
-    svgText([MarkdownRun(text: text)], x: x, y: y, size: size, color: color, weight: weight, anchor: anchor, family: family, extra: extra, defaults: defaults)
+    return "<text x=\"\(n(x))\" y=\"\(n(y))\"\(shared)\(weightAttribute)\(anchorAttribute)\(extra)>\(escaped(text))</text>"
 }
 
 /// Felület-ikon (Public/icons.svg) a megadott helyen és méretben; az önálló SVG a szimbólumokat beágyazza (inlineIcons).
@@ -159,7 +146,7 @@ private func measured(_ text: String, size: Double, weight: Int = 400) -> Double
 
 /// Sima szöveg egy sora a kirajzoláshoz (a doboz megjegyzése).
 private struct StaticLine {
-    package var runs: [MarkdownRun]
+    package var text: String
     package var size: Double
     package var top: Double
     package var height: Double
@@ -169,7 +156,7 @@ private struct StaticLine {
 private func plainLinesSVG(_ lines: [StaticLine], left: Double, top: Double, width: Double, align: LabelAlignment, color: String) -> String {
     let defaults = TextDefaults(family: staticSans, size: lines.first?.size ?? 13, color: color)
     var texts = ""
-    for line in lines where !line.runs.isEmpty {
+    for line in lines where !line.text.isEmpty {
         let baseline = top + line.top + line.height / 2 + line.size * 0.35
         let (x, anchor): (Double, String)
         switch align {
@@ -177,7 +164,7 @@ private func plainLinesSVG(_ lines: [StaticLine], left: Double, top: Double, wid
         case .center: (x, anchor) = (left + width / 2, "middle")
         case .right: (x, anchor) = (left + width, "end")
         }
-        texts += svgText(line.runs, x: x, y: baseline, size: line.size, color: color, anchor: anchor, defaults: defaults)
+        texts += plainText(line.text, x: x, y: baseline, size: line.size, color: color, anchor: anchor, defaults: defaults)
     }
     return defaults.group(texts)
 }
@@ -214,17 +201,19 @@ private struct GitHubRun {
 /// 1,5-ös sorköz, blokkok alatt 16 px, címsor 24 / 16 px, h1–h2 alatt vonal, lista 2em behúzással, idézet bal sávval,
 /// kódblokk háttérrel és a ThinkHighlight színeivel, táblázat kerettel és sávozással. A betűszélesség becsült (sansLetter).
 /// Az eredmény elemei a tartalom tetejétől mért helyükkel; a hívó a látható részt válogatja ki (görgetés).
-/// `hardBreaks`: a sima sortörés új sor (a doboz saját szövege, mint a szerkesztő `breaks` nézete). `pitch`: füzetlap
+/// `pitch`: füzetlap
 /// (app.css .paper-notebook .md-github) – minden blokk a vonalazás sorközére kerül, a sor a vonalon áll.
 /// `imageAddress`: a csak képekből álló bekezdés képei valódi képként (`<image class="md-image">`, a teljes szélességben,
 /// 16:9-es, legfeljebb 400 px magas helyen, arányosan beleillesztve – a kép saját mérete itt nem ismert); a hívó adja a kép
 /// címét a forrásbeli hivatkozásából (nil: a kép marad az alt szövegével). Nélküle minden kép az alt szövegével látszik.
 package func githubMarkdownSVG(_ source: String, left: Double, top: Double, width: Double, ink: String, surface: String?, base: Double = 14,
-                               hardBreaks: Bool = false, pitch: Double? = nil, imageAddress: ((String) -> String?)? = nil)
+                               pitch: Double? = nil, imageAddress: ((String) -> String?)? = nil)
     -> (pieces: [(top: Double, bottom: Double, svg: String)], height: Double) {
     let paper = surface ?? "#ffffff"
     let lineColor = mixedColor(ink, 0.18, paper) ?? ink, soft = mixedColor(ink, 0.07, paper) ?? paper
     let dim = mixedColor(ink, 0.65, paper) ?? ink, linkColor = oklabMix(ink, 0.35, "#0969da") ?? ink
+    // Listabehúzás (2em), az idézet vonala (.25em) és belső margója (1em), app.css .md-github.
+    let indent = 2 * base, bar = base * 0.25
     let lineHeight = pitch.map { $0 / base } ?? 1.5, codeSize = pitch == nil ? base * 0.85 : base
     var pieces: [(top: Double, bottom: Double, svg: String)] = []
     var y = 0.0, pending = 0.0, started = false
@@ -253,7 +242,7 @@ package func githubMarkdownSVG(_ source: String, left: Double, top: Double, widt
             switch cmark_node_get_type(child) {
             case CMARK_NODE_TEXT: run.text = text(child); result.append(run)
             case CMARK_NODE_CODE: run.text = text(child); run.code = true; result.append(run)
-            case CMARK_NODE_SOFTBREAK: run.text = hardBreaks ? "\n" : " "; result.append(run)
+            case CMARK_NODE_SOFTBREAK: run.text = " "; result.append(run)
             case CMARK_NODE_LINEBREAK: run.text = "\n"; result.append(run)
             case CMARK_NODE_EMPH: run.italic = true; result += inlines(child, run)
             case CMARK_NODE_STRONG: run.bold = true; result += inlines(child, run)
@@ -274,7 +263,8 @@ package func githubMarkdownSVG(_ source: String, left: Double, top: Double, widt
     }
     func runSize(_ run: GitHubRun, _ size: Double) -> Double { run.code ? size * 0.85 : run.sup ? size * 0.75 : size }
     func letter(_ character: Character, _ run: GitHubRun, _ size: Double, _ weight: Int) -> Double {
-        run.code ? runSize(run, size) * monoAdvance : sansLetter(character, weight: run.bold ? 700 : weight) * runSize(run, size)
+        let size = runSize(run, size), weight = run.bold ? 700 : weight
+        return run.code ? size * plainMonoAdvance : (sansLetter(character, weight: weight) + sansTracking(size: size, weight: weight)) * size
     }
     /// Tördelés (white-space: normal): szavanként, a túl hosszú szó betűnként; a `\n` sortörés. A sorok darabjai a
     /// kezdő helyükkel (a beágyazott kód két oldalán .4em belső margó).
@@ -340,14 +330,16 @@ package func githubMarkdownSVG(_ source: String, left: Double, top: Double, widt
     /// Egy sor SVG-je: minden darab a saját helyén (`x`), a beágyazott kód háttérrel.
     func lineSVG(_ line: [(run: GitHubRun, x: Double)], x: Double, baseline: Double, size: Double, weight: Int, color: String) -> String {
         var backgrounds = "", spans = ""
-        for (run, offset) in line {
+        for (index, (run, offset)) in line.enumerated() {
             let size = runSize(run, size)
-            var attributes = " x=\"\(n(x + offset))\""
+            // Saját hely csak a sor elején és a beágyazott kód körül (a háttere miatt): a többi szakasz az előző végén
+            // folytatódik, így a becsült és a valódi betűszélesség eltérése nem hagy rést a félkövér szó előtt és után.
+            var attributes = index == 0 || run.code || line[index - 1].run.code ? " x=\"\(n(x + offset))\"" : ""
             if run.bold && weight < 700 { attributes += " font-weight=\"700\"" }
             if run.italic || run.image { attributes += " font-style=\"italic\"" }
             if run.code {
-                attributes += " font-family=\"\(staticMono)\" font-size=\"\(n(size))\""
-                let width = Double(run.text.count) * size * monoAdvance
+                attributes += " font-family=\"\(staticPlainMono)\" font-size=\"\(n(size))\""
+                let width = Double(run.text.count) * size * plainMonoAdvance
                 backgrounds += "<rect x=\"\(n(x + offset - size * 0.4))\" y=\"\(n(baseline - size * 1.05))\" width=\"\(n(width + size * 0.8))\" height=\"\(n(size * 1.45))\" rx=\"6\" fill=\"\(soft)\"/>"
             }
             if run.sup { attributes += " font-size=\"\(n(size))\" dy=\"\(n(-size * 0.5))\"" }
@@ -364,7 +356,7 @@ package func githubMarkdownSVG(_ source: String, left: Double, top: Double, widt
         let lines = wrap(runs, limit: max(10, width), size: size, weight: weight)
         for (index, line) in lines.enumerated() {
             // Füzetlapon a sor alja a vonalon (a nagyobb címsor is az utolsó sorköze vonalán áll).
-            let baseline = pitch.map { y + step - $0 / 2 + base * 0.35 } ?? y + step / 2 + size * 0.35
+            let baseline = pitch.map { y + step - $0 / 2 + base * 0.35 } ?? y + step / 2 + size * sansDrop
             var svg = lineSVG(line, x: x, baseline: baseline, size: size, weight: weight, color: color)
             if index == 0, let marker { svg = marker(baseline) + svg }
             pieces.append((y, y + step, svg))
@@ -454,16 +446,16 @@ package func githubMarkdownSVG(_ source: String, left: Double, top: Double, widt
                     pieces.append((y, y + pitch, "<rect x=\"\(n(x))\" y=\"\(n(y + pitch / 2 - 0.5))\" width=\"\(n(width))\" height=\"1\" fill=\"\(escaped(color))\" fill-opacity=\"0.35\"/>"))
                     y += pitch
                 } else {
-                    pieces.append((y, y + 3.5, "<rect x=\"\(n(x))\" y=\"\(n(y))\" width=\"\(n(width))\" height=\"3.5\" fill=\"\(escaped(lineColor))\"/>"))
-                    y += 3.5
+                    pieces.append((y, y + bar, "<rect x=\"\(n(x))\" y=\"\(n(y))\" width=\"\(n(width))\" height=\"\(n(bar))\" fill=\"\(escaped(lineColor))\"/>"))
+                    y += bar
                 }
                 pending = 24
             case CMARK_NODE_BLOCK_QUOTE:
                 open(0)
                 let start = y
                 pending = -1
-                blocks(children(node), x: x + 3.5 + 14, width: width - 3.5 - 28, color: dim, tight: false, listDepth: listDepth)
-                pieces.append((start, y, "<rect x=\"\(n(x))\" y=\"\(n(start))\" width=\"3.5\" height=\"\(n(max(0, y - start)))\" fill=\"\(escaped(lineColor))\"/>"))
+                blocks(children(node), x: x + bar + base, width: width - bar - 2 * base, color: dim, tight: false, listDepth: listDepth)
+                pieces.append((start, y, "<rect x=\"\(n(x))\" y=\"\(n(start))\" width=\"\(n(bar))\" height=\"\(n(max(0, y - start)))\" fill=\"\(escaped(lineColor))\"/>"))
                 pending = 16
             case CMARK_NODE_LIST:
                 open(listDepth > 0 ? 0 : 0)
@@ -471,8 +463,8 @@ package func githubMarkdownSVG(_ source: String, left: Double, top: Double, widt
                 let listTight = cmark_node_get_list_tight(node) != 0
                 var number = Int(cmark_node_get_list_start(node))
                 for (index, item) in children(node).enumerated() {
-                    if index > 0 { y = snap(y + (pitch == nil ? max(pending, 3.5) : 0)); pending = 0 }
-                    let contentX = x + 28
+                    if index > 0 { y = snap(y + (pitch == nil ? max(pending, base * 0.25) : 0)); pending = 0 }
+                    let contentX = x + indent
                     let task = typeName(item) == "tasklist"
                     let label = String(number)
                     let size = base, depth = listDepth
@@ -496,10 +488,10 @@ package func githubMarkdownSVG(_ source: String, left: Double, top: Double, widt
                     }
                     let itemStart = y
                     pending = -1
-                    blocks(children(item), x: contentX, width: width - 28, color: color, tight: listTight, listDepth: listDepth + 1)
+                    blocks(children(item), x: contentX, width: width - indent, color: color, tight: listTight, listDepth: listDepth + 1)
                     if let leftover = marker {
                         // Üres listaelem: a jel egy sor magasságában.
-                        pieces.append((itemStart, itemStart + base * lineHeight, leftover(itemStart + base * lineHeight / 2 + base * 0.35)))
+                        pieces.append((itemStart, itemStart + base * lineHeight, leftover(itemStart + base * lineHeight / 2 + base * sansDrop)))
                         y = max(y, itemStart + base * lineHeight)
                         marker = nil
                     }
@@ -533,22 +525,25 @@ package func githubMarkdownSVG(_ source: String, left: Double, top: Double, widt
         }
         var widths = [Double](repeating: 0, count: max(columns, 1))
         for row in rows { for (index, cell) in row.cells.enumerated() where index < widths.count { widths[index] = max(widths[index], measure(cell, row.header ? 600 : 400)) } }
-        let rowHeight = pitch ?? base * lineHeight + 12
+        // Cellánként 1 px keret is (összevonva: a szomszéddal közös).
+        let line = pitch == nil ? 1.0 : 0, cellPad = 26 + line
+        let rowHeight = pitch ?? base * lineHeight + 12 + line
         var body = 0
         for row in rows {
             var cellX = x
             var svg = ""
-            if !row.header { body += 1; if body % 2 == 0 { svg += "<rect x=\"\(n(x))\" y=\"\(n(y))\" width=\"\(n(widths.reduce(0) { $0 + $1 + 26 }))\" height=\"\(n(rowHeight))\" fill=\"\(soft)\"/>" } }
+            if !row.header { body += 1; if body % 2 == 0 { svg += "<rect x=\"\(n(x))\" y=\"\(n(y))\" width=\"\(n(widths.reduce(0) { $0 + $1 + cellPad }))\" height=\"\(n(rowHeight))\" fill=\"\(soft)\"/>" } }
             for index in 0..<widths.count {
-                let cellWidth = widths[index] + 26
+                let cellWidth = widths[index] + cellPad
                 svg += "<rect x=\"\(n(cellX + 0.5))\" y=\"\(n(y + 0.5))\" width=\"\(n(cellWidth))\" height=\"\(n(rowHeight))\" fill=\"none\" stroke=\"\(escaped(lineColor))\"/>"
                 if index < row.cells.count {
                     let runs = row.cells[index], weight = row.header ? 600 : 400
                     let used = measure(runs, weight)
                     let align = alignments.map { Character(UnicodeScalar($0[index])) } ?? "l"
-                    let start = align == "r" ? cellX + 13 + widths[index] - used : align == "c" ? cellX + 13 + (widths[index] - used) / 2 : cellX + 13
-                    let line = wrap(runs, limit: .infinity, size: base, weight: weight).first ?? []
-                    svg += lineSVG(line, x: start, baseline: y + rowHeight / 2 + base * 0.35, size: base, weight: weight, color: color)
+                    let cellLeft = cellX + 13 + line
+                    let start = align == "r" ? cellLeft + widths[index] - used : align == "c" ? cellLeft + (widths[index] - used) / 2 : cellLeft
+                    let row = wrap(runs, limit: .infinity, size: base, weight: weight).first ?? []
+                    svg += lineSVG(row, x: start, baseline: y + (pitch == nil ? 0.5 + rowHeight / 2 + base * sansDrop : rowHeight / 2 + base * 0.35), size: base, weight: weight, color: color)
                 }
                 cellX += cellWidth
             }
@@ -621,10 +616,10 @@ private func plainCommentLayout(_ text: String, width: Double) -> (lines: [Stati
     let size = 13.0, step = size * 1.35
     var lines: [StaticLine] = [], cursor = 0.0
     for source in text.components(separatedBy: "\n") {
-        let runs = [MarkdownRun(text: source.split(separator: " ", omittingEmptySubsequences: true).joined(separator: " "))]
-        let rows = wrapMarkdown(runs, limit: max(10, width), width: { letter, _ in sansLetter(letter) * size })
-        for row in rows.isEmpty ? [(pieces: [MarkdownRun](), wrapped: false, width: 0.0)] : rows {
-            lines.append(StaticLine(runs: row.pieces, size: size, top: cursor, height: step))
+        let words = source.split(separator: " ", omittingEmptySubsequences: true).joined(separator: " ")
+        let rows = wrapText(words, limit: max(10, width), width: { sansLetter($0) * size }).map(\.text)
+        for row in rows.isEmpty ? [""] : rows {
+            lines.append(StaticLine(text: row, size: size, top: cursor, height: step))
             cursor += step
         }
     }
@@ -788,12 +783,13 @@ private func gridSVG(_ grid: Grid, ink: String, paper: String?, view: (x: Double
             let weight = cell.bold ? 700 : header ? 650 : 400
             let text = grid.ellipsis ? fitted(cell.text, size: grid.font, available: w - 13, weight: weight) : cell.text
             guard !text.isEmpty else { continue }
-            let tx = cell.anchor == "end" ? x + w - 6.5 : cell.anchor == "middle" ? x + w / 2 : x + 6.5
+            // A cella fél képponttal beljebb van (összevont keretek: a rácsvonal közepétől), mint a böngésző táblázatában.
+            let tx = cell.anchor == "end" ? x + w - 6 : cell.anchor == "middle" ? x + w / 2 + 0.5 : x + 7
             var extra = ""
             if cell.italic { extra += " font-style=\"italic\"" }
             let decorations = [cell.underline ? "underline" : nil, cell.strike ? "line-through" : nil].compactMap { $0 }
             if !decorations.isEmpty { extra += " text-decoration=\"\(decorations.joined(separator: " "))\"" }
-            texts[c] += plainText(text, x: tx, y: y + h / 2 + grid.font * 0.35, size: grid.font, color: cell.color ?? ink, weight: weight, anchor: cell.anchor,
+            texts[c] += plainText(text, x: tx, y: y + h / 2 + 0.5 + grid.font * sansDrop, size: grid.font, color: cell.color ?? ink, weight: weight, anchor: cell.anchor,
                                   extra: extra, defaults: textDefaults)
         }
     }
@@ -823,7 +819,7 @@ private func gridSVG(_ grid: Grid, ink: String, paper: String?, view: (x: Double
     var clipped = ""
     for c in firstCol...lastCol where !texts[c].isEmpty {
         let clip = "\(gridID)-c\(c)"
-        clipped += "<clipPath id=\"\(clip)\"><rect x=\"\(n(xs[c] + 1))\" y=\"\(n(ys[firstRow]))\" width=\"\(n(max(0, grid.widths[c] - 1)))\" height=\"\(n(ys[lastRow + 1] - ys[firstRow]))\"/></clipPath><g clip-path=\"url(#\(clip))\">\(texts[c])</g>"
+        clipped += "<clipPath id=\"\(clip)\"><rect x=\"\(n(xs[c] + 1))\" y=\"\(n(ys[firstRow]))\" width=\"\(n(max(0, grid.widths[c] - 1)))\" height=\"\(n(ys[lastRow + 1] - ys[firstRow]))\"/></clipPath><g clip-path=\"url(#\(clip))\" style=\"font-variant-numeric:tabular-nums\">\(texts[c])</g>"
     }
     return fills + lines + borders + textDefaults.group(clipped) + (lastRow == grid.heights.count - 1 ? moreRows(grid, ink: ink, ys: ys) : "")
 }
@@ -965,7 +961,7 @@ private func monoTextSVG(_ text: String, ext: String, colored: Bool, left: Doubl
                 piece.append(line[at])
             }
             flush()
-            let baseline = top + y + lineHeight / 2 + size * 0.35
+            let baseline = top + y + lineHeight / 2 + size * monoDrop
             output += "<text x=\"\(n(left))\" y=\"\(n(baseline))\">\(spans)</text>"
         }
         lineStart = index + 1
@@ -986,26 +982,37 @@ package enum StaticRest {
     /// Csak a doboz tartalma: a felület (árnyék, kitöltés), a keret, a fájlnév és a megjegyzés nélkül. A szerkesztő ezeket
     /// maga rajzolja, a kép a tartalom helyére kerül (a kettőzött, áttetsző felület sötétítene, a keret kettőződne).
     @TaskLocal package static var contentOnly = false
+    /// A néző böngészője a HTML-tartalmat ennyiszeres nagyításban rajzolja és visszakicsinyíti (font-zoom.js `fontZoom`: a Safari
+    /// legkisebb betűmérete ellen); a .md doboz képe is így készül, hogy a kerekítései a kijelölt dobozéval azonosak legyenek.
+    /// Negatív: csak a kijelző felbontása (Chrome, Retina: a sorok helye fél képpontra kerekül), a betűköz javítása nélkül.
+    @TaskLocal package static var fontZoom = 1
 }
 
-/// Görgetősáv a tartalom területén (`area`: a görgethető elem, `total`: a teljes tartalom, `scroll`: a görgetés helye).
+/// A görgetősáv hüvelyke legalább ekkora (own-scroll.js `shortest`, app.css ::-webkit-scrollbar-thumb).
+private let scrollThumbMinimum = 50.0
+
+/// Görgetősáv a tartalom területén (`area`: a görgethető elem, `total`: a teljes tartalom – 0: abban az
+/// irányban nem görgethető –, `scroll`: a görgetés helye).
 private func staticScrollbars(area: (x: Double, y: Double, width: Double, height: Double), total: (width: Double, height: Double),
                               scroll: (x: Double, y: Double), ink: String) -> String {
-    let vertical = total.height > area.height + 1, horizontal = total.width > area.width + 1
-    guard vertical || horizontal, area.width > 30, area.height > 30 else { return "" }
     let track = 11.0, inset = 2.0, color = "fill=\"\(escaped(ink))\" fill-opacity=\"0.45\""
+    var vertical = total.height > area.height + 0.5
+    let horizontal = total.width > area.width - (vertical ? track : 0) + 0.5
+    if horizontal && !vertical { vertical = total.height > area.height - track + 0.5 }
+    guard vertical || horizontal, area.width > 30, area.height > 30 else { return "" }
+    // A hüvelyk hossza és helye (own-scroll.js measure): `length` a látható rész, `total` a teljes tartalom.
+    func thumb(_ length: Double, _ total: Double, _ scroll: Double) -> (size: Double, at: Double) {
+        let size = min(length, max(scrollThumbMinimum, length * length / total))
+        return (size, total > length ? (length - size) * min(1, max(0, scroll / (total - length))) : 0)
+    }
     var output = ""
     if vertical {
-        let length = area.height - (horizontal ? track : 0)
-        let thumb = max(18, length * area.height / total.height), room = total.height - area.height
-        let at = room > 0 ? (length - thumb) * min(1, max(0, scroll.y / room)) : 0
-        output += "<rect x=\"\(n(area.x + area.width - track + inset))\" y=\"\(n(area.y + at))\" width=\"\(n(track - 2 * inset))\" height=\"\(n(thumb))\" rx=\"4\" \(color)/>"
+        let bar = thumb(area.height - (horizontal ? track : 0), total.height, scroll.y)
+        output += "<rect x=\"\(n(area.x + area.width - track + inset))\" y=\"\(n(area.y + bar.at + inset))\" width=\"\(n(track - 2 * inset))\" height=\"\(n(bar.size - 2 * inset))\" rx=\"4\" \(color)/>"
     }
     if horizontal {
-        let length = area.width - (vertical ? track : 0)
-        let thumb = max(18, length * area.width / total.width), room = total.width - area.width
-        let at = room > 0 ? (length - thumb) * min(1, max(0, scroll.x / room)) : 0
-        output += "<rect x=\"\(n(area.x + at))\" y=\"\(n(area.y + area.height - track + inset))\" width=\"\(n(thumb))\" height=\"\(n(track - 2 * inset))\" rx=\"4\" \(color)/>"
+        let bar = thumb(area.width - (vertical ? track : 0), total.width, scroll.x)
+        output += "<rect x=\"\(n(area.x + bar.at + inset))\" y=\"\(n(area.y + area.height - track + inset))\" width=\"\(n(bar.size - 2 * inset))\" height=\"\(n(track - 2 * inset))\" rx=\"4\" \(color)/>"
     }
     return "<g class=\"rest-scrollbars\">" + output + "</g>"
 }
@@ -1023,7 +1030,7 @@ private func monoScrolled(_ text: String, ext: String, colored: Bool, width: Dou
         for line in text.split(separator: "\n", omittingEmptySubsequences: false) { rows += max(1, monoRows(monoLine(ArraySlice(Array(line))), columns: columns).count) }
         let full = Double(rows) * lineHeight
         let wanted = monoReaderY(text, columns: columns, lineHeight: lineHeight, unit: unit, y: max(0, scroll), top: pad)
-        let sy = max(0, min(wanted, full + 2 * pad - room))
+        let sy = halfPixel(max(0, min(wanted, full + 2 * pad - room)))
         let mono = monoTextSVG(text, ext: ext, colored: colored, left: 0, top: 0, width: width, size: size, lineHeight: lineHeight, ink: ink,
                                from: sy - pad, to: sy - pad + room, family: family, advance: advance)
         return (mono.svg, full, sy)
@@ -1032,11 +1039,63 @@ private func monoScrolled(_ text: String, ext: String, colored: Bool, width: Dou
     return wide.height + 2 * pad > room + 0.5 ? draw(max(10, width - noteScrollbar)) : wide
 }
 
+/// A görgetés fél képpontra kerekítve, mint az élő jegyzetben (editor.js applyScroll): a böngésző sem tárol finomabbat.
+private func halfPixel(_ value: Double) -> Double { (value * 2).rounded() / 2 }
+
 /// A képdoboz képének címe a rajzban: JPEG-nél a megjelenítési változat (`display=1`). Az előnézet beágyazója
 /// (Model.swift `picturesLocked`) ugyanezt a címet keresi, ezért a kettő csak együtt változhat.
 package func pictureAddress(_ file: CanvasFile, url: String) -> String {
     !file.isCommon && url.hasPrefix("/api/attachment") && [".jpg", ".jpeg"].contains(where: file.asset.lowercased().hasSuffix)
         ? url + "&display=1" : url
+}
+
+/// A .md fájldoboz nyugalmi képe a szerkesztőben: ugyanaz a HTML és CSS (app.css `md-kép` szakaszai), mint az élő, kijelölt dobozé,
+/// `<foreignObject>`-ben – a képet a böngésző tördeli, így a kijelölés és a szerkesztés semmit sem mozdít el. (A letöltött SVG és a
+/// bélyegkép marad a tiszta SVG-s githubMarkdownSVG: ott nem lehet HTML.) A görgetési hely szkript nélkül: a tartalom a
+/// görgetés helyéhez igazodik (scroll-snap, negatív scroll-margin). Pozicionált elem nem lehet benne (a Safari rossz helyre rajzolná). A képek a nyugalmi képben nem látszanak (SVG-kép nem tölthet be mást), a helyük megmarad.
+enum MarkdownRest {
+    /// A betűköz javítása a nagyított rétegben: méret → ezred-em (font-zoom.js `spacing`, `letterFixes` párja).
+    static let spacing: [(size: Double, fix: Double)] = [(9, 43), (10, 34.1), (11, 17.6), (11.7, 2.9), (12, -2.9), (13, -14.1), (14, -24.4), (15, -28.8),
+        (16, -32.2), (17, -36.7), (18, -34.6), (20, -31.7), (22, -20), (24, -4.4), (26, 2), (28, 8.3), (32, 9.3)]
+    static func letterFix(_ size: Double) -> Double {
+        guard let next = spacing.firstIndex(where: { $0.size >= size }) else { return spacing.last!.fix }
+        if next == 0 { return spacing[0].fix }
+        let (a, b) = (spacing[next - 1], spacing[next])
+        return a.fix + (b.fix - a.fix) * (size - a.size) / (b.size - a.size)
+    }
+    private static func letterFixes(_ size: Double) -> String {
+        ([("", 1.0), ("-table", 0.9)] + [2, 1.5, 1.25, 1, 0.875, 0.85].enumerated().map { ("-h\($0.offset + 1)", $0.element) }).map { name, scale in
+            ";--ls\(name):" + String(format: "%.4f", locale: Locale(identifier: "en_US_POSIX"), letterFix(size * scale) / 1000) + "em;--opsz\(name):\"opsz\" \(n(min(28, max(17, size * scale))))"
+        }.joined()
+    }
+    private static let style: String = {
+        let url = URL(fileURLWithPath: RenderResources.publicDirectory).appendingPathComponent("app.css")
+        let css = (try? String(contentsOf: url, encoding: .utf8)) ?? ""
+        let parts = css.components(separatedBy: "/* md-kép */").dropFirst().map { $0.components(separatedBy: "/* md-kép vége */")[0] }
+        let rules = parts.joined().replacingOccurrences(of: #"/\*[\s\S]*?\*/"#, with: "", options: .regularExpression)
+        return "*{box-sizing:border-box}h1,h2,p{margin-top:0}a{text-decoration:none}img{visibility:hidden}" + rules
+            + ".node-note{overflow:auto;width:100%;height:100%}"
+    }()
+    static func box(_ source: String, x: Double, y: Double, width: Double, height: Double, fontSize: Double, ink: String, surface: String?,
+                    justified: Bool, rule: String?, dark: Bool, scroll: Double) -> String {
+        // A cmark kimenete az SVG-ben XML: az érték nélküli attribútumok és a nem megengedett vezérlőkarakterek itt igazodnak.
+        var html = githubMarkdownHTML(source)
+        for name in ["data-footnote-ref", "data-footnotes", "data-footnote-backref"] {
+            html = html.replacingOccurrences(of: " " + name + ">", with: ">").replacingOccurrences(of: " " + name + " ", with: " ")
+        }
+        html.unicodeScalars.removeAll { ($0.value < 0x20 && $0 != "\n" && $0 != "\t" && $0 != "\r") || $0.value == 0xFFFE || $0.value == 0xFFFF }
+        let padding = rule == nil ? 8.0 : 10.0
+        var look = "color:\(ink);font-size:\(n(fontSize))px;color-scheme:\(dark ? "dark" : "light")"
+        if let surface { look += ";--tn-paper:\(surface)" }
+        if let rule { look += ";--paper-rule:\(rule)" }
+        if scroll > 0 { look += ";scroll-snap-type:y mandatory" }
+        let from = scroll > 0 ? " style=\"scroll-snap-align:start;scroll-margin-top:\(n(padding - scroll))px\"" : ""
+        let zoom = Double(max(1, abs(StaticRest.fontZoom)))
+        if StaticRest.fontZoom > 1 { look += letterFixes(fontSize) }
+        return "<style>" + escaped(style) + "</style><g transform=\"translate(\(n(x)) \(n(y))) scale(\(1 / zoom))\"><foreignObject width=\"\(n(width * zoom))\" height=\"\(n(height * zoom))\">"
+            + "<div xmlns=\"http://www.w3.org/1999/xhtml\" class=\"node-html node-file\(rule == nil ? "" : " paper-notebook")\" style=\"zoom:\(n(zoom));width:\(n(width))px;height:\(n(height))px\"><div class=\"node-note\" style=\"\(escaped(look))\">"
+            + "<div class=\"formatted-text md-github\(justified ? " justified-text" : "")\"\(from)>" + html + "</div></div></div></foreignObject></g>"
+    }
 }
 
 package func staticFileBox(_ node: Idea, file: CanvasFile, url: String, download: String, text: String?, chrome: String, framed: String,
@@ -1148,30 +1207,40 @@ package func staticFileBox(_ node: Idea, file: CanvasFile, url: String, download
                                         family: staticPlainMono, advance: plainMonoAdvance)
                 shown.y = mono.scroll
                 body = "<g transform=\"translate(\(n(box.x + pad.left)) \(n(box.y + pad.top - mono.scroll)))\">" + mono.svg + "</g>"
-                total = (box.width, mono.height + pad.top + pad.bottom)
+                total = (0, mono.height + pad.top + pad.bottom)
             default:
-                if ext == "md" || ext == "markdown" {
+                let markdown = ext == "md" || ext == "markdown"
+                if markdown && node.rawText != true && StaticRest.contentOnly && StaticRest.scrollbars {
+                    output += MarkdownRest.box(preview, x: box.x, y: box.y, width: box.width, height: box.height, fontSize: fontSize, ink: ink, surface: surface,
+                                               justified: node.justified == true, rule: notebook ? graphics?.paper?.rule ?? "#9cc3e6" : nil, dark: darkPage, scroll: scroll.y)
+                } else if markdown && node.rawText != true {
                     // GitHub-nézet (a szerkesztő és a megtekintő .md-github nézetének tiszta SVG-s párja); füzetlapon is.
-                    let sy = max(0, scroll.y)
-                    let layout = githubMarkdownSVG(preview, left: box.x + pad.left, top: box.y + pad.top, width: inner.width, ink: ink, surface: surface, base: fontSize,
-                                                   pitch: notebook ? 1.6 * fontSize : nil, imageAddress: { markdownImageAddress($0, beside: url) })
+                    func draw(_ width: Double) -> (pieces: [(top: Double, bottom: Double, svg: String)], height: Double) {
+                        githubMarkdownSVG(preview, left: box.x + pad.left, top: box.y + pad.top, width: width, ink: ink, surface: surface, base: fontSize,
+                                          pitch: notebook ? 1.6 * fontSize : nil, imageAddress: { markdownImageAddress($0, beside: url) })
+                    }
+                    // Ha a szöveg nem fér el, a görgetősáv elveszi a helyét (keskenyebb tördelés), mint az élő jegyzetben.
+                    var layout = draw(inner.width)
+                    if layout.height + pad.top + pad.bottom > box.height + 0.5 { layout = draw(max(10, inner.width - noteScrollbar)) }
+                    let sy = halfPixel(clamp(layout.height + pad.top + pad.bottom, box.height, scroll.y))
+                    shown.y = sy
                     let visible = layout.pieces.filter { $0.bottom > sy - pad.top && $0.top < sy + box.height }
                     body = "<g transform=\"translate(0 \(n(-sy)))\">" + visible.map(\.svg).joined() + "</g>"
-                    total = (box.width, layout.height + pad.top + pad.bottom)
+                    total = (0, layout.height + pad.top + pad.bottom)
                 } else {
                     let size = (notebook ? 1 : 0.92) * fontSize, step = notebook ? size * 1.6 : monoLineHeight(size)
-                    let mono = monoScrolled(preview, ext: ext, colored: false, width: inner.width, size: size, lineHeight: step,
+                    let mono = monoScrolled(preview, ext: markdown ? "md" : ext, colored: markdown, width: inner.width, size: size, lineHeight: step,
                                             unit: fontSize * (notebook ? 1 : 0.92) * 1.4, scroll: scroll.y, pad: pad.top, room: box.height, ink: ink,
                                             family: staticPlainMono, advance: plainMonoAdvance)
                     shown.y = mono.scroll
                     body = "<g transform=\"translate(\(n(box.x + pad.left)) \(n(box.y + pad.top - mono.scroll)))\">" + mono.svg + "</g>"
-                    total = (box.width, mono.height + pad.top + pad.bottom)
+                    total = (0, mono.height + pad.top + pad.bottom)
                 }
             }
         } else {
             body = plainText("…", x: box.x + pad.left, y: box.y + pad.top + 14, size: fontSize, color: ink, extra: " fill-opacity=\"0.6\"")
         }
-        if notebook {
+        if notebook, !body.isEmpty {
             // Füzetlap: a sorvonalak a jegyzet tartalomterületén (app.css .paper-notebook .node-note).
             let pitch = 1.6 * fontSize, rule = graphics?.paper?.rule ?? "#9cc3e6"
             var d = "", y = box.y + pad.top + 2.5 + 0.36 * fontSize - pitch / 2 + pitch - 0.5 - max(0, scroll.y).truncatingRemainder(dividingBy: pitch)
@@ -1683,7 +1752,25 @@ package func sansLetter(_ letter: Character, weight: Int = 400) -> Double {
     return (t <= 2.0 / 3 ? Double(a) + (Double(b) - Double(a)) * t * 1.5 : Double(b) + (Double(c) - Double(b)) * (t - 2.0 / 3) * 3) / 1000
 }
 
+/// A rendszerbetű betűköze a mérettől függ (SF Pro optikai mérete): a 12 px-es táblázathoz képest betűnként ennyi
+/// ezredem (Chrome-ban mérve, 2026-12-17; `regular`: 400, `bold`: 700). Nélküle a címsor és a félkövér szó után álló
+/// szöveg a nyugalmi képen arrébb kerülne, mint a kijelölt dobozban.
+private let sansSpacing: [(size: Double, regular: Double, bold: Double)] = [
+    (10, 10, 10), (11, 4.2, 4.2), (12, -1.7, -1.7), (13, -7.5, -7.6), (14, -12.4, -12.5), (15, -17.3, -17.4), (16, -21.2, -21.3),
+    (17, -27.1, -27.1), (18, -29, -28.6), (20, -38.7, -36.8), (22, -45.8, -41.5), (24, -49, -42.2), (26, -49.2, -41.6), (28, -49.4, -40.9),
+    (32, -50.4, -41.9), (40, -53.8, -45.3), (64, -59.7, -51.2)
+]
+package func sansTracking(size: Double, weight: Int = 400) -> Double {
+    let t = Double(max(400, min(700, weight)) - 400) / 300
+    func at(_ entry: (size: Double, regular: Double, bold: Double)) -> Double { entry.regular + (entry.bold - entry.regular) * t }
+    guard let next = sansSpacing.firstIndex(where: { $0.size >= size }) else { return at(sansSpacing[sansSpacing.count - 1]) / 1000 }
+    guard next > 0 else { return at(sansSpacing[0]) / 1000 }
+    let a = sansSpacing[next - 1], b = sansSpacing[next]
+    return (at(a) + (at(b) - at(a)) * (size - a.size) / (b.size - a.size)) / 1000
+}
+
 /// A szöveg szélessége képpontban a rendszerbetűvel.
 package func sansWidth(_ text: String, size: Double, weight: Int = 400) -> Double {
-    text.reduce(0) { $0 + sansLetter($1, weight: weight) } * size
+    let spacing = sansTracking(size: size, weight: weight)
+    return text.reduce(0) { $0 + sansLetter($1, weight: weight) + spacing } * size
 }

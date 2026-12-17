@@ -14,24 +14,24 @@ import {sharedMouse} from "./mouse.js?v=15";
 import {avatarIcon, cursorSharing, guestName, photoAddress, useAccountCursorSharing, usePhotos} from "./presence.js?v=3";
 import {sharedLaser} from "./laser.js?v=7";
 import {csvFromReader, csvToReader, csvTopRow} from "./csv-scroll.js";
-import {clientRect, fontZoom} from "./font-zoom.js";
+import {clientRect, fontZoom, letterFixes} from "./font-zoom.js";
 import {textFromReader, textToReader} from "./text-scroll.js";
 import {sharedChat} from "./chat.js?v=8";
-import {worksheetChanges, replayChanges, mergeWorksheet, patchEntity, sameValue} from "./editor-history.js?v=5";
+import {worksheetChanges, undoable, replayChanges, mergeWorksheet, patchEntity, sameValue} from "./editor-history.js?v=6";
 import {flashPing, pingOffscreen, playPingSound, visibleBounds} from "./ping.js?v=7";
 import {fitMenuShape} from "./menu-shape.js?v=1";
 import {sketchSeed, sketchOutline, sketchPaths, sketchShift, stickyColor} from "./sketch.js?v=3";
 import {showTooltip, hideTooltip} from "./tooltip.js";
 import "./peer-popup.js?v=3";
-import {justifyRows, justifyShifts} from "./justify.js?v=7";
+import {justifyRows, justifyShifts} from "./justify.js?v=8";
 import {forfeitNodes, liveConnection, rebaseEntity, rebaseWorksheet, scopedChange} from "./collaboration.js?v=23";
 import {worksheetLink, linkIcons, openExternalLink} from "./links.js";
 import {indentLines} from "./text-indent.js?v=1";
-import {centeringShift, commandGhost, commandRows as listCommandRows, completeCommand, duplicateGroups, isolatedBoxes, linesOf, objectKinds, objectsOfKind, parseCommand, shiftSheet, shortestPaths} from "./commands.js?v=20";
+import {centeringShift, commandGhost, commandRows as listCommandRows, completeCommand, duplicateGroups, isolatedBoxes, linesOf, objectKinds, objectsOfKind, parseCommand, shiftSheet, shortestPaths} from "./commands.js?v=23";
 import {youtubeCommand, youtubeEmbedURL, youtubeID, youtubeListen, youtubeOrigin, youtubeThumbURL} from "./youtube.js?v=4";
-import {hopSplit, isRoutedType, orthoRoute, orthoBox, circuitRoute, splitOrthoPath, lineBundles as bundlesOf, bundleShape, displayShape, parallelogramCorner, useWorksheetGeometry, visibleComment, outsideTextBoxes, commentText, automaticBorder, automaticGridColor, defaultGridSpacing, anchorBox, anchoredBox, placedBox, edgeEndpoint, edgeGeometry, wireHeads, reverseWidth, wireRoutes, edgeInRectangle, edgePaint, labelLayout, editLabelLayout, sourceLabelLayout, limit, linkCaption, nameLayout, nameStyle, previewNameLift, fitCaption, textWidth, isMonospaceFont, lineAppearances, lineTypes, maximumLineWidth, isDataLink, isGridType, isStructureFileNode, plugPath, plugTransform, polygonVertices, selectionOutline, shapeDistance, shapeGeometry, shapeLabelRatios, labelArea, capsuleVertices, junctionLabelPlacement, boxSizeForLabel, shapes, taperedArc, lineSize, wireLabelLayout, wireLabelExtent, bundleLook, arrowLength} from "./geometry.js?v=78";
+import {hopSplit, isRoutedType, orthoRoute, orthoBox, circuitRoute, splitOrthoPath, lineBundles as bundlesOf, bundleShape, displayShape, parallelogramCorner, useWorksheetGeometry, visibleComment, outsideTextBoxes, commentText, automaticBorder, automaticGridColor, defaultGridSpacing, anchorBox, anchoredBox, placedBox, edgeEndpoint, edgeGeometry, wireHeads, reverseWidth, wireRoutes, edgeInRectangle, edgePaint, labelLayout, editLabelLayout, limit, linkCaption, nameLayout, nameStyle, previewNameLift, fitCaption, textWidth, isMonospaceFont, lineAppearances, lineTypes, maximumLineWidth, isDataLink, isGridType, isStructureFileNode, plugPath, plugTransform, polygonVertices, selectionOutline, shapeDistance, shapeGeometry, shapeLabelRatios, labelArea, capsuleVertices, junctionLabelPlacement, boxSizeForLabel, shapes, taperedArc, lineSize, wireLabelLayout, wireLabelExtent, bundleLook, arrowLength} from "./geometry.js?v=80";
 
-import {ancestors, layerOrder, overlapFraction} from "./containers.js?v=35";
+import {ancestors, layerOrder, overlapFraction} from "./containers.js?v=37";
 import {glowFilter, glowId, glowMargin, glowVNode} from "./glow.js?v=3";
 import {actLimit, actLog, boxLimits, fitBoxSize, frameAttributes, liveFrames, liveSlots, pageCost, validAct, validSelector} from "./web-live.js?v=6";
 import {captureFrame, forgetStoredPreviews, rasterize, selfContained} from "./web-snapshot.js?v=4";
@@ -42,8 +42,10 @@ import {askNewTable, askReimport, createEmptyTable, createTableFromTSV, exportUR
 import {looksTabular} from "./table/table-clipboard.js";
 import {detectSeparator, parseCSVRows, writeCSVRows} from "./table/table-csv.js";
 import {colouredLimit, highlightHTML, highlightTokens, supportsHighlight, tokensHTML} from "./highlight/index.js?v=5";
-import {sourceEditor} from "./source-editor.js?v=5";
-import {textLinesPath, textLinesOpacity} from "./text-lines.js?v=1";
+import {grabBar, ownScroll, watchScroll, wheelScroll} from "./own-scroll.js?v=2";
+import {weaveAt, withPlaceholder} from "./md-weave.js?v=4";
+import {backspace as mdBackspace, deleteForward as mdDelete, enter as mdEnter, insertionPoint, placeholderAt, remove as mdRemove, step as mdStep} from "./md-edit.js?v=1";
+import {textLinesPath, textLinesOpacity} from "./text-lines.js?v=2";
 import {dragGhost, dragPace} from "./drag-ghost.js?v=1";
 import {droppedItems, pickFolder, readFolder, uploadFolder} from "./folder-upload.js";
 import {updateWeb} from "./web-update.js";
@@ -534,62 +536,44 @@ function parseCSV(source, separator = ",") {
   return rows.filter(r => !(r.length === 1 && r[0] === ""));
 }
 
-// GitHub-nézet (Rendering.swift githubMarkdownHTML, app.css .md-github): a szerver adja a HTML-t. `breaks`: a sima sortörés
-// új sor (a lap leírása, a doboz szövegének buboréksúgója); nélküle a GitHub fájlnézetének szabálya (.md fájldoboz).
+// A .md fájldoboz GitHub-nézete (Rendering.swift githubMarkdownHTML, app.css .md-github): a szerver adja a HTML-t. Markdown
+// a rendszerben csak itt van: a doboz szövege, a lap leírása és a Log sima szöveg.
 // A HTML később érkezik, mint a befoglaló elem kirajzolása: a `rendered` esemény jelzi (a fájldoboz ekkor állítja vissza
 // a mentett görgetési helyzetet és méri újra a tartalmat).
+// A már formázott szövegek tárolva maradnak (`formattedTexts`): újra kijelölt doboznál a tartalom azonnal kész.
+const formattedTexts = new Map();
+async function formatText(source, signal) {
+  const known = formattedTexts.get(source);
+  if (known !== undefined) return known;
+  const response = await checked(await fetch("/api/text", {method: "POST", signal,
+    headers: {"Content-Type": "application/json", "X-CSRF-Token": csrf}, body: JSON.stringify({text: source})}));
+  const rendered = await response.text();
+  if (formattedTexts.size >= 60) formattedTexts.delete(formattedTexts.keys().next().value);
+  formattedTexts.set(source, rendered);
+  return rendered;
+}
+// `before`: amíg az új szöveg formázása megjön, ez látszik (a szerkesztés vége után ne villanjon üresen).
 const FormattedText = {
-  props: {source: String, justified: Boolean, breaks: Boolean},
+  props: {source: String, before: String, justified: Boolean},
   emits: ["rendered"],
   setup(props, {emit}) {
-    const html = ref(""), error = ref("");
+    const html = ref(formattedTexts.get(props.source) ?? props.before ?? ""), error = ref("");
     watch(() => props.source, (source, _, cleanup) => {
       const controller = new AbortController();
       error.value = "";
       if (!source) { html.value = ""; return; }
+      const known = formattedTexts.get(source);
+      if (known !== undefined) { html.value = known; return; }
       const timer = setTimeout(async () => {
         try {
-          const response = await checked(await fetch("/api/text", {method: "POST", signal: controller.signal,
-            headers: {"Content-Type": "application/json", "X-CSRF-Token": csrf}, body: JSON.stringify({text: source, breaks: props.breaks})}));
-          const rendered = await response.text();
+          const rendered = await formatText(source, controller.signal);
           if (!controller.signal.aborted) html.value = rendered;
         } catch (failure) { if (!controller.signal.aborted) error.value = failure.message; }
-      }, 80);
+      }, html.value ? 80 : 0);   // csak a gépelés közbeni frissítés vár (összevonva), az első megjelenés nem
       cleanup(() => { clearTimeout(timer); controller.abort(); });
     }, {immediate: true});
     return () => error.value ? h("p", {class: "error"}, error.value) : h("div", {class: ["formatted-text md-github", {"justified-text": props.justified}], innerHTML: html.value,
       onVnodeMounted: () => { if (html.value) emit("rendered"); }, onVnodeUpdated: () => emit("rendered")});
-  },
-};
-
-// Markdown mező a tulajdonságpanelen (a lap leírása): úgy viselkedik, mint a doboz szövege. Nyugalomban formázott
-// (GitHub-nézet), a „Markdown forrásnézetben” beállításnál színezett nyers szöveg; kattintásra a helyén szerkeszthető
-// forrásnézet (Public/source-editor.js, egy rétegben), kilépéskor (jóváhagyás: fókuszvesztés vagy Esc) újra formázott.
-// A szerkesztő gyorsbillentyűi és beillesztése a mezőn belül nem futnak (az események itt megállnak).
-const MarkdownField = {
-  props: {value: String, label: String, placeholder: String, source: Boolean, justified: Boolean},
-  emits: ["change"],
-  setup(props, {emit}) {
-    const editing = ref(false);
-    const stop = event => event.stopPropagation();
-    const begin = () => { editing.value = true; };
-    return () => editing.value
-      ? h("div", {key: "edit", class: "markdown-field is-editing", onKeydown: stop, onPaste: stop, onCut: stop, onCopy: stop, onDrop: stop,
-          onVnodeMounted: ({el}) => {
-            const editor = sourceEditor({value: props.value ?? "", label: props.label, rows: 4, maxLength: 100000});
-            editor.addEventListener("input", () => emit("change", editor.value));
-            editor.addEventListener("focusout", () => { editing.value = false; });
-            editor.addEventListener("keydown", event => { if (event.key === "Escape") { event.preventDefault(); editor.blur(); } });
-            el.append(editor);
-            editor.focus();
-            editor.setSelectionRange(editor.value.length);
-          }})
-      : h("div", {key: "view", class: ["markdown-field", {"is-empty": !props.value}], tabindex: 0, role: "button",
-          "aria-label": props.label + " szerkesztése", title: "Kattints a szerkesztéshez", onClick: begin,
-          onKeydown: event => { if (event.key === "Enter") { event.preventDefault(); event.stopPropagation(); begin(); } }},
-          !props.value ? h("span", {class: "muted"}, props.placeholder)
-            : props.source ? h("pre", {class: "md-source markdown-field-source", innerHTML: highlightHTML(props.value, "md")})
-            : h(FormattedText, {source: props.value, justified: props.justified, breaks: true}));
   },
 };
 
@@ -611,7 +595,7 @@ function nodeClasses(node, hasChildren = false) {
   let classes = "node is-" + node.type;
   if (root !== node.type) classes += " is-" + root;
   if (node.link) classes += " has-link";
-  if (node.uppercase) classes += " is-uppercase";
+  if (node.uppercase && node.type !== "text") classes += " is-uppercase";   // szövegfájlon (.txt, .md) nincs NAGYBETŰS
   if (hasChildren) classes += " has-children";
   return classes;
 }
@@ -1653,10 +1637,6 @@ createApp({
     const rawReceivers = computed(() => containerReceivers.value.map(node => toRaw(node)));
     const ctrl = ref(false);
     const alt = ref(false);
-    const canvasText = shallowRef(new Map());
-    const textSources = computed(() => [...new Set(
-      board.value?.nodes.filter(node => isBox(node) && node.text).map(node => node.text)
-    )]);
     const motions = shallowRef(new Map());
     // A mozgás nem a lapsorszámhoz kötött (5. fázis): a fogott dobozt csak a fogója mozgatja, más közbeni mentése nem
     // szakítja meg a látványt. A mozgás a doboz mentésének megérkezésekor (a különbség érinti), a foglalás megszűnésekor
@@ -2071,13 +2051,13 @@ createApp({
       if (!mounted && held.value === node.id) { if (!element.__scrollPending) element.__scrollKey = key; return; }
       if (element.querySelector("[data-table-editor]")) return;
       const place = () => {
-        const top = readerY(element, y);
+        const top = Math.round(readerY(element, y) * 2) / 2;   // StaticBoxes.swift halfPixel
         element.scrollLeft = x;
         element.scrollTop = top;
         if (Math.abs(element.scrollLeft - x) <= 1 && Math.abs(element.scrollTop - top) <= 1) {
           element.__scrollKey = key;
           // A helyén áll: a fölötte tartott nyugalmi kép a következő képkockában eltűnhet.
-          if (restHandover.has(node.id)) requestAnimationFrame(() => endHandover(node.id));
+          releaseHandover(node, element);
         }
       };
       place();
@@ -2091,7 +2071,7 @@ createApp({
           if (!element.isConnected || element.__scrollKey === key) { element.__scrollPending = false; return; }
           place();
           if (element.__scrollKey !== key && ++tries < 60) requestAnimationFrame(retry);
-          else { element.__scrollPending = false; endHandover(node.id); }
+          else { element.__scrollPending = false; releaseHandover(node, element, true); }
         };
         requestAnimationFrame(retry);
       }
@@ -2136,28 +2116,14 @@ createApp({
       knownObstacles = found;
       return found;
     });
-    // Markdown forrásnézet: a doboz szövege és a .md fájl színezett, egyenközű nyers
-    // szövegként jelenik meg; fiókhoz kötött beállítás (UserPreferences.markdownView), a munkalapot nem érinti.
+    // Markdown forrásnézet: a .md fájldoboz színezett, egyenközű nyers szövegként jelenik meg; fiókhoz kötött beállítás (UserPreferences.markdownView), a munkalapot nem érinti.
     const markdownSource = ref(JSON.parse(mount.dataset.preferences || "{}").markdownView === "source");
     const nodeLayouts = new WeakMap();
-    const emptyBlocks = [];
-    // Gépelés közben az új szöveg feldolgozásáig az objektum utolsó ismert szövege marad látható
-    // (azonosító szerint, így akkor sem villan üresre, ha a csomópont objektuma kicserélődik).
-    const lastBlocksById = new Map();
     function nodeLayout(node) {
       let layout = nodeLayouts.get(node);
       if (!layout) {
-        const text = computed(() => {
-          if (!node.text) { lastBlocksById.delete(node.id); return emptyBlocks; }
-          const blocks = canvasText.value.get(node.text) ?? lastBlocksById.get(node.id) ?? emptyBlocks;
-          lastBlocksById.set(node.id, blocks);
-          return blocks;
-        });
         const obstacles = computed(() => node.textFlow !== false ? flowObstacles.value.get(node.id) : undefined);
-        // Forrásnézetben a nyers szöveg sorai a markdown-színezés szakaszaival (sourceLabelLayout); nem szöveges dobozon a rendes.
-        const tokens = computed(() => markdownSource.value && node.text ? highlightTokens(node.text, "md") ?? [] : []);
-        layout = computed(() => (markdownSource.value && sourceLabelLayout(node, node.text ?? "", obstacles.value ?? [], tokens.value))
-          || labelLayout(node, text.value, obstacles.value));
+        layout = computed(() => labelLayout(node, obstacles.value));
         nodeLayouts.set(node, layout);
       }
       return layout.value;
@@ -2168,7 +2134,7 @@ createApp({
     // kulcsnak szól, amelyiknek a jelzői tényleg megváltoztak; a rajzolás a saját kulcsára iratkozik fel.
     const nodeUi = reactive(new Map()), edgeUi = reactive(new Map());
     const idleNodeUi = markRaw({claimed: false, peerColor: null, own: false, occupied: false, snap: false, candidate: false, editing: false, texting: false,
-      container: false, drop: false, resize: false, single: false, textDrag: false, resizing: false, shifted: false});
+      container: false, drop: false, single: false, textDrag: false, resizing: false, shifted: false});
     const idleEdgeUi = markRaw({mine: false, local: false, peerColor: null, candidate: false, editing: false, dragged: false, moving: false});
     // `untrackedUi`: a hívó nem iratkozik fel a doboz jelzőire (contentBox: a lap határa nem függ a kijelöléstől).
     let untrackedUi = false;
@@ -2587,10 +2553,10 @@ createApp({
     }
     function layoutJob(kind, request, onProgress, text = JSON.stringify(request)) {
       if (typeof Worker === "undefined") {
-        return {cancel() {}, promise: import("./layout-task.js?v=17").then(module => module.layoutTask(kind, JSON.parse(text), {progress: onProgress}))};
+        return {cancel() {}, promise: import("./layout-task.js?v=20").then(module => module.layoutTask(kind, JSON.parse(text), {progress: onProgress}))};
       }
       if (!layoutWorker) {
-        layoutWorker = new Worker(new URL("./layout-worker.js?v=17", import.meta.url), {type: "module"});
+        layoutWorker = new Worker(new URL("./layout-worker.js?v=20", import.meta.url), {type: "module"});
         layoutWorker.onmessage = ({data}) => {
           const job = layoutJobs.get(data.id);
           if (!job) return;
@@ -3910,51 +3876,6 @@ createApp({
       selectNode(null);
     }
 
-    async function loadCanvasText(sources, signal) {
-      const missing = sources.filter(source => !canvasText.value.has(source));
-      let blocks = [];
-      if (missing.length) {
-        const result = await checked(await fetch("/api/text/canvas", {
-          method: "POST", signal,
-          headers: {"Content-Type": "application/json", "X-CSRF-Token": csrf},
-          body: JSON.stringify({sources: missing}),
-        }));
-        ({blocks} = await result.json());
-      }
-      if (signal?.aborted) return;
-      const current = new Set(textSources.value);
-      const updated = new Map([...canvasText.value].filter(([source]) => current.has(source)));
-      missing.forEach((source, index) => {
-        if (current.has(source)) updated.set(source, blocks[index]);
-      });
-      canvasText.value = updated;
-    }
-
-    // A dobozok szövegének blokkjait a szerver adja (CanvasMarkdown.swift canvasMarkdown, a GitHub motorja, cmark-gfm),
-    // kötegben; a böngészőben nincs külön markdown-elemző. Amíg az új blokkok nem érkeznek meg, a doboz az utolsó ismert
-    // szövegét mutatja (lastBlocksById). Egyszerre egy kérés fut: ami közben változik, a válasz után egy kötegben megy
-    // (2026-12-13). Korábban minden változás megszakította a futó kérést és újat indított: sok gépelőnél (résztvevőnként
-    // fél másodpercenként egy élő szöveg) lassú kapcsolaton egyik válasz sem ért célba, a kérések pedig a gépelők
-    // számával szaporodtak.
-    let textTimer = null, textLoading = false, textStale = false;
-    function refreshCanvasText() {
-      if (textLoading) { textStale = true; return; }
-      textTimer ??= setTimeout(async () => {
-        textTimer = null;
-        textLoading = true;
-        textStale = false;
-        const limit = new AbortController(), watchdog = setTimeout(() => limit.abort(), 10000);
-        try { await loadCanvasText(textSources.value, limit.signal); }
-        catch (error) { problem.value = limit.signal.aborted ? "A szöveg formázása nem érkezett meg." : error.message; }
-        finally {
-          clearTimeout(watchdog);
-          textLoading = false;
-          if (textStale) refreshCanvasText();
-        }
-      }, 20);
-    }
-    watch(textSources, refreshCanvasText);
-
     const undo = shallowRef([]), redo = shallowRef([]);
     let historyBase;
     let editingField = false;
@@ -3979,7 +3900,7 @@ createApp({
     }
     function recordChanges() {
       const current = snapshotBoard();
-      const entry = worksheetChanges(historyBase, current);
+      const entry = undoable(worksheetChanges(historyBase, current));
       historyBase = current;
       if (!entry.length) return;
       undo.value = [...undo.value.slice(-99), entry];
@@ -3994,12 +3915,31 @@ createApp({
       if ((saveDue !== null || typingOpen) && dirty.value) scheduleSave();
     }
 
+    // Szövegfájl szerkesztése (stopTextEdit): egy szerkesztés egy visszavonási lépés. A szöveg a fájlban van, nem a lapon, ezért a
+    // lépés nem lapkülönbség, hanem a fájl előtte és utána lévő szövege (`entry.fileText`).
+    async function replayFileText(entry, source, destination, forward) {
+      const {id, before, after} = entry.fileText, [from, to] = forward ? [before, after] : [after, before];
+      const drop = () => { source.value = source.value.filter(item => item !== entry); };
+      if (!nodeMap.value.get(id)?.file) { drop(); problem.value = "A fájl doboza már nincs a lapon."; return; }
+      if (heldNotice(id) || !(await selectNode(id))) return;
+      const node = nodeMap.value.get(id);
+      if (fileTexts.value.get(fileTextKey(node)) !== from) { drop(); problem.value = "A fájl szövege közben megváltozott, ez a lépés már nem vonható vissza."; return; }
+      drop();
+      destination.value = [...destination.value, entry];
+      editFileText(node, to);
+      await saveFileText(id);
+    }
+
     function replay(forward) {
       if (readOnly || gesture.value || !online.value) return;
+      // Szövegfájl szerkesztése közben a gombok is a gépelést vonják vissza.
+      if (textEdit.value && codeEdit.el && !codeEdit.box && (forward ? codeEdit.redo : codeEdit.undo).length) { stepCodeHistory(forward); return; }
+      if (textEdit.value && !codeEdit.box) stopTextEdit();
       finishField();
       const source = forward ? redo : undo, destination = forward ? undo : redo;
       const entry = source.value.at(-1);
       if (!entry) return;
+      if (entry.fileText) { transfer(() => replayFileText(entry, source, destination, forward)); return; }
       const next = replayChanges(copy(board.value), entry, forward, occupied);
       if (!next) {
         problem.value = "A művelet ütközik a munkalap jelenlegi állapotával vagy egy másik szerkesztő foglalásával.";
@@ -4610,25 +4550,6 @@ createApp({
       return {x: x - centerX, y: y - centerY};
     }
 
-    const resizeTarget = computed(() => {
-      if (!alt.value || ctrl.value) return;
-      const drag = gesture.value;
-      if (drag?.type === "resize") return drag.nodeID;
-      // Más gesztus (pl. Alt + kijelölő téglalap) közben nincs célpontkeresés: egérmozdulatonként minden dobozt bejárt, a
-      // mutató alatti doboz váltásakor pedig a syncUi futott, és a doboz az átméretező jelzéssel újrarajzolódott
-      // (doboz-1000, téglalap: a húzás ~2 mp-éből ~300 ms JS; 2026-12-14).
-      if (drag) return;
-      if (!canvasPointer.value || !canvas.value) return;
-      const point = world(canvasPointer.value);
-      const padding = 16 / view.value.k;
-      return orderedNodes.value.findLast(node => {
-        if (isJunction(node)) return false;
-        const drawn = drawnNode(node.id);
-        return Math.abs(point.x - drawn.position.x) <= drawn.width / 2 + padding
-          && Math.abs(point.y - drawn.position.y) <= drawn.height / 2 + padding;
-      })?.id;
-    });
-
     function rememberCanvasPointer({clientX, clientY}) {
       canvasPointer.value = {clientX, clientY};
     }
@@ -4764,6 +4685,7 @@ createApp({
         const horizontal = Math.abs(event.deltaX) > Math.abs(event.deltaY) || (event.shiftKey && !event.deltaX);
         for (let el = target; el && el !== root?.parentElement; el = el.parentElement) {
           if (el.matches?.(".inline-edit textarea") && el.scrollHeight > el.clientHeight) return true;
+          if (el.classList.contains("own-scroll") && (horizontal ? el.scrollWidth > el.clientWidth : el.scrollHeight > el.clientHeight)) return true;
           const style = getComputedStyle(el);
           if (horizontal ? scrollableStyles.has(style.overflowX) && el.scrollWidth > el.clientWidth + 1
             : scrollableStyles.has(style.overflowY) && el.scrollHeight > el.clientHeight + 1) return true;
@@ -5484,6 +5406,8 @@ createApp({
       const plain = (properties.type ?? "box") === "box" && !properties.file && !properties.preview && !properties.link;
       const node = normalizePreview({...makeNode(position, properties.type), ...(plain ? lastBoxColors() : {}), ...properties});
       if (plain) lastCreatedBox = node.id;
+      // Az új doboz nyugalmi képe csak a mentése után kérhető le a szervertől: addig élő tartalommal áll (restImageReady).
+      liveShown.add(node.id);
       board.value.nodes.push(node);
       modified();
       if (write) openForWriting(node);
@@ -5685,8 +5609,12 @@ createApp({
         const made = await openFileBrowser(path, csrf, {mode: "create", extensions: newFileFormats});
         if (!made) return;
         if (!online.value) throw Error("A fájl elkészült (" + made.name + "), de a kapcsolat megszakadt: a Tallózással tehető a vászonra.");
-        addNode(position, {type: classify(made.name, new Uint8Array()), fontSize: 13, width: 340, height: 240,
+        const node = addNode(position, {type: classify(made.name, new Uint8Array()), width: 340, height: 240,
           file: {asset: made.asset, source: made.source === ownSource ? undefined : made.source, filename: made.name}}, false);
+        if (!node) return;
+        // A tartalom ismert (nem kell letölteni): a doboz azonnal írható, villogó kurzorral.
+        fileTexts.value = new Map(fileTexts.value).set(fileTextKey(node), made.text);
+        if (isGrid(node)) await startTableEdit(node, {r: 0, c: 0}); else await startTextEdit(node, {offset: made.text.startsWith("{") ? 1 : 0});
       });
     }
 
@@ -6575,10 +6503,10 @@ createApp({
       else if (!cabling) gesture.value.locked = true;
     }
 
-    // Nyugalmi kép görgetősávja (2026-12-07): a doboz jobb, illetve alsó belső 16 px-es sávja, a fájldoboz 10 px-es
+    // Nyugalmi kép görgetősávja (2026-12-07): a doboz jobb, illetve alsó belső 14 px-es sávja, a fájldoboz 8 px-es
     // margóján belül (app.css .node-file), mint az élő tartalomnál (onScrollbar). A kép nem mondja meg, van-e mit
     // görgetni: ezt a kijelölés után létrejövő élő tartalom dönti el.
-    const restInset = 10, restBand = 16;
+    const restInset = 8, restBand = 14;
     function restBarAxis(event, node) {
       if (!isTextFile(node) && !isGridType(node.type)) return null;
       const point = world(event), x = point.x - node.position.x, y = point.y - node.position.y;
@@ -6595,25 +6523,14 @@ createApp({
       menu.value = null;
       const vertical = axis === "y", pointer = event.pointerId;
       selectOnBar(node, null);
-      const scroller = () => {
-        const groups = nodeRoots(node.id);
-        if (!groups.length || groups.some(group => group.querySelector(".node-rest"))) return null;
-        let best = null, room = 0;
-        for (const el of groups.flatMap(group => [...group.querySelectorAll("*")])) {
-          const extra = vertical ? el.scrollHeight - el.clientHeight : el.scrollWidth - el.clientWidth;
-          if (extra > room + 4) { best = el; room = extra; }
-        }
-        return best;
-      };
+      // A látható tartalom eleje a doboz szélétől (a fájldoboz belső margója); `grip`: a megfogott sáv (own-scroll.js).
+      let grip = null;
       const place = e => {
-        const current = nodeMap.value.get(node.id) ?? node, el = scroller();
+        const current = nodeMap.value.get(node.id) ?? node, el = nodeRoots(node.id).some(group => group.querySelector(".node-rest")) ? null : fileNote(node.id);
         if (!el) return;
-        const point = world(e);
-        const start = vertical ? current.position.y - current.height / 2 + restInset : current.position.x - current.width / 2 + restInset;
-        const length = (vertical ? current.height : current.width) - 2 * restInset;
-        const fraction = Math.min(1, Math.max(0, ((vertical ? point.y : point.x) - start) / Math.max(1, length)));
-        if (vertical) el.scrollTop = fraction * (el.scrollHeight - el.clientHeight);
-        else el.scrollLeft = fraction * (el.scrollWidth - el.clientWidth);
+        const note = el.querySelector(".tn-table-scroll") ?? el, point = world(e);
+        const at = vertical ? point.y - current.position.y + current.height / 2 - restInset : point.x - current.position.x + current.width / 2 - restInset;
+        if (grip) grip(at); else grip = grabBar(note, vertical, at);
       };
       const move = e => { if (e.pointerId !== pointer) return; e.preventDefault(); place(e); };
       const end = e => {
@@ -6825,10 +6742,10 @@ createApp({
     }
 
     // `direct`: az egyedül kijelölt doboz sarokfogói (Alt nélkül).
-    function pressCorner(event, node, sx, sy, direct = false) {
+    function pressCorner(event, node, sx, sy) {
       if (readOnly) return;
       finishField();
-      if ((!direct && !event.altKey) || event.button !== 0 || occupied(node.id)) return;
+      if (event.button !== 0 || occupied(node.id)) return;
       event.preventDefault();
       event.stopPropagation();
       lastClick = null;
@@ -8772,10 +8689,13 @@ createApp({
       await checked(await fetch(attachmentURL(fileSheet(path, current.file), current.file.asset) + "&from=" + encodeURIComponent(path), {method: "PUT",
         headers: {"X-CSRF-Token": csrf, "Content-Type": "text/plain; charset=utf-8"}, body: latest}));
       // Ha a mentés alatt tovább gépeltek, a következő mentés zárja le; addig a szöveg mentetlennek számít.
-      if (fileTexts.value.get(key) === latest && !pendingFileSaves.has(id)) unsavedTexts.delete(key);
+      const typed = fileTexts.value.get(key) ?? latest, ahead = typed !== latest || pendingFileSaves.has(id);
+      unsavedTexts.delete(key);
       dropHighlights(key);
-      const rev = latestRev(current.file) + 1;
-      fileTexts.value = new Map(fileTexts.value).set(fileTextKey(current, rev), latest);
+      // Az új változat kulcsa alá a mostani szöveg kerül: a mentés alatt beírt betűk különben elvesznének.
+      const rev = latestRev(current.file) + 1, next = fileTextKey(current, rev);
+      fileTexts.value = new Map(fileTexts.value).set(next, typed);
+      if (ahead) unsavedTexts.add(held.value === current.id ? next : key);
       if (held.value === current.id) updateItem(current, "file", {...current.file, rev});
       fileSaveState.value = new Map(fileSaveState.value).set(id, "Mentve");
     }
@@ -8827,10 +8747,10 @@ createApp({
     let growNext = null;
     // `at`: a megnyitó dupla kattintás eseménye – a kurzor oda kerül (renderTextEditor onVnodeMounted).
     let entryPoint = null;
-    async function startTextEdit(node, {grow = false, at = null} = {}) {
+    async function startTextEdit(node, {grow = false, at = null, offset = 0} = {}) {
       if (readOnly) return;
       growNext = grow ? node.id : null;
-      entryPoint = at ? {id: node.id, clientX: at.clientX, clientY: at.clientY} : null;
+      entryPoint = at ? {id: node.id, clientX: at.clientX, clientY: at.clientY} : offset ? {id: node.id, offset} : null;
       if (heldNotice(node.id) || !online.value) return;
       hideTooltip();
       if (!(await selectNode(node.id))) return;
@@ -8848,12 +8768,12 @@ createApp({
       textEdit.value = node.id;
     }
     // Új doboz első sora: ha a sor nem fér el, a doboz szélessége a szövegé (nem törik új sorba; a kezdeti szélesség
-    // alá nem megy, setGrowWidth), a bal széle helyben marad, így jobbra nő; írás közben a szerkesztő egyenközű betűjéhez, a végén a
+    // alá nem megy, setGrowWidth), a bal széle helyben marad, így jobbra nő; a
     // megjelenített szöveghez mérve. Az első sortörés után a szélesség marad.
-    function lineWidthFor(node, text, monospace) {
+    function lineWidthFor(node, text) {
       const size = Math.round(node.fontSize ?? 16);
-      const shown = node.uppercase && !monospace ? text.toLocaleUpperCase("hu") : text;
-      const need = textWidth(shown, size, {monospace: monospace || isMonospaceFont(fontFamily(node.font))});
+      const shown = node.uppercase ? text.toLocaleUpperCase("hu") : text;
+      const need = textWidth(shown, size, {monospace: isMonospaceFont(fontFamily(node.font))});
       // A margó a címketerületé (geometry.js labelArea), egy kis ráhagyással.
       return Math.min(boxLimits.side, Math.max(boxLimits.width, Math.ceil(boxSizeForLabel(node, node.backgroundMode === "free" ? need : need + 4, 0).width)));
     }
@@ -8867,7 +8787,7 @@ createApp({
     }
     function growToLine(node, text) {
       if (text.includes("\n")) { codeEdit.grow = false; return; }
-      setGrowWidth(node, lineWidthFor(node, text, markdownSource.value));
+      setGrowWidth(node, lineWidthFor(node, text));
     }
     // Új doboz sorai: amíg a létrehozás utáni első írás tart, a doboz lefelé annyit nő, hogy minden sor görgetés nélkül
     // látsszon (a teteje helyben marad; sor törlésekor visszahúzódik, a kezdeti magasság alá nem megy). Meglévő doboz
@@ -8888,17 +8808,22 @@ createApp({
       if (codeEdit.box && codeEdit.grow && codeEdit.id === id) {
         const node = nodeMap.value.get(id), text = codeEdit.text;
         // A végső szélesség akkor is, ha a szerkesztés másik elem kijelölésével ért véget.
-        if (node && !text.includes("\n") && setGrowWidth(node, lineWidthFor(node, text, false))) modified();
+        if (node && !text.includes("\n") && setGrowWidth(node, lineWidthFor(node, text))) modified();
         codeEdit.grow = false;
       }
       textEdit.value = null;
-      // Doboz szövege: a gépelés egyetlen visszavonási lépés, a szerkesztés végén rögzítve.
+      // Doboz szövege és fájlé is: a gépelés egyetlen visszavonási lépés, a szerkesztés végén rögzítve.
       if (codeEdit.box && codeEdit.id === id) finishField();
+      else if (codeEdit.id === id && codeEdit.text !== codeEdit.original) {
+        undo.value = [...undo.value.slice(-99), Object.assign([], {fileText: {id, before: codeEdit.original, after: codeEdit.text}})];
+        redo.value = [];
+        codeEdit.original = codeEdit.text;
+      }
       if (pendingFileSaves.has(id)) transfer(() => saveFileText(id));
     }
     watch(held, id => { if (textEdit.value && textEdit.value !== id) stopTextEdit(); });
     // Doboz szövege ugyanígy szerkeszthető (`codeEdit.box`): a sorok a megjelenítéssel azonos tördelésben, betűvel és
-    // helyen állnak (geometry.js editLabelLayout), a markdown jelölés nyersen látszik; a szöveg a dobozba íródik (nem fájlba).
+    // helyen állnak (geometry.js editLabelLayout); a szöveg a dobozba íródik (nem fájlba).
     // Szövegfájl (kód, .txt, .md) szerkesztése a dobozon: egyetlen réteg – maga a megjelenített szöveg szerkeszthető
     // (`contenteditable`), ugyanabban az elemben és ugyanazzal a tördeléssel, mint megjelenítéskor; nincs fölötte
     // szövegmező. Színezhető kódfájlnál a szöveget a böngésző színezi (Public/highlight – a szerveroldali ThinkHighlight
@@ -8910,7 +8835,8 @@ createApp({
     // (a tartalom cseréje a böngésző visszavonási listáját törli).
     // `code`: kódfájl (`<code>` elemben, Tab és behúzás); `coloured`: van hozzá színező nyelv.
     // `goalX`: egymást követő fel / le nyilaknál a megjegyzett vízszintes hely (moveCodeLine).
-    const codeEdit = {el: null, id: null, ext: "", code: false, coloured: false, box: false, text: "", nodes: null, lines: null, undo: [], redo: [], kind: null, stamp: 0, composing: false, goalX: null};
+    const codeEdit = {el: null, id: null, ext: "", code: false, coloured: false, box: false, text: "", nodes: null, lines: null, undo: [], redo: [], kind: null, stamp: 0, composing: false, goalX: null,
+      fresh: null, formatting: false, placed: null, pending: null};
     const plainHTML = text => text.replace(/[&<>]/g, character => character === "&" ? "&amp;" : character === "<" ? "&lt;" : "&gt;");
     function codeOffset(container, offset) {
       const at = codeLineOffset(container, offset);
@@ -8923,10 +8849,16 @@ createApp({
     }
     function codeSelection() {
       const selection = window.getSelection(), end = codeEdit.text.length;
+      if (ownCaret(selection)) return [Math.min(...codeEdit.caret), Math.max(...codeEdit.caret)].map(at => Math.min(at, end));
       if (!selection.rangeCount || !codeEdit.el.contains(selection.anchorNode)) return [end, end];
       const range = selection.getRangeAt(0);
       return [codeOffset(range.startContainer, range.startOffset), codeOffset(range.endContainer, range.endOffset)];
     }
+    // A formázott .md nézetben több forrásbeli hely is ugyanott látszik (rejtett jelek, üres sorok): amíg a böngésző kijelölése az, amit
+    // mi állítottunk be, a forrásbeli hely (`codeEdit.caret`) érvényes, nem a képernyőről visszaszámolt.
+    const ownCaret = selection => !!(codeEdit.placed && codeEdit.caret && wovenEdit() && selection.anchorNode === codeEdit.placed[0] && selection.anchorOffset === codeEdit.placed[1]
+      && selection.focusNode === codeEdit.placed[2] && selection.focusOffset === codeEdit.placed[3]);
+    const rememberPlace = () => { const now = window.getSelection(); codeEdit.placed = [now.anchorNode, now.anchorOffset, now.focusNode, now.focusOffset]; };
     // A szöveg csomópontjai a kezdő karakterpozíciójukkal (a tartalom minden cseréje után újraépül).
     function codeNodes() {
       if (codeEdit.nodes) return codeEdit.nodes;
@@ -8951,14 +8883,22 @@ createApp({
       try { range.setEnd(container, offset); } catch { return null; }
       return starts[index] + range.toString().length;
     }
-    function codeLocate(offset) {
+    // `exact`: a forrásbeli hely a rejtett jelek között is (patchWoven); egyébként a hozzá legközelebbi látszó.
+    function codeLocate(offset, exact = false) {
       const lines = codeEdit.lines;
+      if (!exact && lines?.mode === "woven" && offset === codeEdit.fresh) {
+        const line = codeEdit.el.querySelector("br.md-here");
+        if (line) return [line.parentNode, [...line.parentNode.childNodes].indexOf(line)];
+      }
       if (lines?.parent.isConnected && lines.els.length) {
         const index = codeLineAt(lines.starts, offset), line = lines.els[index], within = offset - lines.starts[index];
         const walker = document.createTreeWalker(line, NodeFilter.SHOW_TEXT);
         let node, total = 0, found = null;
         while ((node = walker.nextNode())) { if (total > within) break; found = [node, total]; total += node.length; }
-        if (found) return [found[0], Math.min(within - found[1], found[0].length)];
+        if (found) {
+          const place = [found[0], Math.min(within - found[1], found[0].length)];
+          return lines.mode === "woven" && !exact ? visiblePlace(...place) : place;
+        }
       }
       const nodes = codeNodes();
       if (!nodes.length) return [codeEdit.el, 0];
@@ -8969,8 +8909,12 @@ createApp({
     // `anchor` → `focus`: a kijelölés iránya megmarad (visszafelé húzott kijelölésnél a kurzor az elején áll).
     function setCodeSelection(anchor, focus = anchor, reveal = true) {
       codeEdit.caret = [anchor, focus];
+      if (codeEdit.pending) { rememberPlace(); return; }   // a nézet a formázásra vár: a kurzor azzal együtt kerül a helyére
+      // A megkezdett, üresen hagyott blokk sora eltűnik, ha a kurzor máshová kerül.
+      if (codeEdit.fresh != null && focus !== codeEdit.fresh && wovenEdit()) { codeEdit.fresh = null; if (codeEdit.text.trim()) renderCodeEdit(); }
       const selection = window.getSelection();
       selection.setBaseAndExtent(...codeLocate(anchor), ...codeLocate(focus));
+      rememberPlace();
       if (reveal) revealCodeCaret(focus);
     }
     // Egy karakterpozíció kurzorának helye a szerkesztő saját képpontjaiban (bal, felső, alsó). A böngésző téglalapjai
@@ -8982,6 +8926,18 @@ createApp({
       range.setStart(node, index);
       range.collapse(true);
       let rect = range.getClientRects()[0];
+      if (codeEdit.lines?.mode === "woven") {
+        // A formázott nézetben a szomszédos szöveg más blokkban állhat: a hely a csomópont saját betűiből.
+        const side = (from, to, right) => {
+          range.setStart(node, from); range.setEnd(node, to);
+          const part = [...range.getClientRects()].filter(box => box.height).at(right ? -1 : 0);
+          return part && {left: right ? part.right : part.left, top: part.top, bottom: part.bottom, height: part.height};
+        };
+        const size = node.length ?? 0;
+        // Üres blokk kurzorsora: a sortörés helye, ennek híján a blokké.
+        if (node.nodeType === 1) { const line = node.childNodes[index]?.getBoundingClientRect?.(); rect = line?.height ? line : rect?.height ? rect : node.getBoundingClientRect(); }
+        else rect = (index < size ? side(index, index + 1, false) : null) ?? (index ? side(index - 1, index, true) : null) ?? rect ?? node.parentElement?.getBoundingClientRect();
+      }
       if (!rect || !rect.height) {
         // Ahol az összecsukott tartomány nem ad téglalapot: a következő karakter bal széle.
         const [next, nextIndex] = codeLocate(Math.min(offset + 1, codeEdit.text.length + 1));
@@ -8991,12 +8947,12 @@ createApp({
       if (!rect || (!rect.height && !rect.top)) return null;
       return {x: (rect.left - box.left) / scale, top: (rect.top - box.top) / scale, bottom: (rect.bottom - box.top) / scale};
     }
-    // A szerkesztő görgethető kerete: fájlnál a `.node-note`, doboz szövegénél a `.box-edit-scroll`.
-    const codeScroller = () => codeEdit.el?.closest(".node-note, .box-edit-scroll");
+    // A szerkesztő kerete: fájlnál a görgethető `.node-note`, doboz szövegénél a `.box-edit-frame` (nem görgethető).
+    const codeScroller = () => codeEdit.el?.closest(".node-note, .box-edit-frame");
     // A keret görgetése úgy, hogy a kurzor sora látsszon.
     function revealCodeCaret(offset) {
-      const note = codeScroller(), caret = codeCaretRect(offset);
-      if (!note || !caret) return;
+      const note = codeEdit.box ? null : codeScroller(), caret = note && codeCaretRect(offset);
+      if (!caret) return;
       const inset = parseFloat(getComputedStyle(note).paddingTop) || 0;
       const top = inset + caret.top, bottom = inset + caret.bottom;
       if (top < note.scrollTop + 4) note.scrollTop = Math.max(0, top - 8);
@@ -9024,15 +8980,17 @@ createApp({
     }
     // A (x, y) ponthoz legközelebbi karakterpozíció: a sor felezéssel a kurzor felső széle, azon belül a vízszintes
     // hely szerint (a pozíciók a szövegben előre haladva lefelé, soron belül jobbra haladnak).
+    const lineSlack = () => codeEdit.lines?.mode === "woven" ? 5 : 1;
     function codeOffsetAt({x, y}) {
       const length = codeEdit.text.length, rect = offset => codeCaretRect(offset) ?? {x: 0, top: 0, bottom: 0};
       // Az utolsó pozíció, amelynek sora a pont fölött kezdődik.
       let low = 0, high = length;
       while (low < high) { const middle = (low + high + 1) >> 1; if (rect(middle).top <= y) low = middle; else high = middle - 1; }
-      const line = rect(low).top;
+      // A formázott nézet egy sorában többféle betű is állhat (kód, felső index): a felső szélük néhány képponttal eltér.
+      const line = rect(low).top, slack = lineSlack();
       // A sor első pozíciója.
       let first = 0, last = low;
-      while (first < last) { const middle = (first + last) >> 1; if (rect(middle).top >= line - 1) last = middle; else first = middle + 1; }
+      while (first < last) { const middle = (first + last) >> 1; if (rect(middle).top >= line - slack) last = middle; else first = middle + 1; }
       // A soron belül az utolsó pozíció, amely a ponttól balra van; ha a következő közelebb esik, az.
       let left = first, right = low;
       while (left < right) { const middle = (left + right + 1) >> 1; if (rect(middle).x <= x) left = middle; else right = middle - 1; }
@@ -9052,6 +9010,19 @@ createApp({
       while (end < text.length && word.test(text[end])) end++;
       return [start, end];
     }
+    // Kattintás helye a formázott nézetben: a látszó szöveg szélén a kiemelésen belül, rejtett jel belsejébe nem kerül.
+    const settled = offset => {
+      if (!wovenEdit()) return offset;
+      const [node, index] = codeLocate(offset);
+      if (node.nodeType !== 3) return offset;
+      const at = codeOffset(node, index);
+      if (index) return at;
+      // Közvetlenül egy kiemelés záró jele után: a kiemelés vége (a gépelés azt folytatja).
+      const parts = wovenParts(), next = parts.findIndex(part => part.start === at && !part.hidden);
+      let before = next - 1;
+      while (before >= 0 && parts[before].hidden && parts[before].inline.length) before--;
+      return before >= 0 && before < next - 1 && !parts[before].hidden && parts[before].inline.some(({id}) => id === parts[next - 1].inline.at(-1).id) ? parts[before].end : at;
+    };
     function codePointerDown(event) {
       event.stopPropagation();
       if (event.button !== 0 || !codeEdit.el) return;
@@ -9059,7 +9030,7 @@ createApp({
       const point = codePoint(event);
       if (!point) return;
       codeEdit.el.focus({preventScroll: true});
-      const offset = codeOffsetAt(point), now = performance.now();
+      const offset = settled(codeOffsetAt(point)), now = performance.now();
       codeEdit.goalX = null;
       const repeated = now - codeDrag.at < 450 && Math.hypot(event.clientX - codeDrag.x, event.clientY - codeDrag.y) < 5;
       Object.assign(codeDrag, {pointer: event.pointerId, at: now, x: event.clientX, y: event.clientY, clicks: repeated ? codeDrag.clicks + 1 : 1});
@@ -9116,6 +9087,7 @@ createApp({
     // A kijelölés két vége a húzás iránya szerint: [horgony, kurzor].
     function codeSelectionEnds() {
       const selection = window.getSelection(), end = codeEdit.text.length;
+      if (ownCaret(selection)) return codeEdit.caret.map(at => Math.min(at, end));
       if (!selection.rangeCount || !codeEdit.el.contains(selection.anchorNode)) return [end, end];
       return [codeOffset(selection.anchorNode, selection.anchorOffset), codeOffset(selection.focusNode, selection.focusOffset)];
     }
@@ -9127,44 +9099,35 @@ createApp({
       if (codeEdit.box) {
         // Doboz szövege: soronként egy blokk, a megjelenítéssel azonos tördelésben és helyen (editLabelLayout). A sorok
         // szövege összefűzve a teljes szöveg, így a karakterpozíciók a fájlszerkesztővel azonos módon számolhatók.
-        // A betű a megjelenítésé (a doboz betűtípusa és mérete, a címsor sora nagyobb és félkövér, a kódblokk egyenközű),
-        // így szerkesztésbe lépve a sima szöveg nem mozdul; a markdown-jelek nyersen, színezve látszanak. A „Markdown
-        // forrásnézetben” beállításnál egyenközű, egyforma betű, mint a forrásnézetes megjelenítésben.
+        // A betű a megjelenítésé (a doboz betűtípusa és mérete), így szerkesztésbe lépve a szöveg nem mozdul.
         const node = nodeMap.value.get(codeEdit.id), text = codeEdit.text, el = codeEdit.el;
         if (!node) return;
         if (codeEdit.grow) growToLine(node, text);
-        const source = markdownSource.value;
-        const layRows = () => editLabelLayout(node, text, node.textFlow !== false ? flowObstacles.value.get(node.id) ?? [] : [], {source});
+        const layRows = () => editLabelLayout(node, text, node.textFlow !== false ? flowObstacles.value.get(node.id) ?? [] : []);
         let made = layRows();
         if (codeEdit.growRows && growToRows(node, made)) made = layRows();
-        const tokens = highlightTokens(text, "md") ?? [];
-        el.classList?.toggle("md-source", source);
-        // Keret nélküli illesztett szöveg: a betűk mind kiférnek, de a sorköz (1,25 em) a dobozon túlnyúlik – a keret ne
-        // legyen görgethető, különben a kurzor felfedése (revealCodeCaret, a böngészőé) feljebb tolná és levágná a szöveget.
-        el.parentElement?.classList?.toggle("box-edit-fixed", !!made.fixed);
-        el.style.fontFamily = source ? "" : fontFamily(node.font);
-        el.style.textTransform = !source && node.uppercase ? "uppercase" : "";
+        // A dobozból kilógó sorok a doboz alatt, a doboz színén látszanak (a sima doboz nem görgethető).
+        const spill = made.top + made.rows.reduce((sum, row) => sum + row.size * 1.25 + row.gap, 0) - (made.labelHeight + node.height) / 2;
+        if (el.style.setProperty) {
+          if (spill > 0 && !made.fixed) el.style.background = "linear-gradient(" + paint(node.fill, 2) + " 0 0) 0 100% / 100% " + spill.toFixed(1) + "px no-repeat";
+          else el.style.background = "";
+        }
+        el.style.fontFamily = fontFamily(node.font);
+        el.style.textTransform = node.uppercase ? "uppercase" : "";
         el.style.fontSize = made.size + "px";
         // A felső sor a címketerület fölé is kezdődhet (Keret nélküli illesztett szöveg, editLabelLayout): a negatív rész
         // az első sor felső margójába kerül.
         el.style.paddingTop = Math.max(0, made.top) + "px";
         // Igazítás: ugyanaz a szabály, mint a kész szövegben (geometry.js labelLayout): a doboz beállítása (balra /
-        // középre / jobbra), a behúzott (beágyazott listás) sor balra; sorkizárt doboznál a szöveg balra zárt, a tördelt
-        // (nem bekezdés-záró) sor a doboz mindkét széléig ér – a címsor és a kódblokk sora nem sorkizárt.
+        // középre / jobbra); sorkizárt doboznál a szöveg balra zárt, a tördelt (nem bekezdés-záró) sor a doboz mindkét széléig ér.
         const align = node.alignment === "left" || node.alignment === "right" ? node.alignment : "center";
-        const sourceLine = row => text.slice(text.lastIndexOf("\n", row.from - 1) + 1, row.to);
         const rowAlign = row => {
-          const line = sourceLine(row);
-          if (node.justified && !row.code && !/^ {0,3}#{1,6}(\s|$)/.test(line)) {
-            const wrapped = row.to < text.length && text[row.to - 1] !== "\n" && /\S\s+\S/.test(text.slice(row.from, row.to));
-            // A Safari megőrzött szóközök mellett (pre-wrap) nem zár sorkizártan: a tördelt sor szóközei itt
-            // összevonhatók (a sor egyben marad, a tördelést az editLabelLayout adja).
-            return wrapped ? "justify;text-align-last:justify;white-space:normal" : "left";
-          }
-          return /^\s{2,}([-*+]|\d+[.)])\s/.test(line) ? "left" : align;
+          if (!node.justified) return align;
+          const wrapped = row.to < text.length && text[row.to - 1] !== "\n" && /\S\s+\S/.test(text.slice(row.from, row.to));
+          // A Safari megőrzött szóközök mellett (pre-wrap) nem zár sorkizártan: a tördelt sor szóközei itt
+          // összevonhatók (a sor egyben marad, a tördelést az editLabelLayout adja).
+          return wrapped ? "justify;text-align-last:justify;white-space:normal" : "left";
         };
-        const rowFont = row => source || (row.size === made.size && row.weight === 400 && !row.code) ? ""
-          : "font-size:" + row.size + "px;font-weight:" + row.weight + (row.code ? ";font-family:ui-monospace,SFMono-Regular,Menlo,monospace" : "") + ";";
         // A sor stílusa szkriptből (CSSOM) kerül rá: a lapok CSP-je (style-src 'self') az innerHTML-be írt style
         // attribútumot eldobja – így a sor igazítása, betűje és helye elveszne (Safariban és Chrome-ban is).
         // A sor végi szóközök (a tördelés helyén, illetve a bekezdés végén) nulla szélességű elembe kerülnek: a
@@ -9174,15 +9137,15 @@ createApp({
           const end = row.to > row.from && text[row.to - 1] === "\n" ? row.to - 1 : row.to;
           let tail = end;
           while (tail > row.from && (text[tail - 1] === " " || text[tail - 1] === "\t")) tail--;
-          if (tail === row.from || tail === end) return tokensHTML(text, tokens, row.from, row.to);
-          return tokensHTML(text, tokens, row.from, tail) + '<span class="box-edit-tail">' + tokensHTML(text, tokens, tail, end) + "</span>"
-            + tokensHTML(text, tokens, end, row.to);
+          if (tail === row.from || tail === end) return plainHTML(text.slice(row.from, row.to));
+          return plainHTML(text.slice(row.from, tail)) + '<span class="box-edit-tail">' + plainHTML(text.slice(tail, end)) + "</span>"
+            + plainHTML(text.slice(end, row.to));
         };
         el.innerHTML = made.rows.map((row, index) => '<span class="box-edit-row">'
           + rowHTML(row) + (index === made.rows.length - 1 ? "\n" : "") + "</span>").join("");
         const spans = made.rows.map((row, index) => {
           const span = el.children?.[index];
-          if (span?.style) span.style.cssText = rowFont(row) + "margin:" + row.gap + "px 0 0 " + row.x + "px;width:" + row.width + "px;text-align:" + rowAlign(row);
+          if (span?.style) span.style.cssText = "margin:" + row.gap + "px 0 0 " + row.x + "px;width:" + row.width + "px;text-align:" + rowAlign(row);
           return span;
         });
         // Alapvonal: a megjelenítés a sor tetejétől a betűméret 0,955-szörösére teszi (labelLayout: 1,25 / 2 + 0,33), a
@@ -9194,7 +9157,7 @@ createApp({
         made.rows.forEach((row, index) => {
           const span = spans[index];
           if (!span?.style) return;
-          const key = (row.code ? "mono" : source ? "source" : el.style.fontFamily) + (row.weight >= 700 ? "|b" : "");
+          const key = el.style.fontFamily;
           let ratio = baselineRatios.get(key);
           if (ratio == null && typeof document !== "undefined" && el.isConnected && span.offsetWidth) {
             const probe = document.createElement("i");
@@ -9221,7 +9184,7 @@ createApp({
     // volt): a régi és az új szöveg közös eleje és vége, valamint a színező szakaszainak összevetése adja, mely sorok
     // változtak (egy nyitott megjegyzés a következő sorokat is átszínezi). A soronkénti felépítés a karakterpozíciók
     // keresését is soron belülire szűkíti (codeOffset, codeLocate).
-    // `codeEdit.lines`: {mode, text, tokens, html (formázott markdownnál a sorok HTML-je), starts (a sorok kezdete), parent, els}.
+    // `codeEdit.lines`: {mode, text, tokens, starts (a sorok kezdete), parent, els}.
     const codeLineStarts = text => {
       const starts = [0];
       for (let index = text.indexOf("\n"); index >= 0; index = text.indexOf("\n", index + 1)) starts.push(index + 1);
@@ -9233,39 +9196,202 @@ createApp({
       while (low < high) { const middle = (low + high + 1) >> 1; if (starts[middle] <= offset) low = middle; else high = middle - 1; }
       return low;
     };
-    // Markdown-fájl szerkesztése a formázott nézet betűjével: a színezett forrás, a címsorok (1–6 `#` és szóköz, kódblokkon
-    // kívül) sora a szintjének megfelelő méretű elemben (app.css .md-styled .md-h1 … .md-h6), a kódblokk egyenközű.
-    // A sortörés az elemeken kívül marad, így a szöveg és a karakterpozíciók változatlanok. Eredmény: a sorok HTML-je.
-    function styledMarkdownLines(text, starts) {
-      const tokens = highlightTokens(text, "md") ?? [];
-      let fence = false;
-      return starts.map((from, index) => {
-        const to = index + 1 < starts.length ? starts[index + 1] - 1 : text.length, line = text.slice(from, to);
-        const fenceLine = /^ {0,3}(```|~~~)/.test(line);
-        if (fenceLine) fence = !fence;
-        const level = fence || fenceLine ? 0 : line.match(/^ {0,3}(#{1,6})(?=[ \t]|$)/)?.[1].length ?? 0;
-        const inner = tokensHTML(text, tokens, from, to);
-        return level ? '<span class="md-h md-h' + level + '">' + inner + "</span>" : fence || fenceLine ? '<span class="md-code">' + inner + "</span>" : inner;
+    // Markdown-fájl szerkesztése a formázott nézetben (md-weave.js): ugyanaz a HTML, mint megjelenítéskor, a forrás nem
+    // látszó részei (jelek, üres sorok) rejtett elemekben a helyükön. Szerkesztésbe lépve semmi sem mozdul, és a jelek gépelés közben
+    // sem bukkannak elő; hogy egy billentyű mit tesz a forrással, azt a md-edit.js dönti el. A beírt betű azonnal a DOM-ba kerül
+    // (patchWoven), a formázás a szerver új HTML-jével követi: csak a megváltozott legfelső szintű blokkok cserélődnek. A blokkokat
+    // átrendező változás (Enter, összevonás, beillesztés) egyben, a formázással jelenik meg (`pending`), közbülső kép nélkül.
+    // `codeEdit.lines` itt: els / starts a blokkok, `html` a HTML-jük (null: helyben átírt, a következő illesztéskor biztosan
+    // cserélődik). `codeEdit.fresh`: a most írt hely, ahol az üres bekezdés és a sor végi szóköz is látszik (placeholderAt).
+    const wovenEdit = () => !!codeEdit.el?.classList?.contains("md-live");
+    const hiddenMark = node => !!node?.parentElement?.closest(".mk");
+    const wovenHere = () => codeEdit.fresh == null ? null : codeEdit.text.trim() ? placeholderAt(codeEdit.text, Math.min(codeEdit.fresh, codeEdit.text.length)) : codeEdit.text.length;
+    const wovenSource = () => withPlaceholder(codeEdit.text, wovenHere());
+    // A nézet darabjai a md-edit.js szabályaihoz. Ha a nézet a szövegtől elmaradt, előbb helyben átíródik.
+    const inlineMarks = new Set(["strong", "em", "del", "code", "a"]), wovenBlocks = "p,li,h1,h2,h3,h4,h5,h6,td,th,pre,blockquote,dt,dd,.md-live > *";
+    function wovenParts() {
+      flushWoven();
+      const walker = document.createTreeWalker(codeEdit.el, NodeFilter.SHOW_TEXT), parts = [], ids = new Map();
+      const id = element => ids.get(element) ?? ids.set(element, ids.size + 1).get(element);
+      let node, start = 0;
+      while ((node = walker.nextNode())) {
+        if (!node.length) continue;
+        const mark = node.parentElement.closest(".mk"), block = node.parentElement.closest(wovenBlocks), inline = [];
+        const tag = block?.closest("pre") ? "pre" : block?.localName ?? "";
+        if (tag !== "pre") for (let up = node.parentElement; up && up !== block && up !== codeEdit.el; up = up.parentElement) if (inlineMarks.has(up.localName)) inline.unshift({id: id(up), name: up.localName});
+        parts.push({start, end: start + node.length, hidden: !!mark, tag, block: block ? id(block.closest("pre") ?? block) : 0, inline});
+        start += node.length;
+      }
+      return parts;
+    }
+    function wovenLengths(lines, changed) {
+      const starts = [];
+      let total = 0;
+      lines.els.forEach((el, index) => {
+        const size = changed.has(index) ? el.textContent.length : (lines.starts[index + 1] ?? lines.text.length + 1) - lines.starts[index];
+        starts.push(total);
+        total += size;
       });
+      return starts;
+    }
+    // A várakozó nézet pótlása: ha a formázás késik (vagy a következő billentyűnek kell a nézet), a szöveg formázás nélkül jelenik meg.
+    function flushWoven() {
+      if (!codeEdit.pending) return;
+      clearTimeout(codeEdit.pending);
+      codeEdit.pending = null;
+      const caret = codeEdit.caret;
+      renderCodeEdit();
+      if (caret) setCodeSelection(...caret);
+    }
+    // `wait`: a blokkokat átrendező változás, a nézet a szerver válaszáig (legfeljebb 250 ms) a régi marad.
+    function renderWoven(wait = false) {
+      const {el, text} = codeEdit, here = wovenHere(), html = formattedTexts.get(withPlaceholder(text, here)), old = codeEdit.lines;
+      const made = html === undefined ? null : weaveAt(text, html, here);
+      if (!made) {
+        if (html === undefined) formatEdited();
+        if (wait && html === undefined && old?.mode === "woven") { codeEdit.pending ??= setTimeout(flushWoven, 250); return; }
+        patchWoven(text);
+        return;
+      }
+      if (codeEdit.pending) { clearTimeout(codeEdit.pending); codeEdit.pending = null; }
+      const shown = old?.mode === "woven" && old.parent === el && old.els.every(part => part.parentNode === el) ? old : null;
+      if (!shown) {
+        el.innerHTML = made.chunks.join("");
+        codeEdit.lines = {mode: "woven", text, html: made.chunks, starts: made.starts, parent: el, els: [...el.children]};
+        return;
+      }
+      let first = 0, last = 0;
+      const {els, html: before} = shown, {chunks} = made, shorter = Math.min(before.length, chunks.length);
+      while (first < shorter && before[first] === chunks[first]) first++;
+      while (last < shorter - first && before[before.length - 1 - last] === chunks[chunks.length - 1 - last]) last++;
+      const fresh = document.createElement("template");
+      fresh.innerHTML = chunks.slice(first, chunks.length - last).join("");
+      const parts = [...fresh.content.children];
+      for (const part of els.slice(first, els.length - last)) part.remove();
+      el.insertBefore(fresh.content, els[els.length - last] ?? null);
+      codeEdit.lines = {mode: "woven", text, html: chunks, starts: made.starts, parent: el, els: [...els.slice(0, first), ...parts, ...els.slice(els.length - last)]};
+    }
+    // A régi és az új szöveg eltérése: [eleje, a régi vége, az új vége].
+    function textChange(old, text) {
+      let prefix = 0, suffix = 0;
+      const shorter = Math.min(old.length, text.length);
+      while (prefix < shorter && old.charCodeAt(prefix) === text.charCodeAt(prefix)) prefix++;
+      while (suffix < shorter - prefix && old.charCodeAt(old.length - 1 - suffix) === text.charCodeAt(text.length - 1 - suffix)) suffix++;
+      return [prefix, old.length - suffix, text.length - suffix];
+    }
+    function patchWoven(text) {
+      const el = codeEdit.el, lines = codeEdit.lines;
+      if (lines?.mode !== "woven" || lines.parent !== el) {
+        // Még nincs formázott nézet (vagy nem illeszthető): sima szöveg.
+        el.innerHTML = '<p class="md-fresh">' + plainHTML(text) + "\n</p>";
+        codeEdit.lines = {mode: "woven", text, html: [null], starts: [0], parent: el, els: [...el.children]};
+        return;
+      }
+      if (lines.text === text) return;
+      const [from, oldEnd, newEnd] = textChange(lines.text, text), changed = new Set();
+      const chunk = codeLineAt(lines.starts, from), insert = text.slice(from, newEnd), line = el.querySelector("br.md-here");
+      let [node, index] = codeLocate(from, true);
+      // Rejtett jel mögött a következő látszó szöveg eleje a hely: a beírt betűnek azonnal látszania kell.
+      const behind = hiddenMark(node) && index === node.length ? node.parentElement.closest(".mk") : null;
+      if (behind) {
+        const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+        walker.currentNode = node;
+        const next = walker.nextNode();
+        if (next && !hiddenMark(next) && next.parentElement.closest(wovenBlocks) === behind.closest(wovenBlocks)) { node = next; index = 0; }
+      }
+      for (let part = chunk; part < lines.els.length && lines.starts[part] < oldEnd; part++) {
+        const walker = document.createTreeWalker(lines.els[part], NodeFilter.SHOW_TEXT);
+        let cut, at = lines.starts[part];
+        while ((cut = walker.nextNode())) {
+          const size = cut.length, low = Math.max(from - at, 0), high = Math.min(oldEnd - at, size);
+          if (low < high) { cut.data = cut.data.slice(0, low) + cut.data.slice(high); changed.add(part); }
+          at += size;
+        }
+      }
+      const block = node.parentElement?.closest(wovenBlocks);
+      if (insert) {
+        const fresh = () => { const part = document.createElement("span"); part.className = "md-fresh"; part.textContent = insert; return part; };
+        const before = node.previousSibling ?? node.parentElement.closest(".mk")?.previousSibling, at = Math.min(index, node.length);
+        // A beírt betűk egy szövegdarabban maradnak; rejtett jel elé külön darab kerül.
+        if (line && codeOffset(line.parentNode, [...line.parentNode.childNodes].indexOf(line)) === from) line.before(fresh());
+        else if (behind && hiddenMark(node)) behind.after(fresh());
+        else if (!at && before?.nodeType === 1 && before.classList.contains("md-fresh")) before.append(insert), before.normalize();
+        else if (at && node.parentElement.closest(".mk, .md-fresh") || node.parentElement.closest("pre") && !hiddenMark(node)) node.data = node.data.slice(0, at) + insert + node.data.slice(at);
+        else {
+          const part = fresh(), mark = node.parentElement.closest(".mk");
+          if (mark) mark.before(part);
+          else node.parentNode.insertBefore(part, at < node.length ? at ? node.splitText(at) : node : node.nextSibling);
+        }
+        changed.add(chunk);
+        if (insert.trim()) for (const line of el.querySelectorAll("br.md-here")) line.remove();
+      } else if (block && !block.querySelector("br") && ![...block.childNodes].some(part => !(part.classList?.contains("mk")) && part.textContent)) {
+        // A kiürült blokk sora megmarad, amíg a formázás megjön.
+        const line = document.createElement("br"), mark = [...block.childNodes].find(part => part.classList?.contains("mk") && part.textContent.startsWith("\n"));
+        line.className = "md-here";
+        block.insertBefore(line, mark ?? null);
+      }
+      lines.starts = wovenLengths(lines, changed);
+      for (const part of changed) lines.html[part] = null;
+      lines.text = text;
+    }
+    // Az átírt szöveg formázása a szerverről; egyszerre egy kérés, mindig a legutóbbi szöveggel.
+    function formatEdited() {
+      if (codeEdit.formatting) return;
+      const {el} = codeEdit, source = wovenSource();
+      codeEdit.formatting = true;
+      formatText(source).then(() => true, () => false).then(done => {
+        codeEdit.formatting = false;
+        if (codeEdit.el !== el || codeEdit.composing) return;
+        if (!done) { flushWoven(); return; }
+        if (wovenSource() !== source && !formattedTexts.has(wovenSource())) { formatEdited(); return; }
+        const caret = codeEdit.caret, focused = document.activeElement === el && (!caret || ownCaret(window.getSelection()));
+        renderCodeEdit();
+        codeEdit.nodes = null;
+        if (caret && focused) setCodeSelection(...caret, codeEdit.reveal);
+        codeEdit.reveal = false;
+      });
+    }
+    // A rejtett jelben álló hely helyett a legközelebbi látható: a forrássoron belül az előtte álló szöveg vége, különben a
+    // következő szöveg eleje.
+    function visiblePlace(node, index) {
+      if (!hiddenMark(node)) return [node, index];
+      const walker = document.createTreeWalker(codeEdit.el, NodeFilter.SHOW_TEXT);
+      walker.currentNode = node;
+      let before = node, cut = index;
+      while (before) {
+        if (before.data?.slice(0, cut).includes("\n")) { before = hiddenMark(before) ? null : before; break; }
+        if (!hiddenMark(before) && cut > 0) break;
+        before = walker.previousNode();
+        cut = before?.length ?? 0;
+      }
+      if (before) return [before, cut];
+      walker.currentNode = node;
+      let after = walker.nextNode();
+      while (after && hiddenMark(after)) after = walker.nextNode();
+      if (after) return [after, 0];
+      walker.currentNode = node;
+      let back = walker.previousNode();
+      while (back && hiddenMark(back)) back = walker.previousNode();
+      return back ? [back, back.length] : [node, index];
     }
     function renderCodeLines() {
       const el = codeEdit.el, text = codeEdit.text, starts = codeLineStarts(text);
-      const mode = el.classList?.contains("md-styled") ? "styled" : codeEdit.coloured ? "coloured" : "plain";
+      if (wovenEdit()) { renderWoven(codeEdit.wait); return; }
+      const mode = codeEdit.coloured ? "coloured" : "plain";
       const tokens = mode === "coloured" ? highlightTokens(text, codeEdit.ext) ?? [] : [];
-      const html = mode === "styled" ? styledMarkdownLines(text, starts) : null;
       const lineEnd = index => index + 1 < starts.length ? starts[index + 1] - 1 : text.length;
       // Kódfájlnál soronként egy `<code>` elem: a sor dobozát (sormagasság, alapvonal) így ugyanaz a `<pre>` és `<code>`
       // páros adja, mint a megjelenítésben, ahol a teljes szöveg egy `<code>` elemben áll (a `<code>` betűje kisebb lehet).
       const lineHTML = index => {
-        const inner = (html ? html[index] : tokensHTML(text, tokens, starts[index], lineEnd(index))) + "\n";
-        return codeEdit.code ? "<code>" + inner + "</code>" : inner;
+        const inner = tokensHTML(text, tokens, starts[index], lineEnd(index)) + "\n";
+        return '<span class="code-line">' + (codeEdit.code ? "<code>" + inner + "</code>" : inner) + "</span>";
       };
       const shown = codeEdit.lines;
       if (!shown || shown.mode !== mode || !shown.parent.isConnected || !el.contains(shown.parent)) {
         // Első rajzolás (vagy a nézet módja változott, vagy a böngésző írt a tartalomba): a teljes tartalom.
-        const body = starts.map((_, index) => '<span class="code-line">' + lineHTML(index) + "</span>").join("");
+        const body = starts.map((_, index) => lineHTML(index)).join("");
         el.innerHTML = body;
-        codeEdit.lines = {mode, text, tokens, html, starts, parent: el, els: [...el.children]};
+        codeEdit.lines = {mode, text, tokens, starts, parent: el, els: [...el.children]};
         return;
       }
       const old = shown.text, delta = text.length - old.length;
@@ -9299,18 +9425,13 @@ createApp({
       }
       from = Math.max(0, Math.min(from, text.length));
       to = Math.max(from, Math.min(to, text.length));
-      const first = codeLineAt(starts, from);
+      let first = codeLineAt(starts, from);
       let last = codeLineAt(starts, to), oldLast = codeLineAt(shown.starts, Math.max(0, to - delta));
-      if (html) {
-        // Formázott markdown: egy kódblokk nyitása a következő sorokat is átformázza – a sorok HTML-jét is összevetjük.
-        const count = starts.length - shown.starts.length;
-        while (last + 1 < starts.length && html[last + 1] !== shown.html[last + 1 - count]) { last++; oldLast++; }
-      }
       // Az új szöveg [first, last] sorai a régi [first, oldLast] sorai helyére.
       const replaceLines = (first, last, oldLast) => {
         const fresh = document.createElement("template");
         let markup = "";
-        for (let index = first; index <= last; index++) markup += '<span class="code-line">' + lineHTML(index) + "</span>";
+        for (let index = first; index <= last; index++) markup += lineHTML(index);
         fresh.innerHTML = markup;
         const els = [...fresh.content.children], next = shown.els[oldLast + 1] ?? null;
         for (let index = first; index <= oldLast; index++) shown.els[index].remove();
@@ -9326,7 +9447,7 @@ createApp({
         if (high >= first && high <= last) high = first - 1;
         if (low <= high) replaceLines(low, high, high);
       }
-      Object.assign(shown, {text, tokens, html, starts});
+      Object.assign(shown, {text, tokens, starts});
     }
     function commitCodeEdit() {
       const current = nodeMap.value.get(codeEdit.id);
@@ -9351,8 +9472,13 @@ createApp({
       codeEdit.kind = kind;
       codeEdit.stamp = now;
       codeEdit.redo.length = 0;
+      const caret = selection?.[1] ?? start + insert.length;
       codeEdit.text = codeEdit.text.slice(0, start) + insert + codeEdit.text.slice(end);
+      codeEdit.fresh = wovenEdit() ? caret : null;
+      codeEdit.wait = !!codeEdit.pending || kind !== "type" && kind !== "delete" || /\n/.test(insert);
+      codeEdit.reveal = true;
       renderCodeEdit();
+      codeEdit.wait = false;
       if (selection) setCodeSelection(selection[0], selection[1]);
       else setCodeSelection(start + insert.length);
       commitCodeEdit();
@@ -9365,13 +9491,17 @@ createApp({
       to.push({text: codeEdit.text, start, end});
       codeEdit.text = entry.text;
       codeEdit.kind = null;
+      codeEdit.fresh = wovenEdit() ? Math.min(entry.end, entry.text.length) : null;
+      codeEdit.wait = codeEdit.reveal = true;
       renderCodeEdit();
+      codeEdit.wait = false;
       setCodeSelection(Math.min(entry.start, codeEdit.text.length), Math.min(entry.end, codeEdit.text.length));
       commitCodeEdit();
     }
     // A DOM-ból visszaolvasott szöveg (összetett bevitel vége, vagy el nem fogható bevitel után).
     function resyncCodeEdit() {
       codeEdit.nodes = null;
+      const woven = codeEdit.lines?.mode === "woven" ? codeEdit.lines : null;
       codeEdit.lines = null;   // a böngésző írt a tartalomba: a következő rajzolás teljes
       const raw = codeEdit.el.textContent.replace(/\r\n?/g, "\n"), text = raw.endsWith("\n") ? raw.slice(0, -1) : raw;
       const selection = window.getSelection();
@@ -9389,10 +9519,43 @@ createApp({
         codeEdit.text = text;
         commitCodeEdit();
       }
+      if (woven) {
+        // A formázott nézet a beírt betűkkel együtt marad; a formázása a szerver válaszával frissül.
+        const els = [...codeEdit.el.children], starts = [];
+        els.reduce((total, part) => { starts.push(total); return total + part.textContent.length; }, 0);
+        if (els.length) codeEdit.lines = {mode: "woven", text: codeEdit.text, html: els.map(() => null), starts, parent: codeEdit.el, els};
+        codeEdit.fresh = caret;
+        codeEdit.placed = null;
+      }
       renderCodeEdit();
       setCodeSelection(caret);
     }
     const plainClip = text => text.replace(/\r\n?/g, "\n");
+    // Bevitel a formázott .md nézetben (md-edit.js). Beillesztés, kivágás: `insertFromPaste`, `deleteByCut`.
+    function wovenInput(type, start, end, data) {
+      const parts = wovenParts(), {text} = codeEdit;
+      const apply = (change, kind) => { if (change) replaceCode(change.from, change.to, change.insert, kind, [change.caret, change.caret]); };
+      if (type.startsWith("delete")) {
+        const change = start !== end ? mdRemove(text, parts, start, end) : type.includes("Forward") ? mdDelete(text, parts, start) : mdBackspace(text, parts, start);
+        // Egy betű törlése azonnal látszik; a blokkokat összevonó a formázással együtt.
+        const plain = change && !change.insert && !text.slice(change.from, change.to).includes("\n");
+        apply(change, plain ? "delete" : "join");
+        return;
+      }
+      const paragraph = type === "insertParagraph" || type === "insertLineBreak";
+      if (!paragraph && !data && start === end) return;
+      const cleared = start === end ? null : mdRemove(text, parts, start, end);
+      if (cleared) {
+        const next = text.slice(0, cleared.from) + cleared.insert + text.slice(cleared.to);
+        if (!paragraph) { const low = cleared.caret - cleared.from; apply({...cleared, insert: cleared.insert.slice(0, low) + data + cleared.insert.slice(low), caret: cleared.caret + data.length}, "insert"); return; }
+        apply(cleared, "insert");
+        if (next !== codeEdit.text) return;
+        start = cleared.caret;
+      }
+      if (paragraph) { apply(mdEnter(codeEdit.text, wovenParts(), start, type === "insertLineBreak"), "break"); return; }
+      const at = insertionPoint(text, parts, start, data);
+      replaceCode(at, at, data, type === "insertText" && !codeEdit.pending ? "type" : "insert");
+    }
     function codeBeforeInput(event) {
       const type = event.inputType ?? "";
       // Összetett bevitel: nem fogható el; a végén a DOM-ból olvassuk vissza (compositionend).
@@ -9401,11 +9564,14 @@ createApp({
       if (type.startsWith("format")) return;
       if (type === "historyUndo" || type === "historyRedo") { stepCodeHistory(type === "historyRedo"); return; }
       let [start, end] = codeSelection();
-      const target = event.getTargetRanges?.()[0];
+      // A formázott .md nézetben egy betű törlésének és a beírásnak a helyét a forrás adja (a böngésző a rejtett jeleket nem ismeri).
+      const ranges = wovenEdit() && /^(insert(?!ReplacementText)|deleteContent|deleteBy)/.test(type) ? [] : event.getTargetRanges?.() ?? [];
+      const target = ranges[0];
       if (target) {
         start = codeOffset(target.startContainer, target.startOffset);
         end = codeOffset(target.endContainer, target.endOffset);
       }
+      if (wovenEdit()) { wovenInput(type, start, end, plainClip(event.data ?? event.dataTransfer?.getData("text/plain") ?? ""), !!target && !target.collapsed); return; }
       const text = codeEdit.text;
       if (type.startsWith("delete")) {
         if (start === end) {
@@ -9438,14 +9604,15 @@ createApp({
       if (up) {
         // A kurzor sorának első pozíciója; előtte az előző sor utolsó pozíciója áll.
         let low = 0, high = from;
-        while (low < high) { const middle = (low + high) >> 1; if (rect(middle).top >= caret.top - 1) high = middle; else low = middle + 1; }
+        while (low < high) { const middle = (low + high) >> 1; if (rect(middle).top >= caret.top - lineSlack()) high = middle; else low = middle + 1; }
         target = low === 0 ? 0 : codeOffsetAt({x, y: rect(low - 1).top + 1});
       } else {
         // A következő sor első pozíciója.
         let low = from + 1, high = length + 1;
-        while (low < high) { const middle = (low + high) >> 1; if (rect(middle).top > caret.top + 1) high = middle; else low = middle + 1; }
+        while (low < high) { const middle = (low + high) >> 1; if (rect(middle).top > caret.top + lineSlack()) high = middle; else low = middle + 1; }
         target = low > length ? length : codeOffsetAt({x, y: rect(low).top + 1});
       }
+      target = settled(target);
       setCodeSelection(extend ? anchor : target, target);
       codeEdit.goalX = x;
       codeEdit.kind = null;
@@ -9458,6 +9625,28 @@ createApp({
       // feliratoknál); fájl szerkesztésekor az Enter új sor.
       if (codeEdit.box && event.key === "Enter" && !event.shiftKey && !event.altKey && !event.metaKey && !event.ctrlKey) { event.preventDefault(); stopTextEdit(); return; }
       const command = event.metaKey || event.ctrlKey, key = event.key.toLowerCase();
+      // Balra / jobbra a formázott .md nézetben: a következő látszó betűre (a rejtett jeleket átlépi).
+      if (wovenEdit() && /^Arrow(Left|Right)$/.test(event.key) && !command && !event.altKey) {
+        event.preventDefault();
+        const right = event.key === "ArrowRight", parts = wovenParts(), [start, end] = codeSelection(), [anchor, focus] = codeSelectionEnds();
+        const next = start !== end && !event.shiftKey ? right ? end : start : mdStep(codeEdit.text, parts, focus, right);
+        setCodeSelection(event.shiftKey ? anchor : next, next);
+        codeEdit.goalX = codeEdit.kind = null;
+        return;
+      }
+      // Enter: a Safari egyszerű szövegű szerkesztőben mindig sortörést kér; itt új bekezdés vagy listaelem, Shift + Enter a sortörés.
+      if (wovenEdit() && event.key === "Enter" && !command && !event.altKey) {
+        event.preventDefault();
+        wovenInput(event.shiftKey ? "insertLineBreak" : "insertParagraph", ...codeSelection(), "");
+        return;
+      }
+      // Törlés: ahol a böngésző szerint nincs mit törölni (a szöveg eleje, egy rejtett jel után), nem is szólna.
+      if (wovenEdit() && /^(Backspace|Delete)$/.test(event.key) && !command && !event.altKey) {
+        event.preventDefault();
+        wovenInput(event.key === "Delete" ? "deleteContentForward" : "deleteContentBackward", ...codeSelection(), "");
+        return;
+      }
+      if (codeEdit.pending && /^(Arrow|Home|End|Page)/.test(event.key)) flushWoven();
       if ((event.key === "ArrowUp" || event.key === "ArrowDown") && !command && !event.altKey) {
         event.preventDefault();
         moveCodeLine(event.key === "ArrowUp", event.shiftKey);
@@ -9477,6 +9666,9 @@ createApp({
     }
     // .md fájl külön ablakban (`?md=<doboz>`, md-window.js; docs/md-kulso-szerkeszto-plan.md): a menüből mindig, 1000 sor
     // fölött ajánlva. A cím megosztható: aki a lapot olvashatja, a GitHub-nézetet látja tartalomjegyzékkel.
+    // „Nyers nézet”: a .md doboz a forrását mutatja (színezve, egyenközűen), szerkesztéskor is. Dobozonként (`rawText`), vagy a saját
+    // beállítással minden .md dobozon (Nézet menü: Markdown forrásnézetben).
+    const rawMarkdown = node => markdownFile(node) && (node.rawText ?? markdownSource.value);
     const markdownFile = node => /\.(md|markdown)$/i.test(node.file?.filename ?? node.file?.asset ?? "");
     const markdownWindowLines = 1000;
     function openFileWindow(node, kind) {
@@ -9505,14 +9697,15 @@ createApp({
       const code = !box && node.type === "code", coloured = (code && supportsHighlight(ext)) || markdown;
       // Kódfájl és sima szöveg: ugyanazok az osztályok, mint megjelenítéskor (renderFileText), a betű és a tördelés nem változik.
       // Doboz szövege: a betűt a renderCodeEdit állítja (a megjelenítésé). Markdown-fájl: a formázott nézet betűjével és
-      // méretével, a címsorok sora nagyobb (app.css .md-styled), a „Markdown forrásnézetben” beállításnál egyenközű.
-      const look = box ? "node-box-input" : code ? "node-code" : markdown ? (markdownSource.value ? "node-plain md-source" : "node-plain md-styled")
+      // méretével maga a formázott nézet (md-weave.js), „Nyers nézetben” egyenközű forrás.
+      const woven = markdown && !box && !rawMarkdown(node);
+      const look = box ? "node-box-input" : code ? "node-code" : markdown ? (woven ? ["formatted-text md-github md-live", {"justified-text": node.justified}] : "node-plain md-source")
         : ["node-plain", {"justified-text": node.justified}];
       // Doboz szövege: a megjelenítés színe; a forrásnézet betűje egyenközű, a szöveg balra zárt, nagybetűsítés nélkül.
       const style = box ? {color: boxInk(node), textAlign: "left"} : undefined;
       // A tartalmat nem a Vue rajzolja (nincs gyermek és innerHTML tulajdonság): újrarajzoláskor a kurzor a helyén marad.
-      return h("pre", {key: "edit-text", class: [look, "node-code-input"], style, contenteditable: "plaintext-only", role: "textbox", "aria-multiline": "true",
-        "aria-label": box ? "Doboz szövege" : "Fájl tartalma", spellcheck: !code, autocapitalize: "off", autocorrect: "off",
+      return h(woven ? "div" : "pre", {key: "edit-text", class: [look, "node-code-input"], style, contenteditable: "plaintext-only", role: "textbox", "aria-multiline": "true",
+        "aria-label": box ? "Doboz szövege" : "Fájl tartalma", spellcheck: box, autocapitalize: "off", autocorrect: "off",
         onBeforeinput: codeBeforeInput,
         onInput: () => { if (!codeEdit.composing) resyncCodeEdit(); },
         onCompositionstart: () => { codeEdit.composing = true; },
@@ -9521,6 +9714,7 @@ createApp({
         onPaste: event => {
           event.stopPropagation(); event.preventDefault();
           const [start, end] = codeSelection(), data = plainClip(event.clipboardData?.getData("text/plain") ?? "");
+          if (woven) { wovenInput("insertFromPaste", start, end, data); return; }
           if (data || start !== end) replaceCode(start, end, data, "insert");
         },
         onCut: event => {
@@ -9528,6 +9722,7 @@ createApp({
           const [start, end] = codeSelection();
           if (start === end) return;
           event.clipboardData?.setData("text/plain", codeEdit.text.slice(start, end));
+          if (woven) { wovenInput("deleteByCut", start, end, ""); return; }
           replaceCode(start, end, "", "insert");
         },
         onCopy: event => {
@@ -9537,15 +9732,17 @@ createApp({
         },
         onDrop: event => { event.stopPropagation(); event.preventDefault(); },
         onPointerdown: codePointerDown, onPointermove: codePointerMove, onPointerup: codePointerUp, onPointercancel: codePointerUp,
-        onMousedown: stop, onTouchstart: stop, onClick: stop, onDblclick: stop, onContextmenu: stop,
+        onMousedown: stop, onTouchstart: stop, onClick: e => { e.stopPropagation(); if (woven) e.preventDefault(); }, onDblclick: stop, onContextmenu: stop,
         // A billentyűzettel mozgatott kurzor után a doboz görgetését is mi igazítjuk (a böngészőé itt nem megbízható).
         onKeyup: event => {
           if (!codeEdit.el) return;
+          if (codeEdit.pending) return;
           codeEdit.caret = codeSelectionEnds();
+          if (woven && /^(Arrow|Page|Home|End)/.test(event.key) && codeEdit.fresh != null && codeEdit.caret[1] !== codeEdit.fresh) setCodeSelection(...codeEdit.caret, false);
           if (/^(Arrow|Page|Home|End)/.test(event.key)) revealCodeCaret(codeEdit.caret[1]);
         },
         onVnodeMounted: ({el}) => {
-          Object.assign(codeEdit, {el, id: node.id, ext, code, coloured, box, text, nodes: null, lines: null, undo: [], redo: [], kind: null, stamp: 0, composing: false, goalX: null,
+          Object.assign(codeEdit, {el, id: node.id, ext, code, coloured, box, text, original: text, nodes: null, lines: null, undo: [], redo: [], kind: null, stamp: 0, composing: false, goalX: null, fresh: text.trim() ? null : text.length, formatting: false, placed: null, pending: null,
             grow: box && growNext === node.id, growRows: box && growNext === node.id, growTop: node.position.y - node.height / 2, growHeight: node.height, growLeft: node.position.x - node.width / 2, growWidth: node.width});
           growNext = null;
           renderCodeEdit();
@@ -9555,22 +9752,31 @@ createApp({
           // felülírja), fájlnál a kurzor az elején.
           const entry = entryPoint?.id === node.id ? entryPoint : null;
           entryPoint = null;
-          const point = entry && codePoint(entry);
+          const point = entry && entry.offset == null ? codePoint(entry) : null;
           let offset = null;
           try { offset = point ? codeOffsetAt(point) : null; } catch { offset = null; }   // mérhetetlen (pl. nem böngésző)
           if (offset != null) {
             setCodeSelection(offset, undefined, false);
             Object.assign(codeDrag, {pointer: null, at: performance.now(), x: entry.clientX, y: entry.clientY, clicks: 2});
-          } else setCodeSelection(0, box ? text.length : 0, false);
+          } else if (entry?.offset != null) setCodeSelection(entry.offset, undefined, false);
+          else setCodeSelection(0, box ? text.length : 0, false);
         },
-        onVnodeBeforeUnmount: () => { codeEdit.el = null; codeEdit.id = null; },
+        onVnodeBeforeUnmount: () => {
+          if (woven && codeEdit.lines?.mode === "woven") {
+            const last = formattedTexts.get(codeEdit.text) ?? codeEdit.lines.html.filter(Boolean).join("").replace(/<span class="mk[^>]*>[^<]*<\/span>|<br class="md-here">/g, "");
+            lastFormatted.set(node.id, last);
+          }
+          clearTimeout(codeEdit.pending);
+          codeEdit.el = null; codeEdit.id = null; codeEdit.pending = null; codeEdit.placed = null;
+        },
       });
     }
+    const lastFormatted = new Map();   // doboz → a szerkesztés végén látott formázott HTML (FormattedText `before`)
     // A doboz szövegének szerkesztője a szöveg helyén (a megjelenített `<text>` helyett, nem fölötte).
     function renderBoxEditor(node) {
       const area = boxEditArea(node);
       return htmlFrame({key: "box-edit", class: "box-edit", x: area.x, y: area.y, width: area.width, height: Math.max(area.height, 20)},
-        [h("div", {class: "box-edit-scroll"}, [renderTextEditor(node, node.text ?? "", true)])]);
+        [h("div", {class: "box-edit-frame"}, [renderTextEditor(node, node.text ?? "", true)])]);
     }
     // Táblázat doboz (docs/EXCEL.md): olvasó nézet a fájl szövegéből, szerkesztési mód a TableEditor vezérlővel.
     // A mentés a szövegfájlokéval azonos (editFileText); a tárolt értéket a szerver számolja újra.
@@ -9898,7 +10104,7 @@ createApp({
       finishField();
       const width = 380, height = 260;
       const node = {...makeNode({x: table.position.x + table.width / 2 + width / 2 + 80, y: table.position.y}, "chart"),
-        width, height, fontSize: 13, chart: {kind}};
+        width, height, chart: {kind}};
       board.value.nodes.push(node);
       board.value.edges.push({id: id(), source: table.id, target: {node: node.id}, type: "straight", appearance: "plain", labelInLine: true});
       modified();
@@ -10201,14 +10407,16 @@ createApp({
     const stopScroll = (e, node) => {
       const el = e.currentTarget;
       if (e.ctrlKey || !(el.scrollHeight > el.clientHeight || el.scrollWidth > el.clientWidth)) return;
-      if (selected.value?.kind === "node" && selected.value.id === node.id) e.stopPropagation();
-      else e.preventDefault();
+      if (selected.value?.kind === "node" && selected.value.id === node.id) {
+        e.stopPropagation();
+        if (el.classList.contains("own-scroll")) wheelScroll(e, el, view.value.k);
+      } else e.preventDefault();
     };
     // A görgethető tartalom (pl. CSV) bárhol megfogva mozgatható; csak a görgetősávokon (a tartalom jobb és alsó
     // ~16px-es sávjában, ha van mit görgetni) marad a görgetés. A sáv helye a doboz vászonbeli helyéből jön. A HTML-
     // rétegben (NodeHtml) a böngésző saját sávja Safariban is húzható (2026-12-07): saját sáv nem kell.
     function onScrollbar(e, node, el) {
-      if (!el) return false;
+      if (!el || el.classList.contains("own-scroll")) return false;
       const point = world(e.touches?.[0] ?? e), band = 16;
       // A fájldoboz belső margója; a passzív webdoboz képének nincs `.node-file` kerete (a sáv a doboz szélén áll).
       const frame = el.closest(".node-file"), inset = frame ? parseFloat(getComputedStyle(frame).paddingRight) || 0 : 0;
@@ -10541,7 +10749,7 @@ createApp({
         height: node.height + (comment ? belowSpace : 0)}, [
         h("div", {class: "node-file-stack", style: {color: boxInk(node)}}, [
           h("div", {class: "node-file node-chart-box", style: {height: node.height + "px", color: boxInk(node)}},
-            [h("div", {class: "node-body"}, [restingBox(node) ? restImage(node, chartRestKey(node)) : renderChart(node)])]),
+            [h("div", {class: "node-body"}, [restingBox(node, chartRestKey(node)) ? restImage(node, chartRestKey(node)) : renderChart(node)])]),
           comment ? h("div", {class: "node-below"}, [comment]) : null,
         ]),
       ]);
@@ -10556,7 +10764,7 @@ createApp({
     let structureTypeColors = null;
     function loadStructureModule() {
       structureLoading ??= Promise.all([
-        import("./structure-boxes.js?v=28"),
+        import("./structure-boxes.js?v=30"),
         fetch("/structure-types.json", {cache: "no-cache"}).then(response => response.json()).catch(() => ({})),
       ]).then(([module, types]) => {
         structureTypeColors = {...module.defaultTypeColors, ...(types?.types ?? {})};
@@ -11076,10 +11284,10 @@ createApp({
         const html = codeHighlight(node, ext, preview);
         return h("pre", {class: "node-code"}, [html ? h("code", {key: "colour", innerHTML: html}) : h("code", {key: "plain"}, preview)]);
       }
-      if ((ext === "md" || ext === "markdown") && markdownSource.value) return h("pre", {key: "md-source", class: "node-plain md-source", innerHTML: highlightHTML(preview, "md")});
-      if (ext === "md" || ext === "markdown") return h(FormattedText, {source: preview, justified: node.justified, onRendered: () => {
+      if (rawMarkdown(node)) return h("pre", {key: "md-source", class: "node-plain md-source", innerHTML: highlightHTML(preview, "md")});
+      if (ext === "md" || ext === "markdown") return h(FormattedText, {source: preview, before: lastFormatted.get(node.id), justified: node.justified, onRendered: () => {
         const el = fileNote(node.id), current = nodeMap.value.get(node.id);
-        if (el && current) { applyScroll(current, el); measureNote(current, el); }
+        if (el && current) { watchScroll(el); applyScroll(current, el); measureNote(current, el); releaseHandover(current, el); }
       }});
       return h("pre", {class: ["node-plain", {"justified-text": node.justified}]}, preview);
     }
@@ -11095,25 +11303,87 @@ createApp({
     // kijelölés ne cserélje élő HTML-re ugyanabban a képkockában, amelyben a húzás indul (a csere a kód / táblázat
     // felépítése, ~80 ms). A már élő (kijelölt) doboz élő marad (dupla kattintás, görgetősáv). `restShown`: a legutóbbi
     // rajzoláskor képet mutató dobozok (nem reaktív). Számított érték: csak a megfogott doboz változásakor jelez.
-    const restShown = new Set();
+    const restShown = new Set(), liveShown = new Set();
+    // A .md doboz nyugalmi képe ugyanabban a nagyításban készül, amelyben az élő tartalom: Safariban a nagyított réteg (font-zoom.js),
+    // máshol Retina kijelzőn a képpontsűrűség (negatív: betűköz-javítás nélkül) – a sorok különben fél képponttal elcsúsznának.
+    const density = Math.min(4, window.devicePixelRatio || 1), restZoom = fontZoom > 1 ? fontZoom : density > 1 && Number.isInteger(density) ? -density : 1;
     const pressedBox = computed(() => {
       const id = gesture.value?.type === "move" ? gesture.value.nodeID ?? null : null;
       return id && restShown.has(id) ? id : null;
     });
-    // Átadás (2026-12-07): a képről élőre váltó doboz élő tartalma az első képkockákban még nincs elrendezve és a mentett
-    // görgetési helyére állítva (applyScroll) – addig a kép marad fölötte (`restHandover`), így nem villan a tartalom
-    // teteje. Nem reaktív (a rajzolás közben bővül); a vége a `handoverTick` léptetésével rajzol újra.
-    const restHandover = new Set(), handoverTick = ref(0);
+    // Átadás (2026-12-07; 2026-12-17: a kijelölt dobozon is): a kijelölt doboz élő tartalma felépül, de a nyugalmi kép
+    // látszik tovább fölötte (`restHandover`: doboz → a kép címe; az élő tartalom alatta átlátszó, de fogadja a görgetést és
+    // a kattintást, app.css), így a kijelöléstől egyetlen képpont sem változik. A kép akkor tűnik el, amikor a tartalom
+    // valóban változik: görgetés, szerkesztés, átméretezés, módosult doboz, más felhasználó cellajelölése. Nem reaktív (a
+    // rajzolás közben bővül); a vége a `handoverTick` léptetésével rajzol újra.
+    const restHandover = new Map(), handoverTick = ref(0);
     function endHandover(id) {
       if (restHandover.delete(id)) handoverTick.value++;
     }
-    function restingBox(node) {
-      const rest = restingNow(node);
+    // Görgetés a kép alatt: amint az élő tartalom elmozdul a kép helyéről, az látszik.
+    function handoverScrolled(node, event) {
+      if (!restHandover.has(node.id)) return;
+      const target = event.target, rest = target.__restAt;
+      if (target.classList.contains("node-note") && !rest) return;
+      if (Math.abs(target.scrollTop - (rest?.y ?? 0)) > 1 || Math.abs(target.scrollLeft - (rest?.x ?? 0)) > 1) endHandover(node.id);
+    }
+    // Az élő tartalom végleges-e: megvan a szöveg, a kód színezése, a markdown formázott HTML-je.
+    function contentReady(node, element) {
+      const text = fileTexts.value.get(fileTextKey(node));
+      if (text == null) return false;
+      const ext = (node.file.filename ?? "").split(".").pop().toLowerCase();
+      if (node.type === "code" && ext && !isCommonFile(node.file) && !unsavedTexts.has(fileTextKey(node))) return fileHighlights.value.get(fileTextKey(node) + "/" + ext) != null;
+      const formatted = element.querySelector(":scope > .formatted-text");
+      return !formatted || !text.trim() || !!formatted.firstChild;
+    }
+    // Az élő tartalom a kép görgetési helyén áll: innen számít elmozdulásnak a görgetés (`settled`: tovább már nem vár rá).
+    function releaseHandover(node, element, settled = false) {
+      if (!restHandover.has(node.id) || !contentReady(node, element)) return;
+      const key = (node.scroll?.x ?? 0) + ":" + (node.scroll?.y ?? 0);
+      if (!settled && element.__scrollKey !== key) { applyScroll(node, element, true); return; }
+      element.__restAt = {x: element.scrollLeft, y: element.scrollTop};
+    }
+    // Visszafelé (a kijelölés vége): az élő tartalom marad, amíg a nyugalmi kép be nem töltődött – különben a doboz egy
+    // pillanatra üres (`restLoaded`: doboz → a már betöltött kép címe; `restLoading`: a most töltődőé).
+    const restLoaded = new Map(), restLoading = new Map(), restFailures = new Map();
+    function restImageReady(node, extra) {
+      const src = restImage(node, extra).props.src;
+      if (restLoaded.get(node.id) === src) return true;
+      if (restLoading.get(node.id) === src) return false;
+      restLoading.set(node.id, src);
+      const picture = new Image(), done = () => {
+        if (restLoading.get(node.id) !== src) return;
+        restLoading.delete(node.id);
+        restLoaded.set(node.id, src);
+        handoverTick.value++;
+      };
+      // Hiba (pl. a most létrehozott doboz még nincs a szerveren): néhányszor újra, közben az élő tartalom látszik – a
+      // hiányzó kép a böngésző üres képjelét mutatná.
+      const failed = () => {
+        if (restLoading.get(node.id) !== src) return;
+        const tries = (restFailures.get(src) ?? 0) + 1;
+        restFailures.set(src, tries);
+        if (tries > 8) { restFailures.delete(src); done(); return; }
+        setTimeout(() => { if (restLoading.get(node.id) === src) { restLoading.delete(node.id); handoverTick.value++; } }, 400);
+      };
+      picture.src = src;
+      picture.decode().then(() => { restFailures.delete(src); done(); }, failed);
+      return false;
+    }
+    function restingBox(node, extra = "") {
+      let rest = restingNow(node);
+      // Élőből képre csak a kész képpel (a betöltés alatt az élő tartalom látszik tovább).
+      if (rest && liveShown.has(node.id)) { handoverTick.value; if (restImageReady(node, extra)) liveShown.delete(node.id); else rest = false; }
+      if (!rest) liveShown.add(node.id);
       if (rest) restShown.add(node.id);
-      else if (restShown.delete(node.id) && node.scroll && (node.scroll.x || node.scroll.y)) {
-        restHandover.add(node.id);
-        setTimeout(() => endHandover(node.id), 1200);
+      else if (restShown.delete(node.id)) {
+        restHandover.set(node.id, restImage(node, extra).props.src);
+        // Hálózati hiba: ha a tartalom nem készül el, a hibaüzenet, a részleges tartalom látsszon.
+        setTimeout(() => { const note = fileNote(node.id), current = nodeMap.value.get(node.id); if (!note || !current?.file || !contentReady(current, note)) endHandover(node.id); }, 4000);
       }
+      // Szerkesztés (dupla kattintás): a mező azonnal kell, a rejtett elem nem kapna fókuszt.
+      if (!rest && restHandover.has(node.id) && (textEdit.value === node.id || tableEdit.value?.id === node.id || nodeUiOf(node.id).resizing
+        || peerCells.get(node.id) || restHandover.get(node.id) !== restImage(node, extra).props.src)) restHandover.delete(node.id);
       return rest;
     }
     function restingNow(node) {
@@ -11124,11 +11394,12 @@ createApp({
         || tableEdit.value?.id === node.id || textEdit.value === node.id || nameEdit.value === node.id);
     }
     function restImage(node, extra = "") {
+      const raw = !node.rawText && !!node.file && rawMarkdown(node);
       const text = JSON.stringify({...node, position: undefined}) + "|" + JSON.stringify(board.value.appearance ?? null) + "|" + boxInk(node) + "|" + extra;
       let key = 5381;
       for (let i = 0; i < text.length; i++) key = (key * 33 ^ text.charCodeAt(i)) >>> 0;
       return h("img", {key: "rest", class: "node-rest", alt: "", draggable: false,
-        src: "/api/box-svg/" + path + "?id=" + encodeURIComponent(node.id) + "&mode=" + mode.value + "&v=" + key.toString(36)});
+        src: "/api/box-svg/" + path + "?id=" + encodeURIComponent(node.id) + "&mode=" + mode.value + (raw ? "&raw=1" : "") + (restZoom !== 1 && markdownFile(node) ? "&fz=" + restZoom : "") + "&v=" + key.toString(36)});
     }
     function renderFileBox(node, destination, editing = false) {
       const file = node.file, root = rootType(node.type);
@@ -11163,13 +11434,18 @@ createApp({
         handoverTick.value;
         // Ugyanaz a képelem (`key: "rest"`) marad: a Vue áthelyezi, nem kell újra betölteni és dekódolni.
         const handover = restHandover.has(node.id) ? h("img", {key: "rest", class: "node-rest-handover", alt: "", draggable: false,
-          src: restImage(node).props.src}) : null;
-        content = h("div", {key: "note", class: "node-note", style: {fontSize: (node.fontSize ?? 13) + "px"},
+          src: restHandover.get(node.id)}) : null;
+        content = h("div", {key: "note", class: ["node-note", {"own-scroll": ownScroll}], style: {fontSize: (node.fontSize ?? 13) + "px", ...letterFixes(node.fontSize ?? 13)},
           onPointerdown: e => scrollbarPress(e, node), onMousedown: e => scrollbarPress(e, node), onTouchstart: e => scrollbarPress(e, node), onWheel: e => stopScroll(e, node),
+          onScrollCapture: e => handoverScrolled(node, e),
           onScroll: e => { trackScroll(node, e.currentTarget); shareScroll(node, e.currentTarget); csvScrolled(node, e.currentTarget); },
-          onVnodeMounted: ({el}) => { applyScroll(node, el, true); trackScroll(node, el); measureNote(node, el); }, onVnodeUpdated: ({el}) => { applyScroll(node, el); measureNote(node, el); }},
+          onVnodeMounted: ({el}) => { watchScroll(el); applyScroll(node, el, true); trackScroll(node, el); measureNote(node, el); releaseHandover(node, el); },
+          onVnodeUpdated: ({el}) => { watchScroll(el); applyScroll(node, el); measureNote(node, el); releaseHandover(node, el); }},
           [renderFileText(node)]);
-        if (handover) content = [content, handover];
+        // A sáv elemeit az own-scroll.js teszi bele; megfogva görget, és a dobozt is kijelöli.
+        const bars = ownScroll ? h("div", {key: "bars", class: "note-bars", onPointerdown: e => {
+          if (e.button === 0 && !e.ctrlKey && !e.altKey) restBarDrag(e, node, e.target.classList.contains("x") ? "x" : "y"); }}) : null;
+        content = [content, bars, handover];
       } else {
         const ext = (file.filename ?? file.asset).split(".").pop().toUpperCase();
         content = h("div", {class: "node-document"}, [
@@ -11224,7 +11500,7 @@ createApp({
         style: {left: -node.width / 2 / z + "px", top: -node.height / 2 / z + "px", transform: "scale(" + scale / z + ")", zoom: z > 1 ? String(z) : undefined}}, [
         htmlFrame({class: "node-file-frame", x: -out.left, y: -out.top, width: width + out.left + slack, height: height + out.top + slack}, [
           h("div", {class: ["table-fit-body", {"table-editing": editing}], style: {paddingLeft: out.left + "px", paddingTop: out.top + "px",
-            fontSize: (node.fontSize ?? 13) + "px", color: paper ? paperInk(node) : boxInk(node), "--tn-paper": paper ? paperColor(node, paper) : surfaceColor(node),
+            fontSize: (node.fontSize ?? 13) + "px", ...letterFixes(node.fontSize ?? 13), color: paper ? paperInk(node) : boxInk(node), "--tn-paper": paper ? paperColor(node, paper) : surfaceColor(node),
             "--tn-inv": editing ? inv : undefined}}, [
             h("div", {class: "table-fit-note", style: {width: width + "px", height: height + "px"},
               onVnodeMounted: ({el}) => measureFit(node, el), onVnodeUpdated: ({el}) => measureFit(node, el)}, [editing
@@ -12192,34 +12468,23 @@ createApp({
         h("img", {key: "zoom", class: "web-plain-zoom", alt: "", draggable: false}),
       ])]);
     }
-    // GitHub-nézetű doboz (`node.github`): a szöveg a .md fájldoboz nézetével (FormattedText, sima sortöréssel), a
-    // címketerület bal felső sarkától, a dobozra vágva (Rendering.swift gitHubLabelArea párja). Szerkesztéskor a doboz
-    // szokott szerkesztője áll a helyén.
-    function renderGitHubLabel(node, drawn, color) {
-      const area = labelArea(drawn), width = Math.max(10, area.width), height = Math.max(0, area.height);
-      return htmlFrame({key: "github", class: "node-github", x: area.x - width / 2, y: -height / 2, width, height, "pointer-events": "none"}, [
-        h("div", {style: {width: width + "px", height: height + "px", overflow: "hidden", color, fontSize: node.fontSize + "px"}},
-          [h(FormattedText, {source: node.text, breaks: true, justified: !!node.justified})])]);
-    }
     // Sorkizárt sor attribútumai: kulcs a pontos hossz megjegyzéséhez és az eltolások listája.
     function justified(line, node) {
       if (line.justifyWidth === undefined) return undefined;
-      const family = fontFamily(node.font);
-      const runs = line.runs.map(run => ({text: run.text, weight: run.format?.bold ? 700 : line.weight,
-        italic: !!run.format?.italic, family: run.format?.code ? "monospace" : family}));
-      const key = family + "|" + line.size + "|" + runs.map(run => (run.italic ? "i" : "") + run.weight + (run.family === family ? "" : "m") + ":" + run.text).join("|");
-      return {"data-justify-key": key, dx: justifyShifts(runs, line.size, line.justifyWidth, key)};
+      const run = {text: line.text, weight: 400, family: fontFamily(node.font)};
+      const key = run.family + "|" + line.size + "|" + run.text;
+      return {"data-justify-key": key, dx: justifyShifts(run, line.size, line.justifyWidth, key)};
     }
     // `reachX`, `reachY` ("dom" rajzoló): a doboz elemének fél mérete – a doboz festési egységének határát két szinte
     // láthatatlan pont rögzíti az elem sarkaiban. A Chrome minden olyan újrafestésnél a teljes lapot újrarétegezi, ahol
     // egy festési egység határa megváltozik (vastagabb keret, megjelenő fogó vagy jelölés); rögzített határral a
     // kijelölés csak újrafestés (PERF.md 10. szabály).
-    // HTML-tartalmú-e a doboz most (docs/foreignobject-kivaltasa-plan.md 3–4.): fájl, grafikon, kép módú .web, GitHub-nézet,
+    // HTML-tartalmú-e a doboz most (docs/foreignobject-kivaltasa-plan.md 3–4.): fájl, grafikon, kép módú .web,
     // előnézetes doboz megjegyzése, szerkesztés a dobozon (szöveg, név, felirat). Ilyenkor a doboz három testvérelem a
     // világban: a doboz SVG-je (NodeBox), fölötte a HTML-rétege (NodeHtml), legfelül a kerete és a fogói (NodeTop).
     function hasHtml(node, ui = nodeUiOf(node.id)) {
       return !!(node.file || node.type === "chart" || plainWebNode(node) || ui.editing || (ui.texting && editsOnBox(node))
-        || (isBox(node) && nameEdit.value === node.id) || (node.type === "box" && node.github && node.text?.trim())
+        || (isBox(node) && nameEdit.value === node.id)
         || previewComment(node, false));
     }
     // Előnézetes doboz megjegyzése a doboz alatt (kikapcsolt előnézetnél a szöveg a dobozban van, Rendering.swift noteBelow).
@@ -12305,11 +12570,10 @@ createApp({
     // A doboz HTML-részei a renderNode sorrendjében (a doboz közepéhez képest elhelyezve, htmlFrame).
     function nodeHtmlParts(node, ui) {
       const destination = linkDestination(node.link), commentEditing = ui.editing && editsCommentInPlace(node);
-      const github = node.type === "box" && node.github && !!node.text?.trim();
       return [
         node.file ? renderFileBox(node, destination, commentEditing) : node.type === "chart" ? renderChartBox(node, commentEditing) : null,
         plainWebNode(node) ? renderPlain(node) : null,
-        ui.texting && editsOnBox(node) ? renderBoxEditor(node) : github ? renderGitHubLabel(node, node, boxInk(node)) : null,
+        ui.texting && editsOnBox(node) ? renderBoxEditor(node) : null,
         isBox(node) && nameEdit.value === node.id ? renderBoxNameEdit(node, node) : null,
         ui.editing ? nodeOverlay(node) : null,
         renderPreviewComment(node, commentEditing),
@@ -12340,19 +12604,17 @@ createApp({
       const mark = selectionMark(ui);
       // .web doboz: a kijelölés a tartalom fölött (frameOutline); betöltött élő ablaknál az ablak fölötti rétegben.
       const webBox = node.link?.kind === "web", liveShown = webBox && liveWebNode(node) && liveStates.get(node.id) === "ready";
-      const strong = false;  // a Félkövér/Dőlt/Aláhúzott gombok megszűntek; a markdown formázás marad
       // A szöveg kulcsa a sorok tartalma: ha a tördelés megváltozik (gépelés, körbefuttatás a mozgó doboz körül), a teljes
       // <text> egy lépésben cserélődik. Soronkénti átírásnál a Safari minden beszúrt / törölt tspan után újraépítette a
       // teljes szöveg elrendezését (egy képkockában 200–290 módosítás, 200–300 ms). Ha csak a sorok helye változik, a
       // kulcs ugyanaz marad, és csak az x / y attribútumok frissülnek.
       // A szöveg színe: a beállított szín, vagy ha a felületen nem olvasható, a téma tintájának jobb változata (boxInk).
       const labelFill = boxInk(node);
-      const github = node.type === "box" && node.github && !!node.text?.trim();
-      const labels = ui.texting && editsOnBox(node) ? (layered ? null : renderBoxEditor(node)) : github ? (layered ? null : renderGitHubLabel(node, drawn, labelFill)) : layout.lines.length ? h("text", {key: layout.lines.map(line => line.text).join("\n"),
+      const labels = ui.texting && editsOnBox(node) ? (layered ? null : renderBoxEditor(node)) : layout.lines.length ? h("text", {key: layout.lines.map(line => line.text).join("\n"),
           // A nagy betűs szöveg (≥ 24) kis nagyításon tovább látszik (részletességi szintek, app.css `[data-lod]`).
-          class: (layout.source ? "node-text md-source" : "node-text") + ((node.fontSize ?? defaultFontSize) >= 24 ? " node-text-big" : ""),
+          class: "node-text" + ((node.fontSize ?? defaultFontSize) >= 24 ? " node-text-big" : ""),
           "font-family": fontFamily(node.font), "pointer-events": "none",
-          // A szavak közti több szóköz is látszik (wrapRuns megtartja; a sorok szélein nincs szóköz).
+          // A szavak közti több szóköz és a behúzás is látszik (wrapText megtartja).
           "xml:space": "preserve"},
           layout.lines.map(line => h("tspan", {
             "data-body-row": "",
@@ -12369,22 +12631,12 @@ createApp({
             },
             x: line.x + (textDrag ? textDrag.delta.x : 0),
             y: line.y + (textDrag ? textDrag.delta.y : 0), "text-anchor": line.anchor,
-            "data-justify": line.justifyWidth, fill: labelFill, color: layout.source ? labelFill : undefined, "font-size": line.size, "font-weight": line.weight,
+            "data-justify": line.justifyWidth, fill: labelFill, "font-size": line.size, "font-weight": 400,
             // Sorkizárás: a szóközök tágítása `dx` listával, a rajzolás előtt kiszámolva (Public/justify.js justifyShifts).
             ...justified(line, node),
-          }, line.runs.map(run => {
-            // Forrásnézet: a szakasz a színezés osztályával (app.css .md-source).
-            if (run.kind) return h("tspan", {class: "hl-" + run.kind}, run.text);
-            const format = run.format || {};
-            if (!format.bold && !format.italic && !format.code && !format.link && !format.strike) return run.text;
-            return h("tspan", {"font-weight": format.bold ? (strong ? 900 : 700) : undefined,
-              "font-size": format.bold && strong ? line.size * 1.1 : undefined,
-              "font-style": format.italic ? "italic" : undefined, "font-family": format.code ? "monospace" : undefined,
-              "xml:space": format.code ? "preserve" : undefined,
-              "text-decoration": [format.link && "underline", format.strike && "line-through"].filter(Boolean).join(" ") || undefined}, run.text);
-          })))) : null;
+          }, line.text))) : null;
       // Sávok (textLines): a szöveg sorai helyett álló sávok; app.css `[data-lod]` mutatja, amikor a szöveg el van rejtve.
-      const bars = textLines && !github && layout.lines.length && !(ui.texting && editsOnBox(node)) ? textLinesPath(layout.lines) : "";
+      const bars = textLines && layout.lines.length && !(ui.texting && editsOnBox(node)) ? textLinesPath(layout.lines) : "";
       const textBars = bars ? h("path", {key: "text-bars", class: (node.fontSize ?? defaultFontSize) >= 24 ? "node-text-bars big" : "node-text-bars",
         d: bars, fill: labelFill, "fill-opacity": textLinesOpacity, "pointer-events": "none"}) : null;
       // A doboz neve a doboz fölött (geometry.js nameLayout); szerkesztéskor helyette a szerkeszthető felirat.
@@ -12487,17 +12739,14 @@ createApp({
         ...(layered ? [] : nodeHandles(drawn, ui)),
       ]);
     }
-    // A doboz átméretező fogói a négy sarokban: Alt lenyomva mind látszik; egyedül kijelölt dobozon az, amelyikhez közel a mutató.
+    // A doboz átméretező fogói a négy sarokban: egyedül kijelölt dobozon az látszik, amelyikhez közel a mutató.
     function nodeHandles(drawn, ui) {
       const node = drawn, junction = isJunction(node);
       return [
-        ...(ui.resize && gesture.value?.type !== "rectangle" && !ui.occupied
-          ? [[-1,-1], [1,-1], [1,1], [-1,1]].map(([sx, sy]) => resizeHandle(sx*cornerReach(drawn, sx, sy)*drawn.width/2, sy*drawn.height/2, {
-              cursor: sx === sy ? "nwse-resize" : "nesw-resize", onPointerdown: e => pressCorner(e, node, sx, sy)})) : []),
-        // Egyedül kijelölt doboz: a sarkai billentyű nélkül is foghatók (átméretezés, mint Alt+húzással); a fogható
+        // Egyedül kijelölt doboz: a sarkai foghatók (átméretezés); a fogható
         // terület a jelnél nagyobb.
-        // Alt lenyomva az Alt+húzásos fogók látszanak (a mutató alatti dobozon), ezek nem.
-        ...(ui.single && !ui.resize && !alt.value && !junction && !ui.occupied && !ui.texting && !ui.editing && gesture.value?.type !== "rectangle"
+        // Alt lenyomva nincs átméretezés: az Alt + húzás a dobozt klónozza.
+        ...(ui.single && !alt.value && !junction && !ui.occupied && !ui.texting && !ui.editing && gesture.value?.type !== "rectangle"
           && !(gesture.value?.type === "move" && gesture.value.moved) ? (() => {
             // A fogó csak akkor látszik, ha a mutató a sarok közelében van (app.css .node-grip-hit:hover + .node-grip).
             const k = zoomScale.value, reach = 14 / k;
@@ -12505,7 +12754,7 @@ createApp({
               h("rect", {key: "grip-hit" + sx + sy, "data-editor-only": "", class: "node-grip-hit", x: x - reach, y: y - reach, width: 2 * reach, height: 2 * reach,
                 // "dom" rajzoló: a fogható terület nem festődik (kitöltés nélkül, `pointer-events: all`), így kicsinyítve sem
                 // növeli a doboz festési egységének határát (lásd renderNode: rögzítő pontok).
-                fill: "none", "pointer-events": "all", cursor: sx === sy ? "nwse-resize" : "nesw-resize", onPointerdown: e => pressCorner(e, node, sx, sy, true)}),
+                fill: "none", "pointer-events": "all", cursor: sx === sy ? "nwse-resize" : "nesw-resize", onPointerdown: e => pressCorner(e, node, sx, sy)}),
               resizeHandle(x, y, {key: "grip" + sx + sy, class: "node-grip", "pointer-events": "none"}),
             ]; });
           })() : []),
@@ -12519,13 +12768,9 @@ createApp({
         onPointerenter: event => {
           // Buboréksúgó: csak a doboz saját szövegéhez, ha a dobozban nem fér el (a megjegyzés mindig teljesen látszik).
           const tooltip = !hasComment(node) && isBox(node) && layout.overflow;
-          if (!gesture.value && tooltip && node.text && tableEdit.value?.id !== node.id) showTooltip(event, async signal => {
-            // A doboz szövege formázott markdown.
-            const result = await checked(await fetch("/api/text", {method: "POST", signal,
-              headers: {"Content-Type": "application/json", "X-CSRF-Token": csrf}, body: JSON.stringify({text: node.text, breaks: true})}));
-            const html = '<div class="md-github">' + await result.text() + "</div>";
-            return node.uppercase ? '<div class="is-uppercase">' + html + "</div>" : html;
-          }, node.justified, tooltipColors(node), node.alignment ?? "center");
+          if (!gesture.value && tooltip && node.text && tableEdit.value?.id !== node.id) showTooltip(event, () =>
+            '<div class="canvas-tooltip-text' + (node.uppercase ? " is-uppercase" : "") + '">' + plainHTML(node.text) + "</div>",
+            node.justified, tooltipColors(node), node.alignment ?? "center");
         },
         onPointerleave: hideTooltip,
         onPointerdown: event => { hideTooltip(); pressNode(event, node); },
@@ -13647,7 +13892,7 @@ createApp({
       const corner = (sx, sy) => event => {
         if (event.ctrlKey || event.altKey || readOnly) return press(event);
         if (liveActive.value === node.id) leaveLive();
-        pressCorner(event, node, sx, sy, true);
+        pressCorner(event, node, sx, sy);
       };
       return h("div", {class: "web-live-edges", onContextmenu: event => context(event, "node", node.id)}, [
         ...liveEdgeSides.map(side => h("div", {key: side, class: "web-live-edge web-live-edge-" + side, onPointerdown: press})),
@@ -14884,7 +15129,7 @@ createApp({
         ["Rácsra igazítás (S)", snapToGrid.value, toggleSnap, "snap"],
         [(lined ? "Saját rács megjelenítése" : "Saját pontrács megjelenítése") + " (G)", gridVisible.value, toggleGrid, "grid"],
         ["LowPerformance mód (L): animációk és díszítő háttér ki, minimális terhelés", lowPerformance.value, toggleLowPerformance, "pause"],
-        ["Markdown forrásnézetben: a szövegek színezett, egyenközű nyers szövegként, csak a saját szerkesztődben (a fiókodhoz mentve)", markdownSource.value, toggleMarkdownSource, "code"],
+        ["Markdown forrásnézetben: a .md fájlok színezett, egyenközű nyers szövegként, csak a saját szerkesztődben (a fiókodhoz mentve)", markdownSource.value, toggleMarkdownSource, "code"],
       ]});
     // „Teljes vászon”: a gomb a teljes vásznat mutatja (H); a listában még a 100%-os nagyítás (Ctrl+H) és a teljes
     // képernyő (Ctrl+F).
@@ -15027,7 +15272,7 @@ createApp({
       ]);
     }
 
-    // NAGYBETŰS kapcsoló minden Text-csoportban (doboz szövege, doboz alatti Text, szövegfájl).
+    // NAGYBETŰS kapcsoló: a doboz saját szövege és a CSV (a .txt, a .md és a kód a fájl betűit mutatja).
     function uppercaseToggle(nodes, change) {
       const upper = nodes.every(n => n.uppercase);
       return tool("uppercase", iconToggle(upper ? "NAGYBETŰS: be" : "NAGYBETŰS: ki", upper, () => change("uppercase", upper ? undefined : true), icon("uppercase")));
@@ -15431,7 +15676,7 @@ createApp({
       }
       case "nagybetűs": case "kiemelés": {
         const key = name === "nagybetűs" ? "uppercase" : "elevated";
-        const list = targets.nodes.filter(node => name === "nagybetűs" ? hasAnyTrait(node, "text", "fileText") : hasAnyTrait(node, "elevation"));
+        const list = targets.nodes.filter(node => name === "nagybetűs" ? hasAnyTrait(node, "text") || node.type === "csv" : hasAnyTrait(node, "elevation"));
         if (!list.length) { need("Jelölj ki dobozt"); return; }
         const on = value ?? !list.every(node => node[key] === true);
         setOnSelected(list, node => { if (key === "elevated" && on) node.parent = undefined; node[key] = on ? true : undefined; });
@@ -15455,6 +15700,14 @@ createApp({
         const on = value ?? !list.every(showsName);
         setOnSelected(list, node => setShowName(node, on));
         tell("Fájlnév a doboz fölött: " + (on ? "be" : "ki") + ".");
+        return;
+      }
+      case "nyersnézet": {
+        const list = targets.nodes.filter(markdownFile);
+        if (!list.length) { need("Jelölj ki .md fájldobozt"); return; }
+        const on = value ?? !list.every(rawMarkdown);
+        setOnSelected(list, node => { node.rawText = on === markdownSource.value ? undefined : on; });
+        tell("Nyers nézet: " + (on ? "be" : "ki") + ".");
         return;
       }
       case "közöshasználat": {
@@ -15689,9 +15942,7 @@ createApp({
         h("input", {ref: attachmentInput, type: "file", multiple: true, hidden: true,
           onChange: uploadAttachments}),
         group("Cím", [input(sheet.title, value => updateItem(sheet, "title", value), {"aria-label": "Cím", maxlength: 120})]),
-        // A lap leírása (a megtekintőben a vászon alatt, GitHub-nézetben): formázva látszik, kattintásra a helyén szerkeszthető.
-        group("Leírás", [h(MarkdownField, {value: sheet.text ?? "", label: "Leírás", placeholder: "Leírás hozzáadása…", source: markdownSource.value,
-          justified: sheet.textJustified === true, onChange: value => updateItem(sheet, "text", value)})]),
+        group("Leírás", [textArea(sheet.text ?? "", value => updateItem(sheet, "text", value), {label: "Leírás", fit: {empty: 2, max: 12}})]),
         // Teljes oldalas nézetek; a Vissza gombjuk ide tér vissza (`from`). A Chat belépést kér.
         group("Projekt", [panelActions(
           h("a", {class: "button log-link", href: projectPage("log"), title: "A projekt Logja"}, [icon("list"), "Log", logBadge()]),
@@ -15730,8 +15981,8 @@ createApp({
       ], true)]);
     }
 
-    // Markdown szerkesztő: formázógombok nélkül, a szöveg közvetlenül szerkeszthető.
-    function markdownEditor(value, change, rows = 6, label = "Text", primary = false, fit = null) {
+    // Sima szövegmező a panelen (a doboz szövege, a lap leírása).
+    function textArea(value, change, {rows = 6, label = "Text", primary = false, fit = null} = {}) {
       // `fit`: {empty, max} – üresen `empty` sor, egyébként a tartalomhoz igazodó magasság legfeljebb `max` sorig.
       // Kézi átméretezés után (inline magasság) nem igazít.
       const adjust = el => {
@@ -15743,7 +15994,7 @@ createApp({
         const padding = parseFloat(style.paddingTop) + parseFloat(style.paddingBottom);
         el.rows = Math.max(1, Math.min(fit.max, Math.round((el.scrollHeight - padding) / line)));
       };
-      return h("div", {class: "markdown-editor stack"}, [
+      return h("div", {class: "text-area stack"}, [
         h("textarea", {"aria-label": label, value, maxlength: 100000, rows: fit ? (value ? fit.max : fit.empty) : rows,
           "data-object-label": primary ? "" : undefined,
           onVnodeMounted: fit ? vnode => adjust(vnode.el) : undefined,
@@ -15823,7 +16074,14 @@ createApp({
         return tool("show-name", iconToggle(on ? "ShowName: ON (fájlnév a doboz fölött)" : "ShowName: OFF (fájlnév a doboz fölött)", on,
           () => change("showName", node => !on === defaultShowName(node) ? undefined : !on), icon("wire-label-above")));
       };
-      if (common.has("file") && !single) panels.push(group("Fájlnév", [propertyTools(showNameToggle())]));
+      // .md doboz: formázott nézet vagy a nyers forrás (`rawText`).
+      const rawTextToggle = () => {
+        if (!nodes.every(markdownFile)) return null;
+        const on = nodes.every(rawMarkdown);
+        return tool("raw-text", iconToggle(on ? "Nyers nézet: be (a Markdown forrása látszik)" : "Nyers nézet: ki (formázott Markdown)", on,
+          () => change("rawText", !on === markdownSource.value ? undefined : !on), icon("code")));
+      };
+      if (common.has("file") && !single) panels.push(group("Fájlnév", [propertyTools(showNameToggle(), rawTextToggle())]));
       if (common.has("file") && single) {
         const {stem, extension} = fileNameParts(single.file, isImage(single));
         panels.push(group("Fájlnév", [h("div", {class: "property-inline file-name-field"}, [
@@ -15837,7 +16095,7 @@ createApp({
               event.preventDefault(); event.stopPropagation(); event.target.blur();
             }}),
           extension ? h("span", {class: "muted"}, "." + extension) : null,
-        ]), propertyTools(showNameToggle())]));
+        ]), propertyTools(showNameToggle(), rawTextToggle())]));
       }
 
       if (common.has("text")) {
@@ -15847,10 +16105,7 @@ createApp({
           h("span", {class: "font-sample", style: {fontFamily: fontFamily(index)}}, "Aa")));
         const justified = nodes.every(n => n.justified === true);
         panels.push(group("Text", [
-          single ? markdownEditor(single.text ?? "", v => change("text", v), 6, "Text", true) : null,
-          // Külön ablakban: a forrás és mellette az élő GitHub-nézet tartalomjegyzékkel (`?md=`, md-window.js).
-          single?.type === "box" && !single.file && !readOnly ? propertyTools(button("Szerkesztés teljes oldalon", () => openFileWindow(single, "md"),
-            {symbol: "edit", disabled: !online.value, title: "Forrás és élő előnézet egymás mellett, tartalomjegyzékkel"})) : null,
+          single ? textArea(single.text ?? "", v => change("text", v), {primary: true}) : null,
           h("div", {class: "typography-tools"}, [
             h("div", {class: "typography-rows"}, [propertyTools(
               tool("autosize", iconToggle("AutoSize", nodes.every(n => n.fitText), () => change("fitText", !nodes.every(n => n.fitText) || undefined),
@@ -15861,9 +16116,6 @@ createApp({
             ), propertyTools(
               tool("justify", iconToggle("Sorkizárás", justified, () => change("justified", justified ? undefined : true), icon(justified ? "justify" : "text-" + value("alignment", "center")))),
               uppercaseToggle(nodes, change),
-              // GitHub-nézet: a doboz szövege a .md fájldoboz nézetével (renderGitHubLabel; a szerver képén githubMarkdownSVG).
-              nodes.every(n => n.type === "box") ? tool("github", iconToggle("GitHub-nézet (táblázat, kódblokk, lista a GitHub szabályai szerint)", nodes.every(n => n.github),
-                () => change("github", nodes.every(n => n.github) ? undefined : true), icon("code"))) : null,
             )]),
             h("div", {class: "alignment-picker", role: "group", "aria-label": "Igazítás"},
               alignmentPositions.map(([vertical, horizontal, label, symbol]) => tool("align-" + vertical + "-" + horizontal, h("button", {
@@ -15903,7 +16155,7 @@ createApp({
           propertyTools(
             tool("font-size", fieldButton("Betűméret", {value: single.fontSize ?? 13},
               [fontSizeInput(single.fontSize ?? 13, v => change("fontSize", v))])),
-            single.type === "code" ? null : uppercaseToggle(nodes, change),
+            single.type === "csv" ? uppercaseToggle(nodes, change) : null,
             single.type === "csv" ? null : fitContentButton(single),
             single.type === "text" ? tool("file-justify", iconToggle("Sorkizárás", justified, () => change("justified", justified ? undefined : true), icon("justify"))) : null,
             h("small", {class: "muted", role: "status"}, fileSaveState.value.get(single.id) ?? ""),
@@ -16050,7 +16302,7 @@ createApp({
       }
 
       // Megjegyzés: mindig látszik (első 3 sora), középre zárva – nincs elrejtés, igazítás és NAGYBETŰS kapcsoló.
-      if (common.has("comment") && single) panels.push(group("Text", [markdownEditor(single.text ?? "", v => change("text", v), 3, "Text")]));
+      if (common.has("comment") && single) panels.push(group("Text", [textArea(single.text ?? "", v => change("text", v), {rows: 3})]));
 
 
       // Kép: „Eredeti arány” (a levágott/torzított kép visszaáll a kép arányára, a nagyobbik oldal marad) és
@@ -16257,7 +16509,7 @@ createApp({
           class: {"gesture-disabled": available && online.value && !!gesture.value},
         });
       const controls = [
-          historyButton("Visszavonás", "undo", false, undo.value.length || fieldChanged),
+          historyButton("Visszavonás", "undo", false, undo.value.length || fieldChanged || textEdit.value),
           historyButton("Újra", "redo", true, redo.value.length),
       ];
       return h("div", {class: "worksheet-history"}, controls);
@@ -16287,7 +16539,7 @@ createApp({
       const found = candidates.value, editing = editingObject.value, containers = containerIDs.value;
       // Cellaszerkesztés közben a doboz nem kapja meg a saját kijelölés (lekerekített, vastag) keretét.
       const gridEditing = tableEdit.value?.id, texting = textEdit.value;
-      const drops = containerDropTargets.value, resize = resizeTarget.value, moving = motions.value;
+      const drops = containerDropTargets.value, moving = motions.value;
       const peerDragged = peerDraggedEdges.value, sharedWires = grabWires.value, grabbed = grabHolders.value;
       // Más többes kijelölése (dobozok, vonalak) és fogott vonala: a kijelölő színével jelölve.
       const {nodes: groupNodes, edges: heldEdges} = selectionHolders.value;
@@ -16314,7 +16566,7 @@ createApp({
           occupied: present.some(p => !p.mine && !p.viewing && !p.idle) || (marked && grabbed.has(id)) || !!grouper,
           snap: snap === id, candidate: found.has("node/" + id), editing: editing === id, texting: texting === id,
           // drop: befogadó (a húzott doboz belekerülne) vagy – "capture" – a húzott doboz maga fogna be egy kisebbet.
-          container: containers.has(id), drop: drops.has(id) ? (movingNodes?.has(id) ? "capture" : true) : false, resize: resize === id,
+          container: containers.has(id), drop: drops.has(id) ? (movingNodes?.has(id) ? "capture" : true) : false,
           single: !group && item?.kind === "node" && item.id === id && held.value === id,
           textDrag: drag?.type === "text" && drag.nodeID === id, resizing: drag?.type === "resize" && drag.nodeID === id,
           batch: !!members?.has(id),

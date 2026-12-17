@@ -281,18 +281,18 @@
      "edit-text",
      "edit-comment",
      "edit-name",
-     "show-name"
+     "show-name",
+     "raw-text"
+    ],
+    [
+     "font-size",
+     "fit-content",
+     "file-justify"
     ],
     [
      "fill",
      "background-free",
      "elevation"
-    ],
-    [
-     "font-size",
-     "uppercase",
-     "fit-content",
-     "file-justify"
     ],
     [
      "properties",
@@ -322,7 +322,6 @@
     ],
     [
      "font-size",
-     "uppercase",
      "fit-content",
      "file-justify"
     ],
@@ -604,6 +603,7 @@
   "justify": "Sorkizárás",
   "uppercase": "NAGYBETŰS",
   "show-name": "ShowName: a fájlnév a doboz fölött (be / ki)",
+  "raw-text": "Nyers nézet: a .md doboz a Markdown forrását mutatja (be / ki)",
   "align-<top|middle|bottom>-<left|center|right>": "Szöveg igazítása (9 hely)",
   "shape-<forma>": "Forma (rounded, chamfered, cutCorner, rectangle, capsule, capsuleLeft, capsuleRight, ellipse, trapezoid, invertedTrapezoid, parallelogram, diamond, triangle, invertedTriangle, pentagon, hexagon)",
   "animation-<none|pulse|blink|rock|hop>": "Animáció",

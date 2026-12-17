@@ -20,8 +20,8 @@ async function failure(response, fallback) {
 // A táblázat doboz tulajdonságai a sor- és oszlopszám alapján: a doboz a táblázat mérete (alapszélességű oszlopok,
 // alapmagasságú sorok, 1 px keret; margó nélkül, 2026-12-08), legfeljebb 760 × 520 – a többi görgethető.
 export function tableBoxProperties({asset, filename, rows, cols}) {
-  return {type: "table", file: {asset, filename, showFilename: true}, fontSize: 13,
-    width: Math.round(Math.min(760, Math.max(64, cols * 80 + 1))), height: Math.round(Math.min(520, Math.max(40, Math.min(rows, 20) * 24 + 1)))};
+  return {type: "table", file: {asset, filename, showFilename: true}, fontSize: 20,
+    width: Math.round(Math.min(760, Math.max(64, cols * 80 + 1))), height: Math.round(Math.min(520, Math.max(40, Math.min(rows, 20) * 29 + 1)))};
 }
 
 // Újraimportálás meglévő táblázatba: {into: a táblázat asset-je, mode: "partial" | "full"}.

@@ -5,8 +5,7 @@
 // Leképezés (mindkét irányban ugyanaz):
 // - doboz: név (`name`) = kulcs, szöveg (`text`) = érték;
 // - konténer: `list: false` = objektum (a gyermekek neve a kulcs), `list: true` = tömb (a gyermekek neve csak felirat);
-// - érték: `3` szám, `true` / `false`, `null`, idézőjelben ("3") mindig szöveg, minden más szöveg. A szöveg markdown-jelei
-//   generáláskor semlegesítve (visszaper), visszafelé a visszaperek lekerülnek.
+// - érték: `3` szám, `true` / `false`, `null`, idézőjelben ("3") mindig szöveg, minden más szöveg.
 // - sorrend: a gyermekek tárolt sorrendje (a lap dobozlistájában).
 // Típusszavak (Int, Float, Double, Bool, String, Date, URL, UUID; T?, [T], [K: V]) értékként: a doboz az alaptípus
 // színét kapja (`typeColors`, Public/structure-types.json). A szín nem kerül a JSON-ba.
@@ -16,8 +15,8 @@
 // vonalai, kézzel állított színe és betűbeállításai nem változnak. Új doboz azonosítója a konténerből és az útvonalból
 // képzett hash. A helyet és a méretet mindig az elrendezés adja.
 
-import {containerLabelMargin, labelMarginRatio, nameLayout, textWidth, wrappedRows} from "./geometry.js?v=78";
-import {schemaTree, schemaSource} from "./schema-boxes.js?v=3";
+import {containerLabelMargin, labelMarginRatio, nameLayout, textWidth, wrappedRows} from "./geometry.js?v=80";
+import {schemaTree, schemaSource} from "./schema-boxes.js?v=4";
 import {validate} from "./schema-validate.js?v=1";
 
 export const generatedLimit = 600;
@@ -246,7 +245,7 @@ function preserve(value, previous = "") {
 }
 
 // A séma-modul a közös elemeket paraméterben kapja (körkörös importálás nélkül).
-const schemaHelpers = () => ({StructureError, escapeMarkdown, unescapeMarkdown, parseValue, objectKeys, depthLimit, generatedLimit, nameLimit,
+const schemaHelpers = () => ({StructureError, parseValue, objectKeys, depthLimit, generatedLimit, nameLimit,
   parse: formats.json.parse, write: preserve});
 export const structureExtensions = ["json", "swift"];
 // A forrás formátuma a fájlnévből; `kind`: a konténer választása (`schema`: a .json séma-nézete).
@@ -272,21 +271,9 @@ export const generatedId = (containerId, path) => hash128(containerId + "\u0000"
 // A szerkezetből adódó (kezelt) vonal azonosítója: konténer + két végpont.
 export const structureEdgeId = (containerId, source, target) => hash128(containerId + "\u0000edge\u0000" + source + "\u0000" + target);
 // Szöveg ujjlenyomata (a forrásé és a dobozokból írt JSON-é): ha nem változott, nincs szinkron.
-export const textDigest = (text, format = "json") => hash128("structure:13\u0000" + format + "\u0000" + text).slice(0, 24);
+export const textDigest = (text, format = "json") => hash128("structure:14\u0000" + format + "\u0000" + text).slice(0, 24);
 
 // ---- Értékek ------------------------------------------------------------------------------------------------------
-
-// Markdown-jelek semlegesítése (CommonMark visszaper): ami a doboz szövegében formázásként hatna.
-export function escapeMarkdown(text) {
-  const link = /\]\s*[([:]/.test(text);
-  return String(text).split("\n").map(line => {
-    let out = line.replace(link ? /[\\`*_<&[\]]/g : /[\\`*_<&]/g, "\\$&");
-    out = out.replace(/^(\s*)([#+-])(?=\s|$)/, "$1\\$2").replace(/^(\s*)>/, "$1\\>").replace(/^(\s*\d+)([.)])(?=\s|$)/, "$1\\$2");
-    if (/^\s*=+\s*$/.test(out)) out = out.replace("=", "\\=");
-    return out;
-  }).join("\n");
-}
-export const unescapeMarkdown = text => String(text).replace(/\\([!-/:-@[-`{-~])/g, "$1");
 
 const numberPattern = /^-?(0|[1-9]\d*)(\.\d+)?([eE][+-]?\d+)?$/;
 // A szöveg JSON-literálnak olvasódna-e (szám, true, false, null, idézőjeles szöveg).
@@ -295,7 +282,7 @@ const literal = text => numberPattern.test(text) || text === "true" || text === 
 // Érték → a doboz szövege.
 export function formatValue(value) {
   if (value === null) return "null";
-  if (typeof value === "string") return literal(value.trim()) || value !== value.trim() ? JSON.stringify(value) : escapeMarkdown(value);
+  if (typeof value === "string") return literal(value.trim()) || value !== value.trim() ? JSON.stringify(value) : value;
   return String(value);
 }
 // A doboz szövege → érték (a formatValue fordítottja).
@@ -306,13 +293,13 @@ export function parseValue(text) {
   if (trimmed === "false") return false;
   if (trimmed === "null") return null;
   if (/^".*"$/s.test(trimmed)) { try { return JSON.parse(trimmed); } catch {} }
-  return unescapeMarkdown(trimmed);
+  return trimmed;
 }
 
 // Típusszó: alaptípus, ?-es opcionális, [T] tömb, [K: V] szótár. Eredmény: {base, collection, optional} vagy null.
 // `known`: az alaptípusok (alapból a beépítettek; a szerkesztő a structure-types.json típusait is átadja).
 export function typeInfo(text, known = baseTypes) {
-  const value = unescapeMarkdown(String(text ?? "")).trim();
+  const value = String(text ?? "").trim();
   if (!value || value.length > 80) return null;
   function parse(source) {
     let s = source.trim(), optional = false;
@@ -498,7 +485,7 @@ function textSize(text, fontSize) {
   return size;
 }
 function measureText(text, fontSize) {
-  const lines = String(text ?? "").split("\n").map(line => unescapeMarkdown(line));
+  const lines = String(text ?? "").split("\n");
   const widths = lines.map(line => textWidth(line, fontSize, {monospace}));
   return {natural: Math.max(0, ...widths), widths};
 }
@@ -520,7 +507,7 @@ function rowsIn(text, fontSize, room) {
   if (!text) return 0;
   const key = fontSize + "|" + Math.max(12, room) + "|" + text;
   let rows = wrapCache.get(key);
-  if (rows === undefined) wrapCache.set(key, rows = wrappedRows(unescapeMarkdown(text), fontSize, Math.max(12, room), {monospace}));
+  if (rows === undefined) wrapCache.set(key, rows = wrappedRows(text, fontSize, Math.max(12, room), {monospace}));
   return rows;
 }
 // A téma alap betűtípusa rögzített szélességű-e (generateBoxes `monospace`; a tördelés becslője ettől függ).
@@ -1397,19 +1384,19 @@ function swiftTree(source) {
     const members = item.members.map(member => {
       const others = new Set([...names].filter(name => name !== member.name));
       if (member.kind === "function") {
-        return {pos: member.pos, key: "." + member.name, name: member.name, note: "func", text: escapeMarkdown(member.signature), sourceText: true,
+        return {pos: member.pos, key: "." + member.name, name: member.name, note: "func", text: member.signature, sourceText: true,
           computed: true, align: "left", side: true, deps: usedNames(member.code, others), refs: []};
       }
-      const typeText = member.type ? escapeMarkdown(member.type) : "";
+      const typeText = member.type ?? "";
       const rest = member.computed ? member.formula : member.value;
-      const text = rest != null && rest !== "" ? (typeText ? typeText + " = " : "= ") + escapeMarkdown(rest) : typeText;
+      const text = rest != null && rest !== "" ? (typeText ? typeText + " = " : "= ") + rest : typeText;
       return {pos: member.pos, key: "." + member.name, name: member.name, text, sourceText: true,
         note: member.computed ? "ƒ" : member.keyword, computed: member.computed || undefined, align: "left", side: member.computed || undefined,
         deps: member.computed ? usedNames(member.code, others) : [], refs: typeReferences(member.type, item.qualified, known)};
     });
     const nested = item.nested.map(child => ({pos: child.pos, ...structItem(child, false)}));
     return {key: "." + item.qualified, ref: item.qualified, name: root || !byName.has(item.owner) ? item.qualified.replace(/[^.]+$/, "") + item.name : item.name,
-      sourceText: true, text: item.conformances ? "*" + escapeMarkdown(item.conformances) + "*" : "",
+      sourceText: true, text: item.conformances || "",
       children: [...members, ...nested].sort((a, b) => a.pos - b.pos)};
   }
   if (roots.length === 1) return {...structItem(roots[0], true), key: "", root: true};

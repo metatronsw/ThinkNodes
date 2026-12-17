@@ -1,0 +1,35 @@
+[
+ {"box": "g-ures", "name": "üres fájl: gépelés", "steps": [{"type": "Első szó"}], "source": "Első szó", "shown": "Első szó"},
+ {"box": "g-ures", "name": "hosszú sor tördelése", "steps": [{"type": " és még sok további szó, hogy a sor biztosan elérje a doboz szélét, és tördelődjön."}], "source": "Első szó és még sok további szó, hogy a sor biztosan elérje a doboz szélét, és tördelődjön.", "lines": 2},
+ {"box": "g-ures", "name": "Enter: új bekezdés", "steps": [{"key": "Enter"}, {"type": "Második"}], "ends": "tördelődjön.\n\nMásodik"},
+ {"box": "g-ures", "name": "Enter után üres sor, a kurzor a lapon", "steps": [{"key": "Enter"}], "ends": "Második\n\n"},
+ {"box": "g-ures", "name": "címsor írása", "steps": [{"type": "## Cím"}], "ends": "Második\n\n## Cím", "has": "<h2>"},
+ {"box": "g-ures", "name": "lista írása", "steps": [{"key": "Enter"}, {"type": "- alma"}, {"key": "Enter"}, {"type": "körte"}, {"key": "Enter"}, {"key": "Enter"}, {"type": "vége"}], "ends": "## Cím\n\n- alma\n- körte\n\nvége", "has": "<li>"},
+ {"box": "g-ures", "name": "félkövér írása", "steps": [{"type": " egy **két** szó"}], "ends": "vége egy **két** szó", "has": "<strong>"},
+ {"box": "g-ures", "name": "kódblokk írása", "steps": [{"key": "Enter"}, {"type": "```"}, {"key": "Enter"}, {"type": "let a = 1"}, {"key": "Enter"}, {"type": "  b"}, {"key": "Enter"}, {"wait": 500}, {"key": "Enter"}, {"type": "utána"}], "ends": "```\nlet a = 1\n  b\n```\n\nutána"},
+ {"box": "g-ures", "name": "visszavonás szerkesztés közben", "steps": [{"undo": 2}], "differs": true},
+ {"box": "g-ures", "name": "újra", "steps": [{"redo": 2}], "ends": "```\n\nutána"},
+
+ {"box": "g-szokoz", "name": "két szóköz a sor végén", "click": ["alma körte", 10], "steps": [{"type": "  "}], "source": "Első bekezdés.\n\nalma körte  \n\nUtolsó bekezdés.\n", "caretMoved": 5},
+ {"box": "g-szokoz", "name": "szó a szóközök után", "steps": [{"type": "szilva"}], "source": "Első bekezdés.\n\nalma körte  szilva\n\nUtolsó bekezdés.\n", "shownHas": "körte  szilva"},
+ {"box": "g-szokoz", "name": "öt szóköz a szavak között", "click": ["alma", 4], "steps": [{"type": "     "}], "source": "Első bekezdés.\n\nalma      körte  szilva\n\nUtolsó bekezdés.\n", "caretMoved": 12},
+ {"box": "g-szokoz", "name": "betű a szóközök közé", "steps": [{"type": "x"}], "source": "Első bekezdés.\n\nalma     x körte  szilva\n\nUtolsó bekezdés.\n"},
+
+ {"box": "g-bekezdes", "name": "gépelés a bekezdés közepén", "click": ["Második", 4], "steps": [{"type": "XYZ"}], "source": "Első bekezdés.\n\nMásoXYZdik **félkövér** bekezdés.\n\nHarmadik bekezdés.\n"},
+ {"box": "g-bekezdes", "name": "gépelés a félkövérben", "click": ["félkövér", 3], "steps": [{"type": "abc"}], "source": "Első bekezdés.\n\nMásoXYZdik **félabckövér** bekezdés.\n\nHarmadik bekezdés.\n", "has": "<strong>"},
+ {"box": "g-bekezdes", "name": "gépelés a félkövér végén", "click": ["félabckövér", 11], "steps": [{"type": "v"}, {"type": " u"}], "source": "Első bekezdés.\n\nMásoXYZdik **félabckövérv** u bekezdés.\n\nHarmadik bekezdés.\n"},
+ {"box": "g-bekezdes", "name": "kettévágás", "click": ["Harmadik", 8], "steps": [{"key": "Enter"}], "source": "Első bekezdés.\n\nMásoXYZdik **félabckövérv** u bekezdés.\n\nHarmadik\n\nbekezdés.\n"},
+ {"box": "g-bekezdes", "name": "visszafűzés", "steps": [{"key": "Backspace"}, {"type": " "}], "source": "Első bekezdés.\n\nMásoXYZdik **félabckövérv** u bekezdés.\n\nHarmadik bekezdés.\n"},
+ {"box": "g-bekezdes", "name": "új bekezdés kettő között", "click": ["Első bekezdés.", 14], "steps": [{"key": "Enter"}, {"type": "Új sor"}], "source": "Első bekezdés.\n\nÚj sor\n\nMásoXYZdik **félabckövérv** u bekezdés.\n\nHarmadik bekezdés.\n"},
+
+ {"box": "g-lista", "name": "új listaelem", "click": ["első", 4], "steps": [{"key": "Enter"}, {"type": "közép"}], "source": "Előtte.\n\n- első\n- közép\n- második\n\nUtána.\n"},
+ {"box": "g-lista", "name": "üres elem, majd törlés", "steps": [{"key": "Enter"}, {"wait": 500}, {"key": "Backspace"}, {"wait": 500}, {"key": "Backspace"}], "source": "Előtte.\n\n- első\n- közép\n- második\n\nUtána.\n"},
+
+ {"box": "g-torles", "name": "a félkövér szó törlése", "click": ["félkövér", 8], "steps": [{"key": "Backspace", "times": 8}], "source": "# Cím\n\nElső  szó.\n\nMásodik bekezdés.\n"},
+ {"box": "g-torles", "name": "visszavonás", "steps": [{"undo": 1}], "source": "# Cím\n\nElső **félkövér** szó.\n\nMásodik bekezdés.\n"},
+ {"box": "g-torles", "name": "címsor jelének törlése", "click": ["Cím", 0], "steps": [{"key": "Backspace"}], "source": "Cím\n\nElső **félkövér** szó.\n\nMásodik bekezdés.\n", "lacks": "<h1>"},
+ {"box": "g-torles", "name": "nyilak a jeleken át", "click": ["Első", 5], "steps": [{"key": "ArrowRight"}, {"type": "x"}], "source": "Cím\n\nElső **fxélkövér** szó.\n\nMásodik bekezdés.\n"},
+
+ {"box": "g-hosszu", "name": "gépelés a lista mellett", "click": ["első pont", 9], "steps": [{"type": " és újabb szöveg, amely már a második sorba ér"}], "has": "újabb szöveg, amely már a második sorba ér"},
+ {"box": "g-hosszu", "name": "sok Enter a végén is látszik a kurzor", "end": true, "steps": [{"key": "Enter"}, {"type": "a"}, {"key": "Enter"}, {"type": "b"}, {"key": "Enter"}, {"type": "c  d"}], "ends": "Záró bekezdés a végén.\n\na\n\nb\n\nc  d\n", "caretVisible": true}
+]

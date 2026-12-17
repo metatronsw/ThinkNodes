@@ -146,7 +146,7 @@ function renderLeaf(leaf) {
 
 // ---- Séma → fa ----------------------------------------------------------------------------------------------------
 
-// `helpers`: a struktúra-konténer modul közös elemei (körkörös importálás nélkül): {StructureError, escapeMarkdown,
+// `helpers`: a struktúra-konténer modul közös elemei (körkörös importálás nélkül): {StructureError,
 // depthLimit, generatedLimit, nameLimit}.
 // A faelemek a megjelenítés mezői (key, name, text, note, list, children, optional, refs, relations, sourceText, ref)
 // mellett a visszaíráshoz is hordoznak adatot: `kind` (object / leaf / enum / value / array / combo), `at` (a részséma
@@ -160,7 +160,7 @@ export function schemaTree(source, helpers) {
   return treeOf(schema, helpers);
 }
 function treeOf(schema, helpers) {
-  const {StructureError, escapeMarkdown, depthLimit, generatedLimit, nameLimit, objectKeys} = helpers;
+  const {StructureError, depthLimit, generatedLimit, nameLimit, objectKeys} = helpers;
   // Az objektum gyermekeinek párosító kulcsa a megjelenített névből, ugyanúgy, ahogy a meglévő dobozoké képződik
   // (structure-boxes.js objectKeys: levágott szóközök, ismétlődésnél „név (2)”, név nélkül „mező 1”): újrageneráláskor
   // minden doboz a saját elemét kapja akkor is, ha két kulcs csak szóközben tér el, vagy a név üres.
@@ -170,7 +170,7 @@ function treeOf(schema, helpers) {
   const counted = () => { if (++count > generatedLimit) throw new StructureError("Túl sok elem (legfeljebb " + generatedLimit + ")."); };
   const cleanName = name => String(name).replace(/[\r\n]+/g, " ").slice(0, nameLimit);
   // Egyszerű érték szövege (enum, const, default): a JSON alakja, szövegnél idézőjellel.
-  const literal = value => escapeMarkdown(JSON.stringify(value) ?? "null");
+  const literal = value => JSON.stringify(value) ?? "null";
 
   // A séma típusai (halmaz), vagy null, ha nincs megadva (akkor minden szabály érvényes lehet).
   const typeSet = node => {
@@ -198,12 +198,11 @@ function treeOf(schema, helpers) {
     if (on.array && node.uniqueItems === true) parts.push("unique");
     return parts;
   }
-  // A szabálysor kódként; ha a sorban visszaper (backtick) van, dupla határolóval.
+  // A szabálysor.
   function rules(node) {
     const parts = ruleParts(node);
     if (!parts.length) return "";
-    const line = parts.join(", ");
-    return line.includes("`") ? "`` " + line + " ``" : "`" + line + "`";
+    return parts.join(", ");
   }
   // A típusra nem érvényes (hatástalan, ezért nem ábrázolt) szabálykulcsok száma.
   function inert(node) {
@@ -230,7 +229,7 @@ function treeOf(schema, helpers) {
     if (Array.isArray(node.examples) && node.examples.length) parts.push("e.g. " + node.examples.slice(0, 5).map(value => JSON.stringify(value) ?? "null").join(", "));
     return parts.length ? parts.join("\n").slice(0, 2000) : undefined;
   }
-  // Objektumszintű szabályok a konténer szövegében, kódként: `closed`, a tulajdonságok száma (`1..5 props`), a kulcsok
+  // Objektumszintű szabályok a konténer szövegében: `closed`, a tulajdonságok száma (`1..5 props`), a kulcsok
   // mintája (`names: /minta/`), mintás kulcsok (`/minta/: típus`). Csak olvasható.
   function objectRules(node) {
     const parts = [];
@@ -245,8 +244,7 @@ function treeOf(schema, helpers) {
       parts.push("/" + pattern + "/: " + rule);
     }
     if (!parts.length) return "";
-    const line = parts.join(", ").slice(0, 300);
-    return line.includes("`") ? "`` " + line + " ``" : "`" + line + "`";
+    return parts.join(", ").slice(0, 300);
   }
   // Egy tulajdonság (vagy tömbelem, változat) eleme. `optional`: nincs a `required`-ben; `at`: az útja a dokumentumban.
   function item(key, name, node, optional, depth, at) {
@@ -279,7 +277,7 @@ function treeOf(schema, helpers) {
     const type = typeOf(node);
     const leaf = isObject(node) && node.const !== undefined ? {constant: {value: node.const}}
       : {type, optional: Boolean(optional), ...(isObject(node) && node.default !== undefined ? {fallback: {value: node.default}} : {})};
-    const first = escapeMarkdown(renderLeaf(leaf));
+    const first = renderLeaf(leaf);
     const rule = isObject(node) ? [rules(node), items ? rules(items) : ""].filter(Boolean).join(" ") : "";
     const target = isObject(node) ? localRef(node.$ref) ?? (items ? localRef(items.$ref) : null) : null;
     // Szerkeszthető a típus, ha a kiírt alak visszaolvasva ugyanazt adja (különben csak a kódszerkesztőben).
@@ -386,7 +384,7 @@ function treeOf(schema, helpers) {
 // ---- Dobozok → séma -----------------------------------------------------------------------------------------------
 
 // A dobozokból visszaírt forrás. `nodes`: a lap dobozai (sorrendben); `rootId`: a séma-konténer; `previous`: a forrás
-// jelenlegi szövege. `helpers`: a schemaTree-é, továbbá {unescapeMarkdown, parseValue, parse, write} (a `parse` / `write`
+// jelenlegi szövege. `helpers`: a schemaTree-é, továbbá {parseValue, parse, write} (a `parse` / `write`
 // a JSON-formátumé: a számok forrásbeli alakjával). Változás nélkül a `previous` változatlanul jön vissza.
 export function schemaSource(nodes, rootId, previous, helpers) {
   const {StructureError} = helpers;
@@ -404,7 +402,7 @@ export function schemaSource(nodes, rootId, previous, helpers) {
 }
 
 function reconcile(nodes, rootId, source, helpers) {
-  const {StructureError, unescapeMarkdown, parseValue} = helpers;
+  const {StructureError, parseValue} = helpers;
   let plain, document;
   try { plain = JSON.parse(source); } catch (error) { throw new StructureError("Hibás JSON: " + error.message); }
   if (!isObject(plain)) throw new StructureError("A séma gyökere nem objektum.");
@@ -420,7 +418,7 @@ function reconcile(nodes, rootId, source, helpers) {
     byParent.get(node.parent).push(node);
   }
   const kidsOf = box => byParent.get(box.id) ?? [];
-  const label = box => "„" + ((box.name ?? "").trim() || unescapeMarkdown(String(box.text ?? "")).trim().split("\n")[0].slice(0, 40) || "névtelen doboz") + "”";
+  const label = box => "„" + ((box.name ?? "").trim() || String(box.text ?? "").trim().split("\n")[0].slice(0, 40) || "névtelen doboz") + "”";
   const fail = (box, message) => { throw new StructureError(label(box) + ": " + message); };
   const editorOnly = " (a kódszerkesztőben módosítható)";
   let changed = false;
@@ -447,7 +445,7 @@ function reconcile(nodes, rootId, source, helpers) {
     // Levél: az első sor (a típus) egyezése számít – a szabálysor nélkül újraírt szöveg is ugyanaz a tulajdonság; a
     // kiürített doboz bármelyik levélre hasonlíthat (gyengébben).
     if (!containerItem(item)) {
-      const first = text => unescapeMarkdown(String(text ?? "")).split("\n")[0].trim();
+      const first = text => String(text ?? "").split("\n")[0].trim();
       return first(box.text) === first(item.text) ? 1 : textOf(box) ? 0 : .5;
     }
     const children = item.children ?? [];
@@ -575,7 +573,7 @@ function reconcile(nodes, rootId, source, helpers) {
 
   // A doboz első sora levélmodellként; üres szövegnél az alapértelmezés (`string?`, ahol nincs elhagyható: `string`).
   function boxLeaf(box, canOptional) {
-    const lines = unescapeMarkdown(String(box.text ?? "")).split("\n");
+    const lines = String(box.text ?? "").split("\n");
     const first = lines[0].trim();
     if (!first) return {type: {kind: "types", names: ["string"]}, optional: canOptional};
     const leaf = parseLeaf(first, environment.names, message => fail(box, message));
@@ -611,7 +609,7 @@ function reconcile(nodes, rootId, source, helpers) {
       applyObject(schema, [], box);
       return {value: schema, optional: true};
     }
-    const rest = unescapeMarkdown(String(box.text ?? "")).split("\n").slice(1).join("\n").trim();
+    const rest = String(box.text ?? "").split("\n").slice(1).join("\n").trim();
     if (rest) fail(box, "a típus egy sor legyen (a szabálysor csak olvasható)");
     const leaf = boxLeaf(box, true);
     if (leaf.constant) return {value: {const: leaf.constant.value}, optional: true};
@@ -628,7 +626,7 @@ function reconcile(nodes, rootId, source, helpers) {
       case "object": {
         if (box.list === true) fail(box, "objektum nem váltható tömbre" + editorOnly);
         if (item.sourceText && item.text && !textOf(box).startsWith("▸ ") && textOf(box) !== item.text.trim()) {
-          fail(box, "a konténer szabálya (" + unescapeMarkdown(item.text).replace(/`/g, "") + ") csak olvasható" + editorOnly);
+          fail(box, "a konténer szabálya (" + item.text + ") csak olvasható" + editorOnly);
         }
         applyObject(raw, item.children, box);
         return {value: raw, optional: Boolean(item.optional)};
@@ -673,8 +671,8 @@ function reconcile(nodes, rootId, source, helpers) {
       return {value: schema, optional: Boolean(item.optional)};
     }
     if (textOf(box) === item.text.trim()) return {value: raw, optional: Boolean(item.optional)};
-    const lines = unescapeMarkdown(String(box.text ?? "")).split("\n");
-    const rest = lines.slice(1).join("\n").trim(), generated = unescapeMarkdown(item.text).split("\n");
+    const lines = String(box.text ?? "").split("\n");
+    const rest = lines.slice(1).join("\n").trim(), generated = item.text.split("\n");
     if (rest && rest !== generated.slice(1).join("\n").trim()) fail(box, "a szabálysor csak olvasható" + editorOnly);
     // Változatlan első sor, vagy kiürített doboz (az új, még üres doboz is ilyen): nincs teendő.
     if (lines[0].trim() === generated[0].trim() || (!lines[0].trim() && !rest)) return {value: raw, optional: Boolean(item.optional)};

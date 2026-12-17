@@ -5,8 +5,6 @@
 import {assert, passed} from "./soft-assert.mjs";
 import {readFileSync, writeFileSync} from "node:fs";
 
-// A konténer szövegének blokkjai a tesztkészletből (a szerver canvasMarkdown-ja írja: RenderingTests.swift
-// textFlowMatchesSharedFixtures, THINKNODES_WRITE_FIXTURES=1); a böngészőben nincs markdown-elemző.
 const {labelLayout, editLabelLayout} = await import("../../Public/geometry.js");
 const {decodeWorksheet} = await import("../../Public/worksheet-json.js");
 
@@ -27,7 +25,7 @@ const setups = {
   "jobbra és alulra igazítva, sorkizárt": [container({align: "right", vAlign: "bottom", justified: true}), child("a", 40, -200, 240, 140)],
   "keskeny konténer": [box("kontener", 0, 0, 360, 900, {text, container: true, align: "left", vAlign: "top"}), box("a", 60, -280, 180, 140, {parent: "kontener"})],
   "körbefuttatás kikapcsolva": [container({textFlow: false, vAlign: "middle"}), child("a", 280, -200, 200, 140)],
-  // A szavak közti több szóköz megmarad (wrapRuns), a tördelés helyén és a sor elején nem.
+  // A szavak közti több szóköz megmarad (wrapText), a tördelés helyén és a sor elején nem.
   "több szóköz a szavak között": [box("kontener", 0, 0, 300, 240, {text: "Két  szóköz,   három szóköz és    négy, majd egy hosszabb    sor, amely    átfordul a következőbe.", container: true, align: "center", vAlign: "top"})],
   // Keret nélkül (se keret, se háttér): a szöveg oldalanként 1 egységnyi margóval tölti ki a dobozt (labelArea).
   "félkapszula balra zárt": [box("kontener", 0, 0, 300, 160, {text: lorem, shape: "capsuleRight", align: "left"})],
@@ -42,25 +40,22 @@ const setups = {
   "szöveg nem fér ki": [box("kontener", 0, 0, 520, 300, {text, container: true, align: "left", vAlign: "top"}), box("a", 120, -60, 200, 120, {parent: "kontener"})],
 };
 
-function lines(nodes, blocks) {
+function lines(nodes) {
   const [owner, ...inner] = decodeWorksheet({nodes}).nodes;
   const obstacles = owner.textFlow === false ? [] : inner.map(node => ({x: node.position.x - owner.position.x,
     y: node.position.y - owner.position.y, width: node.width, height: node.height}));
   const round = value => Math.round(value * 1000) / 1000;
-  return labelLayout(owner, blocks ?? [], obstacles).lines.map(line => ({text: line.text, x: round(line.x), y: round(line.y), anchor: line.anchor}));
+  return labelLayout(owner, obstacles).lines.map(line => ({text: line.text, x: round(line.x), y: round(line.y), anchor: line.anchor}));
 }
 
 const fixture = "Tests/Fixtures/text-flow.json";
 if (process.argv.includes("--write")) {
-  // A blokkok a meglévő tesztkészletből maradnak (új esetnél előbb a Swift-teszt írja: THINKNODES_WRITE_FIXTURES=1).
-  const known = new Map(JSON.parse(readFileSync(fixture, "utf8")).map(item => [item.name, item.blocks]));
-  writeFileSync(fixture, JSON.stringify(Object.entries(setups).map(([name, nodes]) => ({name, nodes, blocks: known.get(name) ?? [],
-    lines: lines(nodes, known.get(name))})), null, 1) + "\n");
+  writeFileSync(fixture, JSON.stringify(Object.entries(setups).map(([name, nodes]) => ({name, nodes, lines: lines(nodes)})), null, 1) + "\n");
   console.log("Fixture újraírva: " + fixture);
 } else {
   const cases = JSON.parse(readFileSync(fixture, "utf8"));
   assert.equal(cases.length, Object.keys(setups).length, "a fixture és az esetek száma eltér (--write)");
-  for (const {name, nodes, blocks, lines: expected} of cases) assert.deepStrictEqual(lines(nodes, blocks), expected, "Eltérés: " + name);
+  for (const {name, nodes, lines: expected} of cases) assert.deepStrictEqual(lines(nodes), expected, "Eltérés: " + name);
   // Szerkesztés Keret nélküli illesztett dobozon (editLabelLayout): a betűk kiférnek, a szerkesztő nem görgethető (`fixed`),
   // a sor teteje a doboz fölött kezdődhet; üres szövegnél a méret a sormagasság szerint (a kurzor sora a dobozban marad).
   const [free] = decodeWorksheet({nodes: [box("szabad", 0, 0, 400, 400, {text: "A", fitText: true, backgroundMode: "free"})]}).nodes;

@@ -75,11 +75,11 @@ const person = {
   assert.equal(writable("schema"), true);
   const tree = boxTree(JSON.stringify(person), "schema").root;
   const child = name => tree.children.find(item => item.name === name);
-  assert.equal(child("name").text, "string\n`1..`");
-  assert.equal(child("age").text, "integer = 18\n`0..150`");
-  assert.equal(child("email").text, "string?\n`email`");
+  assert.equal(child("name").text, "string\n1..");
+  assert.equal(child("age").text, "integer = 18\n0..150");
+  assert.equal(child("email").text, "string?\nemail");
   assert.equal(child("role").note, "enum");
-  assert.equal(child("tags").text, "[string]?\n`unique` `2..`");
+  assert.equal(child("tags").text, "[string]?\nunique 2..");
   assert.equal(child("nick").text, "string | null?");
   // Elhagyható konténer: `?` a név előtti jelben.
   assert.equal(child("contact").note, "oneOf?");
@@ -87,9 +87,9 @@ const person = {
   assert.equal(child("pets").note, "?");
   // A típusra nem érvényes szabály nem jelenik meg (hatástalan), a `+N` jelbe számít.
   const odd = boxTree(JSON.stringify({properties: {a: {type: "string", minimum: 3, maxLength: 9}, b: {minimum: 3, maxLength: 9}}}), "schema").root;
-  assert.equal(odd.children[0].text, "string?\n`..9`");
+  assert.equal(odd.children[0].text, "string?\n..9");
   assert.equal(odd.children[0].note, "+1");
-  assert.equal(odd.children[1].text, "any?\n`3..`, `..9`".replace("`, `", ", "));
+  assert.equal(odd.children[1].text, "any?\n3.., ..9");
   // Üres és csak `type: object` séma: üres, bővíthető konténer; nem objektum gyökér: egyetlen doboz.
   assert.equal(boxTree("{}", "schema").root.children.length, 0);
   assert.equal(boxTree('{"type": "object"}', "schema").root.children.length, 0);
@@ -153,7 +153,7 @@ const person = {
 
   // `?`: ki / be a `required` listából; az üres lista törlődik.
   box(sheet, "age").text = "string?";
-  box(sheet, "email").text = "string\n`email`";
+  box(sheet, "email").text = "string\nemail";
   assert.equal(sync(sheet), true);
   assert.deepEqual(schemaOf(sheet).required, ["fullName", "role", "email"]);
   assert.deepEqual(schemaOf(sheet).properties.email, person.properties.email);
@@ -328,7 +328,7 @@ const person = {
     fails(sheet, pattern);
     assert.equal(sheet.text, before);
   };
-  attempt(sheet => { box(sheet, "age").text = "integer\n`0..120`"; }, /szabálysor/);
+  attempt(sheet => { box(sheet, "age").text = "integer\n0..120"; }, /szabálysor/);
   attempt(sheet => { box(sheet, "age").text = "intege"; }, /ismeretlen típus/);
   attempt(sheet => { box(sheet, "age").text = "integer = tizennyolc"; }, /alapérték/);
   attempt(sheet => { box(sheet, "age").text = "string | Address"; }, /felsorolás/);
@@ -352,7 +352,7 @@ const person = {
   assert.deepEqual(schemaOf(locked), {properties: {url: {$ref: "https://example.com/s.json"}}});
   // A zárt objektum jele csak olvasható; a változatok tartalma viszont szerkeszthető.
   const closed = open({properties: {inner: {type: "object", additionalProperties: false, properties: {a: {type: "string"}}}}});
-  assert.equal(box(closed, "inner").text, "`closed`");
+  assert.equal(box(closed, "inner").text, "closed");
   box(closed, "inner").text = "";
   fails(closed, /closed/);
   const variants = open(person);
@@ -519,7 +519,7 @@ const person = {
     return {...keep, ...(type ? {type} : {}), ...(random() < .3 ? {minimum: 0, maxLength: 9} : {}), ...(random() < .2 ? {default: pick([1, "d", null])} : {}), ...(random() < .2 ? {description: "leírás"} : {})};
   }
   const markers = text => (text.match(/"x-keep"/g) ?? []).length;
-  const texts = ["string", "integer?", "[string]", "number | null", "T", "[U]?", "any", "= 5", "boolean = true", "", "hibás típus", "object", "string\n`1..`"];
+  const texts = ["string", "integer?", "[string]", "number | null", "T", "[U]?", "any", "= 5", "boolean = true", "", "hibás típus", "object", "string\n1.."];
   let writes = 0, errors = 0;
   for (let round = 0; round < rounds; round++) {
     const root = randomSchema(0);
@@ -643,7 +643,7 @@ const person = {
     plain: {type: "object", properties: {a: {type: "string"}}},
   }});
   const meta = box(sheet, "meta"), plain = box(sheet, "plain");
-  assert.equal(meta.text, "`closed, 1..5 props, names: /^[a-z]+$/, /^x-/: string 2..`", "objektumszabályok egy kódsorban");
+  assert.equal(meta.text, "closed, 1..5 props, names: /^[a-z]+$/, /^x-/: string 2..", "objektumszabályok egy kódsorban");
   assert.equal(meta.nameNote, "?", "az új kulcsok nem számítanak a +N jelbe");
   assert.equal(plain.text, "", "szabály nélkül üres a konténer szövege");
   assert.equal(meta.hint, "Szabad kulcsok.");
@@ -662,7 +662,7 @@ passed("schema-boxes: rendben");
 // ---- Érvényesítés élő adaton (schema-validate.js, structure-boxes.js dataProblems) ---------------------------------
 {
   const {validate} = await import("../../Public/schema-validate.js?v=1");
-  const {dataProblems, generateBoxes} = await import("../../Public/structure-boxes.js?v=17");
+  const {dataProblems, generateBoxes} = await import("../../Public/structure-boxes.js?v=30");
   const rules = {type: "object", required: ["name", "price"], additionalProperties: false, properties: {
     name: {type: "string", minLength: 2}, price: {type: "number", minimum: 0}, kind: {enum: ["a", "b"]},
     tags: {type: "array", items: {$ref: "#/$defs/tag"}, uniqueItems: true, maxItems: 3},

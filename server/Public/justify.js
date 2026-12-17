@@ -65,26 +65,20 @@ function shiftList(text, extra) {
 // képkockánként változnak, minden képkockában második szövegelrendezés volt). A sor természetes hossza: ha a sort
 // (`key`) a justifyRows már megmérte, a pontos érték; különben vászon-szövegmérés (futásonként megjegyezve), ami a
 // Safari SVG-szövegétől néhány képponttal eltérhet – nyugalomban a justifyRows pontosítja.
-// `runs`: [{text, weight, italic, family}], `size` képpontban.
+// `run`: {text, weight, family}, `size` képpontban.
 let pen;
 const widths = new Map();
-export function justifyShifts(runs, size, target, key) {
+export function justifyShifts({text, weight, family}, size, target, key) {
   if (!(target > 0)) return undefined;
   pen ??= globalThis.document?.createElement?.("canvas")?.getContext?.("2d") ?? null;
   if (!pen) return undefined;
-  let text = "", natural = 0;
-  for (const run of runs) {
-    const font = (run.italic ? "italic " : "") + run.weight + " " + size + "px " + run.family;
-    const key = fontEpoch + "|" + font + "|" + run.text;
-    let width = widths.get(key);
-    if (width === undefined) {
-      pen.font = font;
-      width = pen.measureText(run.text).width;
-      if (widths.size > 20000) widths.clear();
-      widths.set(key, width);
-    }
-    natural += width;
-    text += run.text;
+  const font = weight + " " + size + "px " + family, known = fontEpoch + "|" + font + "|" + text;
+  let natural = widths.get(known);
+  if (natural === undefined) {
+    pen.font = font;
+    natural = pen.measureText(text).width;
+    if (widths.size > 20000) widths.clear();
+    widths.set(known, natural);
   }
   natural = lengths.get(key) ?? natural;
   const gaps = (text.match(/ /g) ?? []).length;

@@ -139,6 +139,7 @@ globalThis.NodeFilter = {SHOW_TEXT: 4};
 // Az új rajzoló az elemeit azonosító szerint keresi ki (`CSS.escape`); az ál-DOM-ban nincs elemkeresés.
 globalThis.CSS = {escape: value => String(value)};
 globalThis.ResizeObserver = class { observe() {} };
+globalThis.Image = class { async decode() {} };   // a doboz nyugalmi képe azonnal kész
 globalThis.confirm = () => true;
 globalThis.getComputedStyle = () => ({lineHeight: "20px", fontSize: "14px", paddingTop: "0px", paddingBottom: "0px"});
 
@@ -168,9 +169,6 @@ globalThis.WebSocket = window.WebSocket = class {
 let otherPeers = [];
 let selectedNode, archiveNode, holdSelect = null, denySelect = false, denyGrab = false;
 const grabRequests = [], grabWireRequests = [];
-// A szövegformázó kérések (forráslisták); `textGate`: amíg nem teljesül, a válasz várakozik (lassú szerver).
-const textRequests = [];
-let textGate = null;
 let writes = 0;
 const attachmentUploads = [];
 let svgUpload;
@@ -232,12 +230,6 @@ globalThis.fetch = async (url, options) => {
     return changesReply ? Response.json(changesReply) : new Response(null, {status: 410});
   }
   if (url.startsWith("/api/worksheet/") && !options?.method) sheetDownloads++;
-  if (url.includes("text/canvas")) {
-    const sources = JSON.parse(options.body).sources;
-    textRequests.push(sources);
-    if (textGate) await textGate;
-    return Response.json({blocks: sources.map(source => [{kind: "body", runs: [{text: source}]}])});
-  }
   // Mentés különbségként (3. fázis): az ál-szerver a lapjára alkalmazza, és a különbséget adja vissza a lánc végeként.
   // `patchReply`: egyszeri, előre megadott válasz (ütközés, elutasítás próbájához); `patchBodies`: a kapott különbségek.
   if (url.startsWith("/api/worksheet-patch/") && options?.method === "POST") {
@@ -1107,34 +1099,6 @@ await step("Csoportzár és élő csoportos húzás (grab)", async () => {
   await poll(Response.json({version: "g2", revision: sheet.revision, holds: 23, participants: [me]}));
   selectArea(-160,-130,160,130); await tick();
 });
-await step("Szövegformázás: egyszerre egy kérés, a közben változott szövegek egy kötegben", async () => {
-  // 2026-12-13: a futó kérést az új változás nem szakítja meg; ami közben változik, a válasz után egyetlen kérésben megy.
-  const wait = async ms => { await new Promise(resolve => setTimeout(resolve, ms)); await tick(); };
-  const texts = ["outer", "outside", "auto"].map(id => model(id).text);
-  let release;
-  textGate = new Promise(resolve => { release = resolve; });
-  textRequests.length = 0;
-  const remote = async (id, text) => {
-    const from = sheet.revision;
-    model(id).text = text;
-    sheet.revision++;
-    socket.onmessage({data: JSON.stringify({patch: {from, rev: sheet.revision, nodes: encodeWorksheet({nodes: [model(id)]}).nodes}})});
-    await tick(); await tick();
-  };
-  await remote("outer", "Első lassú szöveg");
-  await wait(40);
-  assert.deepEqual(textRequests, [["Első lassú szöveg"]], "az első változás kérése elindult");
-  await remote("outside", "Második közben");
-  await remote("auto", "Harmadik közben");
-  await wait(60);
-  assert.equal(textRequests.length, 1, "amíg a kérés fut, nem indul új");
-  release(); textGate = null;
-  await wait(60);
-  assert.deepEqual(textRequests.slice(1).map(list => [...list].sort()), [["Harmadik közben", "Második közben"]],
-    "a közben változott szövegek a válasz után egy kötegben mennek");
-  for (const [index, id] of ["outer", "outside", "auto"].entries()) await remote(id, texts[index]);
-  await wait(60);
-});
 await step("Más átméretezése élőben látszik (rect)", async () => {
   // docs/szinkron-modositasok-plan.md, 6. fázis: a fogott doboz ideiglenes mérete a `rect` keretekből; nem helyi
   // módosítás (nem mentődik), megszakításnál és elengedésnél az eredeti áll vissza, a mentés megérkezése véglegesít.
@@ -1397,7 +1361,7 @@ await step("Konténerek", async () => {
   assert.ok(paintOrder(wireGraphic) > paintOrder(graphic("outer")), "the wire paints over both containers");
   assert.ok(paintOrder(wireGraphic) > paintOrder(graphic("child")), "the wire paints over the inner box too");
   await press("Visszavonás"); await save();
-  // A konténer a szövegének első sorát mutatja (a panel szövegmezője – és vele a Markdown-várakozás próbája – megszűnt).
+  // A konténer a szövegének első sorát mutatja.
   const renderedBody = () => prop("data-body-row", "", graphic("outer"));
   await new Promise(resolve => setTimeout(resolve, 100));
   assert.equal(text(renderedBody()), model("outer").text.split("\n")[0]);
@@ -1695,14 +1659,14 @@ await step("Átméretezés", async () => {
   await tick(); await tick();
   for (const [id, x, y, automatic] of [["outside",180,30,false], ["auto",-420,0,true]]) {
     canvas().props.onPointermove(event(canvas(), x, y));
-    toggle("Alt", true); await tick();
+    await drag(graphic(id), x, y, x, y); await tick();   // kattintás: az egyedül kijelölt doboz sarkai foghatók
     assert.equal(find(n => n.props.cursor === "nwse-resize", graphic(id === "auto" ? "outside" : "auto")), undefined);
-    const corner = find(n => n.props.cursor === "nwse-resize" && n.props.cx > 0, graphic(id));
-    const cx = x + corner.props.cx, cy = y + corner.props.cy;
+    const corner = find(n => n.props.cursor === "nwse-resize" && n.props.x > 0, graphic(id));
+    const cx = x + corner.props.x + corner.props.width / 2, cy = y + corner.props.y + corner.props.height / 2;
     const sent = [];
     socket.readyState = 1;
     socket.send = text => sent.push(longFrame(JSON.parse(text)));
-    await drag(corner, cx, cy, cx+40, cy+30, {altKey: true});
+    await drag(corner, cx, cy, cx+40, cy+30);
     await save();
     delete socket.send; delete socket.readyState;
     resizeFrames.push(...sent.filter(item => item.rect));
@@ -1864,7 +1828,7 @@ await step("Szövegbeállítások", async () => {
     await tick();
   }
   const details = bodyLabel();
-  assert.ok(details, "the Markdown response renders the box text");
+  assert.ok(details, "the box text is drawn");
   assert.equal(details?.props["font-size"], 19);
   assert.equal(details?.props["font-style"], undefined);
   assert.equal(details?.props["text-anchor"], "end");
@@ -2228,7 +2192,6 @@ await step("Fájlfeltöltés", async () => {
   for (const mode of ["Keret nélkül", "Üres", "Áttetsző"]) assert.equal(await findTool(mode), undefined, "an image has no background mode: " + mode);
   assert.equal(prop("aria-label", "Kép háttérszíne színválasztó", panel()), undefined);
   assert.equal(imageSurface(), undefined);
-  delete globalThis.Image;
   toggle("Escape", true); await tick();
   assert.ok(!text(canvasPanel()).includes("fájl feltöltve"));
   canvasToggle().props.onClick(); await tick();
@@ -2275,10 +2238,10 @@ await step("Beillesztés és link", async () => {
     // Átméretezés közben a képet tartalmazó dobozon középen a méret, a kép 50%-kal sötétebb; elengedés után eltűnik.
     const {x, y} = linkedBox.position;
     canvas().props.onPointermove(event(canvas(), x, y));
-    toggle("Alt", true); await tick();
-    const corner = find(n => n.props.cursor === "nwse-resize" && n.props.cx > 0, box(linkedBox.id));
-    const cx = x + corner.props.cx, cy = y + corner.props.cy;
-    corner.props.onPointerdown(event(corner, cx, cy, {altKey: true}));
+    await tick();
+    const corner = find(n => n.props.cursor === "nwse-resize" && n.props.x > 0, box(linkedBox.id));
+    const cx = x + corner.props.x + corner.props.width / 2, cy = y + corner.props.y + corner.props.height / 2;
+    corner.props.onPointerdown(event(corner, cx, cy));
     canvas().props.onPointermove(event(canvas(), cx + 40, cy + 30));
     await tick();
     const badge = find(n => n.props.class === "resize-size", box(linkedBox.id));
@@ -2286,7 +2249,7 @@ await step("Beillesztés és link", async () => {
     assert.match(text(badge), /^\d+ × \d+$/);
     assert.ok(find(n => n.props["fill-opacity"] === .5, badge), "the image is darkened by 50%");
     canvas().props.onPointerup(event(canvas(), cx + 40, cy + 30));
-    toggle("Alt", false); await tick();
+    await tick();
     assert.equal(find(n => n.props.class === "resize-size", box(linkedBox.id)), undefined);
   }
   await properties(linkedBox.id);
@@ -2406,61 +2369,50 @@ await step("Munkalaplinkek", async () => {
 await step("Szövegelrendezés", async () => {
   const {labelLayout} = await import("../../Public/geometry.js");
   const sample = node("label", 0, 0, 240, 200);
-  const codeBlock = {kind: "code", runs: [{text: "  a  b\n\n c\n", format: {code: true}}]};
-  assert.deepEqual(labelLayout(sample, [codeBlock]).lines.filter(line => line.runs).map(line => line.text),
-    ["  a  b", "", " c"]);
+  // Sima szöveg: a behúzás, a szóközök és a markdown-jelek változatlanok, egy betűméret, nincs félkövér.
+  const label = (text, extra = {}) => labelLayout({...sample, text, ...extra});
+  assert.deepEqual(label("  a  b\n\n c\n").lines.map(line => line.text), ["  a  b", " c"]);
+  const marked = label("# Cím\n**törzs**\n- elem");
+  assert.deepEqual(marked.lines.map(line => line.text), ["# Cím", "**törzs**", "- elem"]);
+  assert.equal(new Set(marked.lines.map(line => line.size)).size, 1);
   // A régi összecsukás (hideText) már nem hat: minden sor látszik, ami elfér.
-  const twoBlocks = [{kind: "body", runs: [{text: "Első sor"}]}, {kind: "body", runs: [{text: "Második sor"}]}];
-  const former = labelLayout({...sample, hideText: true}, twoBlocks);
+  const former = label("Első sor\n\nMásodik sor", {hideText: true});
   assert.deepEqual(former.lines.map(line => line.text), ["Első sor", "Második sor"]);
   assert.equal(former.overflow, false);
-  assert.equal(labelLayout({...sample,fontSize:28},[{kind:"body",runs:[{text:"body"}]}]).lines[0].size, 28);
-  const headings = labelLayout(sample, [1, 2, 3].map(level => ({kind: "heading", level, runs: [{text: "H" + level}]})));
-  assert.deepEqual(headings.lines.map(line => line.size), [26, 21, 18]);
-  assert.deepEqual(headings.lines.map(line => line.weight), [700, 700, 700]);
-  // A Félkövér gomb megszűnt: a régi bold mező már nem változtat a megjelenésen.
-  const strongHeading = labelLayout({...sample, bold: true}, [{kind: "heading", level: 1, runs: [{text: "H"}]}, {kind: "body", runs: [{text: "b"}]}]);
-  assert.deepEqual(strongHeading.lines.map(line => line.weight), [700, 400]);
-  const listed = labelLayout({...sample, alignment: "center"}, [{kind: "body", indent: 2, runs: [{text: "• mély"}]}]);
-  assert.equal(listed.lines[0].anchor, "start");
-  assert.ok(listed.lines[0].x > -sample.width / 2 * 0.94 + 8);
-  const blocks = [{kind: "body", runs: [{text: "Text"}]}];
-  const justifiedRows = labelLayout({...sample, width: 130, justified: true},
-    [{kind: "body", runs: [{text: "Ez egy rövid példa több szövegsorral."}]}]).lines;
+  assert.equal(label("body", {fontSize: 28}).lines[0].size, 28);
   // Sorkizárás: a tördelt sorok kifeszülnek, a bekezdés utolsó (rövid) sora nem.
+  const justifiedRows = label("Ez egy rövid példa több szövegsorral.", {width: 130, justified: true}).lines;
   assert.ok(justifiedRows[0].justifyWidth > 0);
   assert.equal(justifiedRows.at(-1).justifyWidth, undefined);
   assert.equal(justifiedRows.at(-1).anchor, "start");
-  const largeLabel = {...sample, width: 64, height: 40, fontSize: 80};
-  const bounded = labelLayout(largeLabel, [{kind: "body", runs: [{text: "Hosszú szöveg"}]}]);
+  const large = {width: 64, height: 40, fontSize: 80}, bounded = label("Hosszú szöveg", large);
   assert.equal(bounded.overflow, true);
   assert.equal(bounded.lines.length, 0);
-  const freeLayout = labelLayout({...largeLabel, backgroundMode: "free"}, [{kind: "body", runs: [{text: "Hosszú szöveg"}]}]);
+  const freeLayout = label("Hosszú szöveg", {...large, backgroundMode: "free"});
   assert.deepEqual(freeLayout.lines, bounded.lines);
   assert.equal(freeLayout.overflow, true);
-  const fitted = labelLayout({...sample, fitText: true}, blocks);
-  const smaller = labelLayout({...sample, fitText: true, width: 120, height: 100}, blocks);
+  const fitted = label("Text", {fitText: true}), smaller = label("Text", {fitText: true, width: 120, height: 100});
   assert.equal(fitted.overflow, false);
   assert.equal(smaller.overflow, false);
   assert.ok(fitted.lines[0].size > smaller.lines[0].size);
-  const compact = labelLayout({...sample, fitText: true, width: 64, height: 40, shape: "triangle"}, twoBlocks);
+  const compact = label("Első sor\n\nMásodik sor", {fitText: true, width: 64, height: 40, shape: "triangle"});
   assert.equal(compact.overflow, false);
   assert.equal(compact.lines.length, 2);
   for (const vertical of ["top", "middle", "bottom"]) {
     for (const align of ["left", "center", "right"]) {
-      const layout = labelLayout({...sample, alignment: align, verticalAlignment: vertical}, blocks);
+      const layout = label("Text", {alignment: align, verticalAlignment: vertical});
       assert.equal(layout.lines[0].anchor, {left: "start", center: "middle", right: "end"}[align]);
       assert.equal(Math.sign(Math.round(layout.lines[0].y - 5.28)) || 0, {top: -1, middle: 0, bottom: 1}[vertical]);
     }
   }
-  const linked = labelLayout({...sample, link: {kind: "web", target: "a.web"}}, blocks);
+  const linked = label("Text", {link: {kind: "web", target: "a.web"}});
   assert.ok(linked.webPreview && linked.previewSpace === sample.height && linked.lines.length === 0 && linked.overflow,
     "a presentation box is filled by its preview; the text appears only as a tooltip");
-  const sheetLinked = labelLayout({...sample, link: {kind: "sheet", target: "masik"}}, blocks);
+  const sheetLinked = label("Text", {link: {kind: "sheet", target: "masik"}});
   assert.ok(sheetLinked.webPreview && sheetLinked.lines.length === 0, "a worksheet link is filled by its preview too");
-  const sheetText = labelLayout({...sample, staticPreview: true, link: {kind: "sheet", target: "masik"}}, blocks);
+  const sheetText = label("Text", {staticPreview: true, link: {kind: "sheet", target: "masik"}});
   assert.ok(!sheetText.webPreview && sheetText.previewSpace === 0 && sheetText.lines.length > 0, "with the preview off the text is shown");
-  assert.equal(labelLayout({...sample, type: "image"}, blocks).lines.length, 0);
+  assert.equal(label("Text", {type: "image"}).lines.length, 0);
 });
 
 await step("Párhuzamos szerkesztés összefésülése", async () => {

@@ -168,6 +168,8 @@ import VaporTesting
         try Data().write(to: bare.appendingPathComponent("ures.txt"))
         let part = try await get(browser, "/api/attachment/proj/csak_fajl?name=adat.txt", headers: ["Cookie": session, "Range": "bytes=0-3"])
         #expect(part.status == .partialContent && part.body.string == "tart")
+        let short = try await get(browser, "/api/attachment/proj/csak_fajl?name=adat.txt", headers: ["Cookie": session, "Range": "bytes=0-65535"])
+        #expect(short.status == .partialContent && short.body.string == "tartalom", "a fájlnál hosszabb kért rész a fájl végéig tart")
         let empty = try await get(browser, "/api/attachment/proj/csak_fajl?name=ures.txt", headers: ["Cookie": session, "Range": "bytes=0-65535"])
         #expect(empty.status == .ok && empty.body.readableBytes == 0)
         #expect(try await get(browser, "/api/attachment/proj/nincs_ilyen?name=adat.txt", headers: ["Cookie": session]).status == .notFound)

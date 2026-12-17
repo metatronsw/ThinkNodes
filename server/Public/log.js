@@ -1,5 +1,5 @@
 import {logCounts, watchLogProject} from "./log-badge.js?v=4";
-import {sourceEditor} from "./source-editor.js?v=5";
+import {sourceEditor} from "./source-editor.js?v=6";
 import {attachSuggestions} from "./mention-suggest.js";
 import {watchPageUpdates} from "./page-updates.js";
 
@@ -268,54 +268,17 @@ function linkify(text) {
   return out;
 }
 
-// GitHub-nézet (Rendering.swift githubMarkdownHTML): a szerver kötegben adja a HTML-t (táblázat,
-// áthúzás, feladatlista, automatikus link, lábjegyzet, színezett kódblokk, nyers HTML nélkül), a sima sortörés új sor (mint a
-// GitHub hozzászólásaiban). A kész HTML a forrás szerint tárolódik; amíg nem érkezik meg (vagy ha a kérés nem sikerül), a
-// szöveg nyersen, a sortörésekkel látszik (más markdown-formázó nincs).
-const rendered = new Map(), failed = new Set(), waiting = new Set();
-let renderTimer = null;
-function requestRendering(source) {
-  if (failed.has(source) || waiting.has(source)) return;
-  waiting.add(source);
-  clearTimeout(renderTimer);
-  renderTimer = setTimeout(async () => {
-    const sources = [...waiting];
-    waiting.clear();
-    try {
-      const response = await fetch("/api/text/github", {method: "POST", headers: {"Content-Type": "application/json", "X-CSRF-Token": csrf ?? ""},
-        body: JSON.stringify({sources, breaks: true})});
-      if (!response.ok) throw new Error(response.status);
-      const {html} = await response.json();
-      sources.forEach((source, index) => rendered.set(source, html[index] ?? ""));
-      // Korlátos tár: a legrégebbi bejegyzések kiesnek.
-      for (const key of rendered.keys()) { if (rendered.size <= 600) break; rendered.delete(key); }
-      render();
-    } catch {
-      for (const source of sources) failed.add(source);
-    }
-  }, 0);
-}
-
-/// Markdown (nyers HTML nélkül), a jelölések kattinthatók; kódrészletben nincs jelölés.
+// A bejegyzés szövege sima szöveg (Markdown csak a .md fájldobozban): a sortörések és szóközök megmaradnak (app.css
+// .track-text), a webcímek és a jelölések kattinthatók.
 function richText(source) {
-  const box = element("div", {class: "track-text md-github"});
-  if (!source) return box;
-  if (rendered.has(source)) box.innerHTML = rendered.get(source);
-  else {
-    requestRendering(source);
-    box.classList.add("plain-comment");
-    box.textContent = source;
-  }
-  for (const a of box.querySelectorAll("a")) { a.target = "_blank"; a.rel = "noopener noreferrer"; }
-  const walker = document.createTreeWalker(box, NodeFilter.SHOW_TEXT, {acceptNode: node =>
-    node.parentElement.closest("code, pre, a") ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT});
-  const nodes = [];
-  while (walker.nextNode()) nodes.push(walker.currentNode);
-  for (const node of nodes) {
-    if (!/[#@]/.test(node.data)) continue;
-    const parts = linkify(node.data);
-    if (parts.length !== 1 || parts[0].nodeType !== Node.TEXT_NODE) node.replaceWith(...parts);
-  }
+  const box = element("div", {class: "track-text"});
+  (source ?? "").split(/(https?:\/\/[^\s<>"]+)/).forEach((part, index) => {
+    if (index % 2 === 0) { if (part) box.append(...linkify(part)); return; }
+    // A cím végi írásjel nem része a címnek; a záró zárójel csak akkor, ha nincs nyitó párja.
+    let address = part.replace(/[.,;:!?'*_~]+$/, "");
+    if (address.endsWith(")") && !address.includes("(")) address = address.slice(0, -1);
+    box.append(element("a", {href: address, target: "_blank", rel: "noopener noreferrer", text: address}), part.slice(address.length));
+  });
   return box;
 }
 
@@ -343,8 +306,6 @@ function ordered(list) {
   }[view.sort] ?? ((a, b) => b.rev - a.rev);
   return list.sort((a, b) => (view.status !== "trash" && a.pinned !== b.pinned) ? (a.pinned ? -1 : 1) : key(a, b));
 }
-
-// A kivonat a lista sorában: a Markdown kiemelő- és kódjelei nélkül.
 
 function kindBadge(kind) { return element("span", {class: "track-kind kind-" + kind, text: kinds[kind] ?? kind}); }
 function dueBadge(due, status) {
@@ -542,12 +503,11 @@ const suggest = editor => attachSuggestions(editor, {
   tags: () => [...data.tickets.values()].flatMap(ticket => ticket.tags ?? []),
   sheets: browseFolder,
 });
-const hint = () => element("p", {class: "muted track-hint", text: "Markdown. Jelölések: #címke, @név vagy @csoport, @/lap/allap, @/lap#doboz, @/lap@x,y, #12 (ticket)."});
+const hint = () => element("p", {class: "muted track-hint", text: "Jelölések: #címke, @név vagy @csoport, @/lap/allap, @/lap#doboz, @/lap@x,y, #12 (ticket)."});
 
 function composerView() {
   // A cím kötelező: üresen nem lehet továbblépni (Enter) és közzétenni. Enter a címben: a Leírás következik.
   const title = element("input", {class: "track-title-input", maxlength: "128", placeholder: "Cím", value: composer.title, "aria-label": "Cím", "data-focus": "new-title", required: true});
-  // Markdown forrásszerkesztő (Public/source-editor.js): színezett, egyenközű nyers szöveg, egy rétegben.
   const text = sourceEditor({rows: 8, maxLength: 20000, placeholder: "Leírás", label: "Leírás", key: "new-text"});
   suggest(text);
   title.addEventListener("input", () => { composer.title = title.value; publish.disabled = !composer.title.trim(); });

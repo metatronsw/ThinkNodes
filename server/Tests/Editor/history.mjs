@@ -6,7 +6,7 @@ import {assert, passed, step} from "./soft-assert.mjs";
 import {readFileSync} from "node:fs";
 import vm from "node:vm";
 
-const {mergeWorksheet, patchEntity, replayChanges, worksheetChanges} = await import("../../Public/editor-history.js");
+const {mergeWorksheet, patchEntity, replayChanges, undoable, worksheetChanges} = await import("../../Public/editor-history.js");
 const context = {console};
 vm.createContext(context);
 vm.runInContext(readFileSync(new URL("../../Public/vendor/vue.js", import.meta.url), "utf8") + ";this.Vue = Vue;", context);
@@ -114,6 +114,20 @@ await step("patchEntity: csak a változott mező íródik, a beágyazott változ
   assert.equal(toRaw(target).style, style);
   assert.equal(runs, 1, "a változatlan stílus olvasója nem fut újra");
   assert.equal(target.text, "új");
+});
+
+await step("a fájl mentése (file.rev) nem visszavonási lépés, és a változatszám sosem lép vissza", () => {
+  const file = (rev, filename = "a.md") => ({asset: "f", filename, rev});
+  const plain = sheet(), created = sheet(), saved = sheet(), renamed = sheet();
+  created.nodes.push(box("f", 0, {file: file(0)})); saved.nodes.push(box("f", 0, {file: file(4)})); renamed.nodes.push(box("f", 0, {file: file(4, "b.md")}));
+  assert.deepEqual(undoable(worksheetChanges(created, saved)), []);
+  const rename = undoable(worksheetChanges(saved, renamed));
+  const later = copy(renamed); later.nodes.at(-1).file.rev = 7;
+  assert.deepEqual(replayChanges(later, rename, false, () => false).nodes.at(-1).file, file(7));
+  // A létrehozás visszavonása a későbbi mentések után is megy, és újra a mostani változattal jön vissza.
+  const add = worksheetChanges(plain, created), gone = replayChanges(saved, add, false, () => false);
+  assert.equal(gone.nodes.length, 3);
+  assert.deepEqual(replayChanges(gone, add, true, () => false).nodes.at(-1).file, file(4));
 });
 
 passed("history");

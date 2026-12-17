@@ -117,7 +117,8 @@ export async function openEditor(chrome, sheet, query = "", settle = 4000) {
 
 // Valódi bemenet CDP-n: egér (bal / jobb gomb, módosítók), görgő, billentyű, szövegbevitel.
 const MODIFIERS = {alt: 1, ctrl: 2, meta: 4, shift: 8};
-const KEYS = {Alt: ["AltLeft", 18], Control: ["ControlLeft", 17], Shift: ["ShiftLeft", 16], Escape: ["Escape", 27], Enter: ["Enter", 13], Backspace: ["Backspace", 8]};
+const KEYS = {Alt: ["AltLeft", 18], Control: ["ControlLeft", 17], Shift: ["ShiftLeft", 16], Escape: ["Escape", 27], Enter: ["Enter", 13], Backspace: ["Backspace", 8],
+  ArrowLeft: ["ArrowLeft", 37], ArrowUp: ["ArrowUp", 38], ArrowRight: ["ArrowRight", 39], ArrowDown: ["ArrowDown", 40]};
 export function input(chrome) {
   const {send} = chrome;
   let held = 0;
@@ -152,7 +153,7 @@ export function input(chrome) {
     async key(key, modifiers = []) {
       const bits = modifiers.reduce((sum, name) => sum | MODIFIERS[name], held);
       const named = KEYS[key], text = !named && !(bits & 6) ? key : undefined;
-      const common = {key, code: named?.[0] ?? (/^[a-z]$/i.test(key) ? "Key" + key.toUpperCase() : key === " " ? "Space" : ""), windowsVirtualKeyCode: named?.[1] ?? key.toUpperCase().charCodeAt(0), modifiers: bits};
+      const common = {key, code: named?.[0] ?? (/^[a-z]$/i.test(key) ? "Key" + key.toUpperCase() : key === " " ? "Space" : ""), windowsVirtualKeyCode: named?.[1] ?? (/^[a-z0-9 ]$/i.test(key) ? key.toUpperCase().charCodeAt(0) : 0), modifiers: bits};   // az írásjel kódja különben más billentyűé (pl. `.` = Delete)
       await send("Input.dispatchKeyEvent", {type: text ? "keyDown" : "rawKeyDown", ...common, ...(text ? {text, unmodifiedText: text} : {})});
       await send("Input.dispatchKeyEvent", {type: "keyUp", ...common});
     },

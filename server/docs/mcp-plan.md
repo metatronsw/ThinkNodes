@@ -145,8 +145,8 @@ képpont széles, a tartalomra vágva; `boxes`: közelítés a megadott dobozokr
 JavaScript nem fut. Korlátok: a táblázat és a szövegfájl doboz belseje nem rajzolódik ki (mint a bélyegképeken), az
 animáció állóképen nem látszik; ahol nincs `rsvg-convert`, ott kép helyett magyarázó megjegyzés megy.
 
-**Szöveg:** minden doboz Markdownt fogad, a szokásos szabályokkal (címsor, félkövér, dőlt, kód, lista, link,
-bekezdés); a szerver utasítása és a mezőleírás ezt kimondja. Két helyen sima szöveg van: a vonal feliratán, és a
+**Szöveg:** a doboz szövege sima szöveg, Markdown nélkül (2026-12-17); a sortörések megmaradnak, a címsor külön, nagyobb
+`font_size`-ú doboz. A szerver utasítása és a mezőleírás ezt kimondja. Rövidebb a vonal felirata és a
 **doboz alatti megjegyzésben**. Fájldoboznál és előnézetet mutató linkes doboznál a `text` a doboz alatt álló
 megjegyzés: legfeljebb 2 sor, 200 karakter, formázás nélkül – a szerver a hosszabb vagy formázott szöveget hibával
 visszautasítja. A `read_sheet` az ilyen dobozt `text_is: comment` jellel adja; az `add_file` `comment` mezője is ez.
@@ -178,7 +178,7 @@ melyik elrendezéshez illik, és nagyobb változás után ellenőrzés a `view_s
 | Mező | Jelentés |
 |---|---|
 | `id` | az AI saját, híváson belül egyedi azonosítója (a lapon új azonosítót kap; a válasz `ids` táblája adja a párokat) |
-| `text` | a doboz markdown szövege |
+| `text` | a doboz szövege (sima szöveg) |
 | `parent` | fa-szülő: nyíl a szülőtől, az elrendezés ebből épít fát |
 | `inside` | konténer: a doboz a megadott (ugyanabban a hívásban lévő) dobozon belül van; a konténer szövege a fejléce |
 | `name`, `color`, `shape`, `url` | felirat a doboz fölött, szín (névvel vagy `#rrggbb`), alak (8 féle), http(s) hivatkozás |
@@ -202,6 +202,7 @@ betűmérettel arányosan, szándékosan bő becsléssel), a helyet az elrendez�
 | `animation` | `none`, `pulse` (fókusz), `blink` (figyelmeztetés), `rock` (bizonytalan), `hop` (következő lépés) |
 | `highlight` | kiemelés árnyékkal (konténerben lévő dobozon nincs) |
 | `show_name` | fájldoboz: a fájlnév a doboz fölött (képnél és hangnál alapból nem látszik, más fájlnál igen) |
+| `raw_markdown` | .md fájldoboz: a formázott nézet helyett a Markdown-forrás látszik |
 | `frame`, `frame_width` | kép és előnézetes doboz: keret be / ki, és a vastagsága (1–32; alap: képen 3,2, előnézeten 1,6) |
 | `locked`, `tags` | zárolás; egyszavas címkék (a Log `#címke` hivatkozásaihoz) |
 | `sheet`, `preview` | link a projekt egy lapjára; `preview: true`: a hivatkozott lap / oldal előnézete a szöveg helyett |

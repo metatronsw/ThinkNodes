@@ -6,8 +6,8 @@
 //   Rendering.swift     outsideTextBoxes, occupiedTextBoxes              → occupiedTextBoxes
 //   StaticBoxes.swift   staticBelowHeight, plainCommentLayout, sansLetter, sansWidth (a `sansWidths` táblával)
 //   DrawingModel.swift  Idea / Connection / Worksheet init(from:)        → decodeNode, decodeEdge, decodeSheet
-// A név és a megjegyzés tördelése a geometry.js közös függvényeivel megy (nameLayout, commentRows, textWidth, wrapRuns).
-import {nameLayout, textWidth, commentRows, wrapRuns} from "./geometry.js?v=78";
+// A név és a megjegyzés tördelése a geometry.js közös függvényeivel megy (nameLayout, commentRows, textWidth, wrapText).
+import {nameLayout, textWidth, commentRows, wrapText} from "./geometry.js?v=80";
 
 // Az elrendezések a Swift sorrendjében (OutlineLayout.allCases).
 export const arrangeLayouts = ["down", "right", "grid", "radial", "playful", "layered"];
@@ -81,10 +81,7 @@ function textSize(text, base = 16) {
   const limit = (letters(text).length > 160 ? 380.0 : 250.0) * Math.max(1, base / 16);
   let widest = 0, height = 0;
   for (const raw of text.split(newlines)) {
-    let line = raw.replace(/^[ \t\p{Zs}]+|[ \t\p{Zs}]+$/gu, ""), scale = 1;
-    if (line.startsWith("#")) { scale = 1.4; line = line.replace(/^[# ]+/, ""); }
-    line = line.replace(/[*_`~]/g, "");
-    const font = base * scale, space = sansWidth(" ", font, 600);
+    const line = raw.replace(/^[ \t\p{Zs}]+|[ \t\p{Zs}]+$/gu, ""), font = base, space = sansWidth(" ", font, 600);
     let rows = 1, row = 0;
     for (const word of line.split(" ")) {
       if (!word) continue;
@@ -112,7 +109,7 @@ function staticBelowHeight(node, includeLink) {
     const step = 13 * 1.35;
     let cursor = 0;
     for (const source of commentRows(node)) {
-      const rows = wrapRuns([{text: source.split(" ").filter(Boolean).join(" ")}], Math.max(10, node.width), false, letter => sansLetter(letter) * 13);
+      const rows = wrapText(source.split(" ").filter(Boolean).join(" "), Math.max(10, node.width), letter => sansLetter(letter) * 13);
       for (let n = Math.max(1, rows.length); n > 0; n--) cursor += step;
     }
     height += cursor;

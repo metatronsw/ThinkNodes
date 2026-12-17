@@ -71,7 +71,7 @@ A mai tulajdonságpanelekből kigyűjtve. Minden képesség egy panelelem és a 
 
 | Képesség | Panel / viselkedés |
 |---|---|
-| `text` | Text (markdown) szerkesztő, tipográfia, igazítás, sorkizárás, összecsukás (lásd: Text képesség). A külön Cím megszűnt. |
+| `text` | Sima szöveg szerkesztő, tipográfia, igazítás, sorkizárás (lásd: Text képesség). A külön Cím megszűnt. |
 | `shape` | Forma |
 | `surface` | Háttér mód (Free / Üres / Áttetsző) és háttérszín (a 0. szín a munkalap vászonszíne: a rács nem látszik át, textúrás vásznon átlátszó) |
 | `elevation` | Kiemelés (árnyék) |
@@ -147,6 +147,12 @@ A betűszín a Tulajdonságok panelen írható át, a helyi menüben nincs gombj
 
 ## Text képesség (tervezet)
 
+**Érvényes állapot (2026-12-17): a doboz szövege sima szöveg, Markdown a rendszerben csak a `.md` fájldobozban van.** A sortörések,
+üres sorok, a behúzás és a szavak közti szóközök megmaradnak, a jelek (`#`, `**`, `-`) változatlanul látszanak, egy dobozban egy
+betűméret van (`TextWrap.swift wrapText`, `geometry.js wrapText`; közös tesztkészlet: `Tests/Fixtures/text-flow.json`). Szerkesztés
+közben a sorok ugyanott állnak, mint megjelenítve (`editLabelLayout`, `Tests/Editor/edit-layout.mjs`). Sima szöveg a lap leírása,
+a Log és a buboréksúgó is. Az alábbi, Markdownra épülő tervpontok elavultak.
+
 **Mai állapot:** két külön rész.
 - Cím (`title`): egysoros sima szöveg, saját méret, szín, félkövér/dőlt/aláhúzott, igazítás, AutoSize, „dobozon kívül”.
 - Text (`text` + `textStyle`): markdown, a szerver (cmark-gfm) blokkokra bontja: bekezdés, címsor (egyféle méret),
@@ -205,16 +211,14 @@ Importált szöveges fájl: minden nem bináris fájl (UTF-8, NUL bájt nélkül
   `Tests/Fixtures/highlight.json` őrzi), kilépéskor a szerver színezése váltja fel. A `.txt` és a `.md` ugyanebben az egyrétegű
   szerkesztőben szerkeszthető (a `.txt` színezés nélkül); külön szövegmező nincs.
   Nagy fájl (256 KB fölött) továbbra is külön ablakban szerkeszthető.
-- Markdown forrásnézete (2026-11-28): a `.md` fájl és a doboz saját szövege
-  szerkesztéskor egyenközű betűvel, egyforma méretben, balra zárva, nagybetűsítés nélkül látszik; a jelölés nyersen
-  marad, csak a szín jelöl (`markdown` nyelv: `Public/highlight/markdown.js`, `Sources/ThinkHighlight/MarkdownLanguage.swift`).
-  Színek a kódszínezés kategóriáiból: halvány formázó jelek, címsor, lista- és idézetjel, kiemelt szöveg, kód, link
-  szövege, cím; ismert nyelvű kódblokk (json, css, js, swift, html, xml, svg) a saját színezőjével. A doboz szövege a megjelenítés
-  helyén és sorkörbefuttatásával marad (`editLabelLayout` `source` módja), csak a betű egyenközű.
-- A doboz saját szövege a vásznon (2026-11-29): a blokkokat a szerver adja (`CanvasMarkdown.swift canvasMarkdown`, cmark-gfm a
-  GFM-kiterjesztésekkel, ugyanaz az elemző, mint a GitHub-nézeté); a szerkesztő kötegben kéri (`POST /api/text/canvas`), a
-  böngészőben nincs markdown-elemző (a commonmark.js és a `Public/canvas-markdown.js` megszűnt). Az SVG-sorok miatt: áthúzás
-  `line-through`-ként, feladatlista ☐ / ☑, táblázat soronként (`│`, fejléc félkövér), lábjegyzet `[n]`, nyers HTML nélkül.
+- A `.md` fájl szerkesztője (2026-12-17): maga a formázott nézet. `Public/md-weave.js` a `githubMarkdownHTML(places: true)`
+  kimenetébe a forrás nem látszó részeit rejtett `.mk` elemekként szövi be, így az elem `textContent`-je a forrás, a látvány
+  változatlan. A kurzor helye a forrásban él (`codeEdit.caret`); hogy egy billentyű mit tesz a forrással, azt a tiszta
+  szövegműveletek adják (`Public/md-edit.js`: Enter, törlés, léptetés). A beírt betű azonnal a DOM-ba kerül, a formázás a szerver
+  válaszával követi; a most írt üres blokkot és sor végi szóközt helyőrző (U+2060) tartja láthatóan. Több szóköz: `md-sp`
+  (`keptSpaces`). „Nyers nézet” (`rawText`): a színezett forrás szerkesztője. A nyugalmi kép ugyanez a HTML az app.css `md-kép`
+  jelű szabályaival (`StaticBoxes.swift MarkdownRest`). Próbák: `Tests/Editor/md-edit.mjs`, `Tests/Perf/safari-md-gepeles.py`,
+  `chrome-md-gepeles.mjs` (gépelés), `safari-doboz-szoveg.py`, `chrome-doboz-szoveg.mjs` (képpontos egyezés).
 - GitHub-nézet (2026-11-28, 3. lépés): a `.md` fájldoboz a szerkesztőben (`POST /api/text` `github: true`) és a megtekintőben
   (`fileTextHTML`) a `githubMarkdownHTML` (Rendering.swift) kimenetét mutatja: cmark-gfm a `table`, `strikethrough`,
   `autolink`, `tagfilter`, `tasklist` kiterjesztéssel és lábjegyzettel, a GitHub fájlnézetének szabályai szerint (a sima
@@ -224,13 +228,9 @@ Importált szöveges fájl: minden nem bináris fájl (UTF-8, NUL bájt nélkül
   (StaticBoxes.swift `githubMarkdownSVG`, ugyanaz a cmark-gfm elemzés a `gitHubDocument`-tel; a betűszélesség becsült):
   címsorvonal, listajelek szint szerint, feladatlista-négyzet, idézetsáv, kódblokk háttérrel és kódszínekkel, táblázat
   kerettel, igazítással és sávozással, lábjegyzet. Kép helyén az alt szöveg; füzetlap papíron is ez (a régi `markdownLayout` megszűnt).
-- Megjelenítés forrásnézetben (2026-11-28, 2. lépés): a „Rács és megjelenítés” csoport „Markdown forrásnézetben” kapcsolója
-  (fiókhoz mentve: `UserPreferences.markdownView = "source"`) a szerkesztésen kívül is így mutatja a doboz szövegét és a
-  `.md` fájlt – csak az adott felhasználó saját szerkesztőjében. A megtekintő, az előnézet, a főoldali kártya és a
-  letöltött SVG mindig a formázott markdownt mutatja. A doboz szövege tiszta SVG-sorokként rajzolódik, ugyanott, ahol
-  szerkesztéskor áll (`geometry.js sourceLabelLayout`); ami nem fér ki, lemarad, és buboréksúgóban látszik. A szerveroldali
-  pár (`Rendering.swift sourceLabelLines`, `renderWorksheetCanvas` `markdownSource`) megvan, de kikapcsolva marad;
-  egyezésüket a `Tests/Fixtures/source-layout.json` őrzi.
+- Forrásnézet: a „Rács és megjelenítés” csoport „Markdown forrásnézetben” kapcsolója (fiókhoz mentve:
+  `UserPreferences.markdownView = "source"`) a `.md` fájlt színezett, egyenközű nyers szövegként mutatja, csak az adott
+  felhasználó saját szerkesztőjében; az előnézet, a főoldali kártya és a letöltött SVG mindig formázott.
 
 **Döntések:**
 1. **Felismerés tartalom alapján:** ami UTF-8 és nincs benne NUL bájt, az `text`. A kiterjesztés csak a megjelenítést választja ki.
@@ -323,8 +323,8 @@ valódi dobozokként jelenik meg benne, és a dobozok szerkesztése visszaíród
 - **Leképezés (mindkét irányban ugyanaz):** a doboz **neve a kulcs, a szövege az érték**. Konténer: `list: false` =
   objektum `{}` (a gyermekek neve a kulcs), `list: true` = tömb `[]` (a gyermekek neve csak felirat, pl. az elem `name`
   mezője; nem exportálódik). A jelző a név után halványan látszik (`{}` / `[]`), a gyors eszközökben váltható
-  (`structure-list`). Érték: `3` szám, `true` / `false`, `null`, idézőjelben (`"3"`) mindig szöveg, minden más szöveg; a
-  szöveg markdown-jelei generáláskor semlegesítve (visszaper), visszafelé a visszaperek lekerülnek. Sorrend: a gyermekek
+  (`structure-list`). Érték: `3` szám, `true` / `false`, `null`, idézőjelben (`"3"`) mindig szöveg, minden más szöveg,
+  változatlan jelekkel. Sorrend: a gyermekek
   tárolt sorrendje a lapon. Jelző nélküli (kézzel épített) konténer: ha minden gyermeknek egyedi neve van, objektum,
   egyébként tömb. Objektumban két azonos név: a második „név (2)” kulcsot kap.
 - **Mezők:** a konténeren `structure: {digest, boxes}` – a forrás és a dobozokból írt JSON ujjlenyomata az utolsó
@@ -638,15 +638,13 @@ Csomópont: vonalak találkozási pontja.
 A munkalap maga (jobb alsó nyíllal nyíló panel).
 
 **Mai állapot:**
-- Panel: Cím (egysoros, 120 karakter) → Szöveg (a munkalap leírása, a megtekintőben a vászon alatt GitHub-nézetben, a sima
-  sortörés új sor; a panelen formázva látszik, kattintásra a helyén forrásnézetben szerkeszthető, kilépéskor újra formázott,
-  a „Markdown forrásnézetben” beállításnál színezett nyers szöveg – editor.js `MarkdownField`) →
+- Panel: Cím (egysoros, 120 karakter) → Leírás (sima szöveg) →
   Megjelenés (téma, paletta) → Háttér (szín) → Fájl feltöltése gomb.
 - A rácsköz (`gridSpacing`) a modellben megvan, de a panelen nem állítható (alapból 32).
 
 **Döntések (elfogadva):**
 1. **Cím:** marad egysoros – ez a munkalap neve (fejléc, útvonal, listák), nem dobozszöveg.
-2. **Leírás:** a `text` képesség markdown mezője (`MarkdownField`: formázva, kattintásra forrásszerkesztő), tipográfia nélkül.
+2. **Leírás:** sima szövegmező, tipográfia nélkül.
 3. **Megjelenés csoport:** téma, paletta, háttérszín együtt.
 4. **Rács:** új mező a rácsköznek a Megjelenés csoportban.
 5. **Előnézeti kép:** megszűnt (2026-11-30); a lap bélyegképe mindig automatikus (a 16 : 10-es előnézeti rajzból).

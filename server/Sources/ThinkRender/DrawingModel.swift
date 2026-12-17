@@ -296,7 +296,7 @@ package struct Idea: Codable, Equatable, Sendable {
     package var id: String
     /// Típus a regiszterből (`Public/node-types.json`): box, text, code, csv, image, audio, document, junction.
     package var type = "box"
-    /// box: markdown szöveg; junction: címke; fájltípusok: megjegyzés.
+    /// box: sima szöveg; junction: címke; fájltípusok: megjegyzés.
     package var text = ""
     package var file: CanvasFile?
     package var position: Point
@@ -317,9 +317,6 @@ package struct Idea: Codable, Equatable, Sendable {
     /// A téma három betűtípusa közül a választott (1 = alap; nil = 1).
     package var font: Int?
     package var justified: Bool?
-    /// box: a szöveg GitHub-nézetben (a .md fájldoboz nézete, sima sortöréssel): a szerkesztőben HTML, a szerver képén
-    /// `githubMarkdownSVG`. nil: a doboz saját szövegrajza.
-    package var github: Bool?
     package var alignment: LabelAlignment = .center
     package var verticalAlignment: VerticalAlignment?
     package var link: NodeLink?
@@ -339,6 +336,8 @@ package struct Idea: Codable, Equatable, Sendable {
     package var elevated: Bool?
     /// Fájldoboz: a fájlnév látszik-e a doboz fölött; hiányzik = a típus alapértéke (`defaultShowName`).
     package var showName: Bool?
+    /// .md fájldoboz: true = a formázott nézet helyett a Markdown-forrás látszik (színezve, egyenközűen; „Nyers nézet”).
+    package var rawText: Bool?
     /// Munkalap- és külső link: true = nincs előnézet, a doboz szövege látszik. .web dobozon nincs (olvasáskor eldobva).
     package var staticPreview: Bool?
     /// .web doboz: a mappa publikus (pillangó ikon a doboz felett); az igazság a .web mappa .settings.json-ja.
@@ -458,8 +457,8 @@ package struct Idea: Codable, Equatable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
         case id, type, text, file, fitText, shape, fill, backgroundMode, animation, bold, italic, underline, font, justified, link
-        case angle, labelAuto, parent, container, textFlow, elevated, showName, staticPreview, webPublic, webScripts, webView, webScale, webShared, webSnapshot, webManual, webPlain, webPage, webScroll, uppercase, frame, frameWidth, scroll, chart, contentFit
-        case structure, list, nameNote, computed, hint, layoutWidth, layoutHeight, collapsed, bundle, tags, github, comment, instance
+        case angle, labelAuto, parent, container, textFlow, elevated, showName, rawText, staticPreview, webPublic, webScripts, webView, webScale, webShared, webSnapshot, webManual, webPlain, webPage, webScroll, uppercase, frame, frameWidth, scroll, chart, contentFit
+        case structure, list, nameNote, computed, hint, layoutWidth, layoutHeight, collapsed, bundle, tags, comment, instance
         case instanceNo = "no"
         case boxName = "name"
         case position = "pos", width = "w", height = "h", textColor = "textCol"
@@ -554,14 +553,10 @@ package struct Idea: Codable, Equatable, Sendable {
     }
 }
 
-/// A markdown szöveg első nem üres sora, formázójelek nélkül.
+/// A szöveg első nem üres sora (a doboz rövid neve).
 package func plainFirstLine(_ text: String) -> String {
     let line = text.split(whereSeparator: \.isNewline).first { !$0.trimmingCharacters(in: .whitespaces).isEmpty } ?? ""
-    var value = String(line).trimmingCharacters(in: .whitespaces)
-    while let first = value.first, "#>-*+ ".contains(first) { value.removeFirst() }
-    if let match = value.range(of: #"^\d+[.)]\s+"#, options: .regularExpression) { value.removeSubrange(match) }
-    value = value.replacingOccurrences(of: #"[*_`~]|\[([^\]]*)\]\([^)]*\)"#, with: "$1", options: .regularExpression)
-    return String(value.trimmingCharacters(in: .whitespaces).prefix(120))
+    return String(String(line).trimmingCharacters(in: .whitespaces).prefix(120))
 }
 
 package enum ConnectionType: String, Codable, CaseIterable, Sendable {
@@ -1101,7 +1096,6 @@ extension Idea {
         underline = try? fields.decode(Bool.self, forKey: .underline)
         font = try? fields.decode(Int.self, forKey: .font)
         justified = try? fields.decode(Bool.self, forKey: .justified)
-        github = (try? fields.decode(Bool.self, forKey: .github)) == true ? true : nil
         alignment = (try? fields.decode(LabelAlignment.self, forKey: .alignment)) ?? .center
         verticalAlignment = try? fields.decode(VerticalAlignment.self, forKey: .verticalAlignment)
         link = try fields.decodeIfPresent(NodeLink.self, forKey: .link)
@@ -1114,6 +1108,7 @@ extension Idea {
             ?? (try? decoder.container(keyedBy: FormerKey.self).decode(Bool.self, forKey: .autoLayout))
         elevated = try? fields.decode(Bool.self, forKey: .elevated)
         showName = try? fields.decode(Bool.self, forKey: .showName)
+        rawText = try? fields.decode(Bool.self, forKey: .rawText)
         // .web dobozon nincs előnézet-kapcsoló (a képet a böngésző készíti): a régi érték eldobva.
         staticPreview = (try? fields.decodeIfPresent(NodeLink.self, forKey: .link))?.kind == .web ? nil
             : try? fields.decode(Bool.self, forKey: .staticPreview)

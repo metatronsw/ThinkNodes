@@ -61,15 +61,15 @@ server_dir="$PWD"
 declare -A swift_files js_files
 swift_files[table]="ThinkTableTests/*.swift"
 js_files[table]="table-engine.mjs table-fuzz.mjs"
-swift_files[markdown]="ThinkNodesTests/CanvasMarkdownTests.swift ThinkNodesTests/TextNoteTests.swift"
+swift_files[markdown]="ThinkNodesTests/TextWrapTests.swift ThinkNodesTests/TextNoteTests.swift"
 js_files[markdown]="text-flow.mjs text-indent.mjs"
-js_files[editor]="commands.mjs gestures.mjs menu-shape.mjs mouse.mjs instances.mjs history.mjs sheet-patch.mjs sheet-print.mjs laser.mjs text-flow.mjs text-indent.mjs wires.mjs sketch.mjs source-layout.mjs web-live.mjs guide.mjs arrange-core.mjs circuit-core.mjs circuit-tail.mjs layout-labels.mjs text-lines.mjs drag-ghost.mjs"
-js_files[render]="text-flow.mjs wires.mjs sketch.mjs box-names.mjs youtube.mjs source-layout.mjs"
+js_files[editor]="commands.mjs gestures.mjs menu-shape.mjs mouse.mjs instances.mjs history.mjs sheet-patch.mjs sheet-print.mjs laser.mjs text-flow.mjs text-indent.mjs wires.mjs sketch.mjs edit-layout.mjs web-live.mjs guide.mjs arrange-core.mjs circuit-core.mjs circuit-tail.mjs layout-labels.mjs text-lines.mjs drag-ghost.mjs"
+js_files[render]="text-flow.mjs wires.mjs sketch.mjs box-names.mjs youtube.mjs edit-layout.mjs"
 swift_files[render]="ThinkNodesTests/RenderingTests.swift ThinkNodesTests/ThemeTests.swift ThinkNodesTests/StaticBoxesTests.swift ThinkNodesTests/ExportTests.swift ThinkNodesTests/YouTubeTests.swift ThinkNodesTests/WebFontsTests.swift ThinkNodesTests/PreviewThumbnailTests.swift"
 swift_files[routing]="ThinkNodesTests/LineBundlesTests.swift"
 js_files[routing]="wires.mjs"
 swift_files[highlight]="ThinkHighlightTests/*.swift"
-js_files[highlight]="highlight.mjs source-layout.mjs"
+js_files[highlight]="highlight.mjs edit-layout.mjs"
 swift_files[worksheet]="ThinkNodesTests/WorksheetTests.swift ThinkNodesTests/HomePinTests.swift ThinkNodesTests/StaticCompressionTests.swift"
 swift_files[collab]="ThinkNodesTests/CollaborationTests.swift ThinkNodesTests/WorksheetPatchTests.swift ThinkNodesTests/SheetFingerprintTests.swift ThinkNodesTests/RoomLockTests.swift"
 js_files[collab]="sheet-patch.mjs sheet-print.mjs"
@@ -91,13 +91,13 @@ topics_for() {
     case "$1" in
         Sources/ThinkTable/*|Public/table/*|Tests/TableFixtures/*|Tests/ThinkTableTests/*|Tests/Editor/table-*) echo table ;;
         Sources/*/TableFiles.swift) echo "table files" ;;
-        Sources/*/CanvasMarkdown.swift|Tests/Fixtures/canvas-markdown.json) echo "markdown editor render" ;;
-        Tests/ThinkNodesTests/CanvasMarkdownTests.swift|Tests/ThinkNodesTests/TextNoteTests.swift) echo markdown ;;
+        Sources/*/TextWrap.swift) echo "markdown editor render" ;;
+        Tests/ThinkNodesTests/TextWrapTests.swift|Tests/ThinkNodesTests/TextNoteTests.swift) echo markdown ;;
         Public/package.js|Tests/Editor/package-upload.mjs) echo "package editor" ;;
         Public/chart.js|Public/lib/d3-chart.js|Tests/Editor/chart.mjs) echo "chart editor" ;;
         Public/structure-boxes.js|Public/schema-boxes.js|Public/structure-types.json|Tests/Editor/structure-boxes.mjs|Tests/Editor/schema-boxes.mjs) echo "structure editor" ;;
         Tests/Editor/box-names.mjs|Tests/Fixtures/box-names.json) echo "render structure" ;;
-        Public/geometry.js|Public/sketch.js|Tests/Fixtures/text-flow.json|Tests/Editor/text-flow.mjs|Tests/Fixtures/source-layout.json|Tests/Editor/source-layout.mjs|Tests/Fixtures/wires.json|Tests/Editor/wires.mjs|Tests/Fixtures/sketch.json|Tests/Editor/sketch.mjs) echo "editor render" ;;
+        Public/geometry.js|Public/sketch.js|Tests/Fixtures/text-flow.json|Tests/Editor/text-flow.mjs|Tests/Fixtures/source-layout.json|Tests/Editor/edit-layout.mjs|Tests/Fixtures/wires.json|Tests/Editor/wires.mjs|Tests/Fixtures/sketch.json|Tests/Editor/sketch.mjs) echo "editor render" ;;
         Public/youtube.js|Tests/Editor/youtube.mjs|Tests/Fixtures/youtube.json) echo "render editor" ;;
         Public/log.js|Public/log-badge.js) echo track ;;
         Public/web-live.js|Public/web-bridge.js|Public/web-snapshot.js|Tests/Editor/web-live.mjs) echo "web editor" ;;

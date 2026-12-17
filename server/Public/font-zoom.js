@@ -32,6 +32,25 @@ const measured = measure();
 export const fontZoom = measured.zoom;
 const rectFactor = measured.factor;
 
+// A rendszerbetű (SF Pro) rajza és betűköze a mérettől függ: a nagyított rétegben a nagyobb betűé jönne, és a visszakicsinyített
+// szöveg vékonyabb és szűkebb volna a nyugalmi képnél (más tördelés, kijelöléskor elmozduló szavak). A rajzot az `opsz`
+// tengely adja vissza (17…28), a maradék betűközt ez a táblázat: méret → ezred-em (Safariban mérve, 2026-12-17: a `size`
+// méretű szöveg szélessége mínusz a kétszeres méretűé, `size` opsz-értékével).
+const spacing = [[9, 43], [10, 34.1], [11, 17.6], [11.7, 2.9], [12, -2.9], [13, -14.1], [14, -24.4], [15, -28.8], [16, -32.2], [17, -36.7], [18, -34.6],
+  [20, -31.7], [22, -20], [24, -4.4], [26, 2], [28, 8.3], [32, 9.3]];
+function letterFix(size) {
+  const next = spacing.findIndex(([known]) => known >= size);
+  if (next < 0) return spacing.at(-1)[1];
+  if (!next) return spacing[0][1];
+  const [[a, from], [b, to]] = [spacing[next - 1], spacing[next]];
+  return from + (to - from) * (size - a) / (b - a);
+}
+/// Egy doboz minden szövegméretének betűköze (`--ls…`) és rajza (`--opsz…`) a nagyított rétegben, CSS-változóként (app.css
+/// `--ls`): alap, táblázat (.9em), címsorok. Nagyítás nélkül nincs.
+export const letterFixes = size => fontZoom > 1 ? Object.fromEntries([["", 1], ["-table", .9], ...[2, 1.5, 1.25, 1, .875, .85].map((scale, index) => ["-h" + (index + 1), scale])]
+  .flatMap(([name, scale]) => [["--ls" + name, (letterFix(size * scale) / 1000).toFixed(4) + "em"],
+    ["--opsz" + name, '"opsz" ' + Math.min(28, Math.max(17, size * scale))]])) : null;
+
 /// getBoundingClientRect a valódi képernyő-képpontokban akkor is, ha az elem a nagyított rétegben áll.
 export function clientRect(element) {
   const rect = element.getBoundingClientRect();

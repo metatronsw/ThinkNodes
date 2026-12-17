@@ -33,10 +33,11 @@ async function answer(response, problem) {
   return body;
 }
 
-// A módok: `selects` – választható fajták (a többi halványan látszik); `common` – a közös könyvtár is elérhető.
+// A módok: `selects` – választható fajták (a többi halványan látszik); `common` – a közös könyvtár is elérhető; `removes` – a kijelölt fájl
+// lomtárba tehető.
 const modes = {
-  insert: {title: "Beillesztés a vászonra", action: "Beillesztés", selects: ["file", "web"], common: true},
-  pick: {title: "Fájl kiválasztása", action: "Kiválasztás", selects: ["file"], common: true},
+  insert: {title: "Beillesztés a vászonra", action: "Beillesztés", selects: ["file", "web"], common: true, removes: true},
+  pick: {title: "Fájl kiválasztása", action: "Kiválasztás", selects: ["file"], common: true, removes: true},
   link: {title: "Link létrehozása", action: "Link", selects: ["sheet", "web"]},
   create: {title: "Új fájl létrehozása", action: "Létrehozás", selects: []},
 };
@@ -52,7 +53,7 @@ const lastPlaces = new Map();
 //   ("" = projekt gyökere), a közös könyvtárban "@common/…"; a `pick` csak az `extensions` kiterjesztéseit engedi;
 // - `link`: {kind: "sheet", target: "/projekt/lap"} · {kind: "web", target: "mappa/nev.web"} · {kind: "url", target: "https://…"};
 //   kijelölés nélkül az éppen nyitott mappa (a főlapja) a cél;
-// - `create`: a létrejött szöveges fájl {name, asset, source}; az `extensions` a választható formátumok.
+// - `create`: a létrejött szöveges fájl {name, asset, source, text}; az `extensions` a választható formátumok.
 export function openFileBrowser(path, csrf, {mode = "insert", extensions = []} = {}) {
   const project = path.split("/")[0], setup = modes[mode], creating = mode === "create", linking = mode === "link";
   return new Promise(resolve => {
@@ -72,6 +73,7 @@ export function openFileBrowser(path, csrf, {mode = "insert", extensions = []} =
     const status = element("p", "", {className: "file-browser-status muted"});
     status.setAttribute("role", "status");
     const cancel = element("button", "Mégse", {type: "button", className: "button"});
+    const remove = element("button", "", {type: "button", className: "button danger", disabled: true, title: "A kijelölt fájl a projekt lomtárába kerül"}, iconText("trash", "Törlés"));
     const ok = element("button", setup.action, {type: "submit", className: "button primary", disabled: true});
     const form = element("form", "", {method: "dialog"}, [
       element("h3", setup.title),
@@ -80,13 +82,14 @@ export function openFileBrowser(path, csrf, {mode = "insert", extensions = []} =
       list,
       ...(creating ? [element("div", "", {className: "file-browser-fields"}, [name, format])] : []),
       ...(linking ? [element("div", "", {className: "file-browser-fields"}, [address])] : []),
-      element("div", "", {className: "file-browser-footer"}, [status, cancel, ok]),
+      element("div", "", {className: "file-browser-footer"}, [status, ...(setup.removes && csrf ? [remove] : []), cancel, ok]),
     ]);
     const dialog = labelled(element("dialog", "", {className: "panel file-browser-dialog"}, [form]), setup.title);
 
     const say = (text, error = false) => { status.textContent = text; status.classList.toggle("is-error", error); };
     const shownName = entry => entry.kind === "web" ? entry.name.replace(/\.web$/, "") : entry.name;
     const selectable = entry => setup.selects.includes(entry.kind) && (mode !== "pick" || extensions.includes(extensionOf(entry.name)));
+    const removable = entry => entry?.kind === "file" && !!folder?.manageable && !folder.common;
     const filename = () => name.value.trim().normalize("NFC") + "." + format.value;
     const inFolder = entry => (folder.source ? folder.source + "/" : "") + entry.name;
 
@@ -110,6 +113,7 @@ export function openFileBrowser(path, csrf, {mode = "insert", extensions = []} =
       say(problem || hint, !!problem);
       ok.disabled = !ready || !!problem;
       cancel.disabled = busy;
+      remove.disabled = busy || !removable(picked);
       newFolder.disabled = busy || !folder?.manageable || folder.common;
       tabs.forEach((tab, index) => tab.setAttribute("aria-pressed", String(!!folder && folder.common === (index === 1))));
     }
@@ -211,8 +215,8 @@ export function openFileBrowser(path, csrf, {mode = "insert", extensions = []} =
         refresh();
         try {
           // Az üres JSON-fájl is érvényes dokumentum legyen.
-          const asset = await storeAttachment(new Blob([format.value === "json" ? "{}\n" : ""]), target.path, csrf, full);
-          result = {name: full, asset, source: target.source};
+          const text = format.value === "json" ? "{}\n" : "", asset = await storeAttachment(new Blob([text]), target.path, csrf, full);
+          result = {name: full, asset, source: target.source, text};
         } catch (error) { busy = false; refresh(); say(error.message, true); return; }
       } else if (linking) {
         const typed = address.value.trim();
@@ -223,6 +227,19 @@ export function openFileBrowser(path, csrf, {mode = "insert", extensions = []} =
       dialog.close();
     }
 
+    // A kijelölt fájl a projekt lomtárába; onnan az oldaltérképen visszaállítható.
+    remove.addEventListener("click", async () => {
+      const entry = picked, place = folder.path;
+      if (!removable(entry) || !confirm("Lomtárba helyezed: " + entry.name + "?\nA rá hivatkozó dobozok üresek maradnak, amíg vissza nem állítod.")) return;
+      busy = true;
+      refresh();
+      try {
+        await answer(await fetch("/api/folder/" + place, {method: "POST",
+          headers: {"Content-Type": "application/json", "X-CSRF-Token": csrf}, body: JSON.stringify({action: "trash-file", name: entry.name})}), "A fájl törlése sikertelen.");
+        busy = false;
+        await show(place);
+      } catch (error) { busy = false; refresh(); say(error.message, true); }
+    });
     newFolder.addEventListener("click", async () => {
       const parent = folder.path;
       const title = await askName({heading: "Új mappa", label: "Név", kind: "folder", parent, confirm: "Létrehozás"});

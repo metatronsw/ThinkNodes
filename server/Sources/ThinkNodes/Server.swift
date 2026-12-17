@@ -161,34 +161,14 @@ private struct LoginForm: Content {
 
 private struct MarkdownForm: Content {
     var text: String
-    /// A sima sortörés új sor (a lap leírása, a doboz szövege); nélküle a GitHub fájlnézetének szabálya (.md fájldoboz).
-    var breaks: Bool?
 }
 
-/// Kötegelt GitHub-nézet (a Log bejegyzései és hozzászólásai): `breaks` = a sima sortörés új sor.
 private struct MarkdownPageResponse: Content {
     var html: String
     var toc: [MarkdownHeading]
 }
 /// A .md külön ablakában megnyitható fájl legnagyobb mérete (`?md=`, `/api/text/page`).
 private let markdownWindowLimit = 4 << 20
-
-private struct GitHubMarkdownRequest: Content {
-    var sources: [String]
-    var breaks: Bool?
-}
-
-private struct GitHubMarkdownResponse: Content {
-    var html: [String]
-}
-
-private struct CanvasMarkdownRequest: Content {
-    var sources: [String]
-}
-
-private struct CanvasMarkdownResponse: Content {
-    var blocks: [[MarkdownBlock]]
-}
 
 struct SessionInfo: Sendable {
     var user: User?
@@ -936,21 +916,19 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
         // .md fájl külön ablakban (docs/md-kulso-szerkeszto-plan.md): `?md=<doboz>`. Megosztható cím: aki a lapot olvashatja,
         // a GitHub-nézetet látja tartalomjegyzékkel (szkript nélkül is); aki szerkesztheti, mellette a forrást, élő
         // előnézettel és mentéssel (md-window.js).
-        // Sima doboz szövege ugyanígy (2026-12-07): a forrás a doboz szövege, a mentés `/api/box-text`.
         if let nodeID = req.query[String.self, at: "md"] {
             guard validSlug(nodeID), let node = worksheet.nodes.first(where: { $0.id == nodeID }) else {
                 return missingPage(identity, updates: live.pages.subscribe(.index))
             }
-            let boxText = node.file == nil && node.type == "box"
-            guard boxText || (node.isTextFile && ["md", "markdown"].contains(node.file.map { ($0.filename ?? $0.asset).split(separator: ".").last.map { $0.lowercased() } ?? "" } ?? "")) else {
+            guard node.isTextFile, ["md", "markdown"].contains(node.file.map { ($0.filename ?? $0.asset).split(separator: ".").last.map { $0.lowercased() } ?? "" } ?? "") else {
                 return missingPage(identity, updates: live.pages.subscribe(.index))
             }
-            let source: String? = boxText ? node.text : try await req.application.threadPool.runIfActive { () throws -> String? in
+            let source = try await req.application.threadPool.runIfActive { () throws -> String? in
                 guard case .disk(let url) = try store.boxFile(path, id: nodeID, user: user, unlocks: identity.unlocks),
                       let data = try? Data(contentsOf: url), data.count <= markdownWindowLimit else { return nil }
                 return String(decoding: data, as: UTF8.self)
             }
-            let name = node.file?.displayName(image: false) ?? "Doboz szövege"
+            let name = node.file?.displayName(image: false) ?? "Fájl"
             let editable = !readOnly && !(node.file?.isCommon ?? false)
             let document = source.map(markdownDocument)
             let toc = (document?.toc ?? []).map { "<li class=\"md-toc-\($0.level)\"><a href=\"#\($0.id)\">\($0.title)</a></li>" }.joined()
@@ -958,17 +936,17 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
             return htmlPage(title: name, body: """
                 <div class="editor-root">
                 \(siteHeader(path: path.isMain ? path.folderURL : path.url, project: worksheet.title, user: user, csrf: csrf, editing: true, up: upAddress, here: viewAddress, next: path.address))
-                <main id="md-window" class="md-window\(editable ? " md-editing" : "")" data-path="\(path.url)" data-node="\(escaped(nodeID))" data-csrf="\(csrf)" data-rev="\(node.file?.rev ?? 0)" data-editable="\(editable)"\(boxText ? " data-box=\"true\"" : "")>
+                <main id="md-window" class="md-window\(editable ? " md-editing" : "")" data-path="\(path.url)" data-node="\(escaped(nodeID))" data-csrf="\(csrf)" data-rev="\(node.file?.rev ?? 0)" data-editable="\(editable)">
                   <div class="text-editor-bar"><strong>\(escaped(name))</strong><span class="text-editor-status" role="status">\(source == nil ? "A fájl nem tölthető be (legfeljebb \(markdownWindowLimit >> 20) MB)." : "\(lines) sor")</span>
                     \(editable ? "<button type=\"button\" class=\"button primary\" data-save disabled>\(uiIcon("save"))Mentés</button>" : "")
                     <a class="button" href="\(path.address)">\(uiIcon("file"))Vissza a lapra</a></div>
                   <div class="md-window-body">
                     <nav class="md-toc" aria-label="Tartalomjegyzék"><ol>\(toc)</ol></nav>
-                    \(editable ? "<textarea class=\"md-window-source\" aria-label=\"\(boxText ? "A doboz szövege" : "A fájl forrása")\" spellcheck=\"false\" disabled>\(boxText ? escaped(node.text) : "")</textarea>" : "")
+                    \(editable ? "<textarea class=\"md-window-source\" aria-label=\"A fájl forrása\" spellcheck=\"false\" disabled></textarea>" : "")
                     <article class="md-preview formatted-text md-github">\(document?.html ?? "")</article>
                   </div>
                 </main></div>
-                <script type="module" src="/md-window.js?v=4"></script>
+                <script type="module" src="/md-window.js?v=5"></script>
                 """, updates: live.pages.subscribe(.index), footer: false)
         }
         // Nagy szövegfájl külön ablakos szerkesztője (docs/node-types.md, text típus 5. pont): `?txt=<doboz>`.
@@ -1741,10 +1719,9 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
         // A .md fájldoboz a szövege elejét küldi (filePreviewLimit: 1 000 000 karakter) – a korábbi 100 000 bájtos korlát a
         // 100 KB fölötti fájlon „Payload Too Large” hibát adott; most a külön ablakéval azonos (4 MB).
         guard form.text.utf8.count <= markdownWindowLimit else { throw Abort(.payloadTooLarge) }
-        // Markdown mindenhol a GitHub-nézettel (githubMarkdownHTML); régi, egyszerű formázó nincs.
+        // Markdown csak a .md fájldobozban van, a GitHub-nézettel (githubMarkdownHTML).
         let html = form.text.utf8.count > 16_384
-            ? try await req.application.threadPool.runIfActive { githubMarkdownHTML(form.text, hardBreaks: form.breaks == true) }
-            : githubMarkdownHTML(form.text, hardBreaks: form.breaks == true)
+            ? try await req.application.threadPool.runIfActive { githubMarkdownHTML(form.text, places: true) } : githubMarkdownHTML(form.text, places: true)
         return response(html, type: "text/html; charset=utf-8")
     }
 
@@ -1757,26 +1734,6 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
         return try await req.application.threadPool.runIfActive {
             let document = markdownDocument(form.text)
             return MarkdownPageResponse(html: document.html, toc: document.toc)
-        }
-    }
-
-    app.post("api", "text", "github") { req async throws -> GitHubMarkdownResponse in
-        try verify(req, token: req.headers.first(name: "X-CSRF-Token"))
-        let form = try req.content.decode(GitHubMarkdownRequest.self)
-        guard form.sources.count <= 500, form.sources.allSatisfy({ $0.utf8.count <= 100_000 }) else { throw Abort(.payloadTooLarge) }
-        return try await req.application.threadPool.runIfActive {
-            GitHubMarkdownResponse(html: form.sources.map { githubMarkdownHTML($0, hardBreaks: form.breaks == true) })
-        }
-    }
-
-    app.post("api", "text", "canvas") { req async throws -> CanvasMarkdownResponse in
-        try verify(req, token: req.headers.first(name: "X-CSRF-Token"))
-        let sources = try req.content.decode(CanvasMarkdownRequest.self).sources
-        guard sources.count <= 2_000, sources.allSatisfy({ $0.utf8.count <= 100_000 }) else {
-            throw Abort(.payloadTooLarge)
-        }
-        return try await req.application.threadPool.runIfActive {
-            CanvasMarkdownResponse(blocks: sources.map { canvasMarkdown($0) })
         }
     }
 
@@ -1854,7 +1811,7 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
             if req.headers.first(name: .ifNoneMatch) == tag {
                 return Response(status: .notModified, headers: ["ETag": tag, "Cache-Control": "private, no-cache"])
             }
-            let result = try await req.fileio.asyncStreamFile(at: file.path)
+            let result = try await req.streamFile(file)
             result.headers.replaceOrAdd(name: .contentType, value: "image/webp")
             result.headers.replaceOrAdd(name: .eTag, value: tag)
             result.headers.replaceOrAdd(name: .cacheControl, value: "private, no-cache")
@@ -1899,7 +1856,7 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
         if req.headers.first(name: .ifNoneMatch) == tag {
             return Response(status: .notModified, headers: ["ETag": tag, "Cache-Control": "private, no-cache"])
         }
-        let result = try await req.fileio.asyncStreamFile(at: file.path)
+        let result = try await req.streamFile(file)
         result.headers.replaceOrAdd(name: .contentType, value: "image/webp")
         result.headers.replaceOrAdd(name: .eTag, value: tag)
         result.headers.replaceOrAdd(name: .cacheControl, value: "private, no-cache")
@@ -1911,7 +1868,7 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
     app.get("api", "social", "**") { req async throws -> Response in
         guard let path = try? await store.sheetPath(req) else { throw Abort(.notFound) }
         guard let file = try? await req.application.threadPool.runIfActive({ try store.socialImage(path) }) else { throw Abort(.notFound) }
-        let result = try await req.fileio.asyncStreamFile(at: file.path)
+        let result = try await req.streamFile(file)
         result.headers.replaceOrAdd(name: .contentType, value: "image/png")
         result.headers.replaceOrAdd(name: .cacheControl, value: "public, max-age=3600")
         result.headers.replaceOrAdd(name: "X-Content-Type-Options", value: "nosniff")
@@ -1925,8 +1882,9 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
         let path = try await store.sheetPath(req)
         guard let id = req.query[String.self, at: "id"], validSlug(id) else { throw Abort(.badRequest) }
         let mode = siteMode(req)
+        let raw = req.query[String.self, at: "raw"] == "1", fontZoom = min(4, max(-4, req.query[Int.self, at: "fz"] ?? 1))
         let (svg, tag) = try await req.application.threadPool.runIfActive {
-            try store.boxDrawing(path, node: id, user: identity.user, unlocks: identity.unlocks, mode: mode)
+            try store.boxDrawing(path, node: id, user: identity.user, unlocks: identity.unlocks, mode: mode, raw: raw, fontZoom: fontZoom)
         }
         let etag = "\"" + tag + "\""
         let result = req.headers.first(name: .ifNoneMatch) == etag ? Response(status: .notModified) : response(svg, type: "image/svg+xml; charset=utf-8")
@@ -2841,30 +2799,6 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
         return ["rev": rev]
     }
 
-    // Sima doboz szövegének mentése a külön ablakból (`?md=<doboz>`, md-window.js): csak ez az egy mező íródik át. `base`: a
-    // szöveg, amelyből az ablak kiindult – ha közben a lapon más szöveg lett, ütközés (409), nem írja felül.
-    app.put("api", "box-text", "**") { req async throws -> HTTPStatus in
-        let identity = try session(req, store: store)
-        guard identity.user != nil || req.hasSession else { throw Abort(.unauthorized) }
-        try verify(req, token: req.headers.first(name: "X-CSRF-Token"))
-        struct Change: Decodable { let id: String; let text: String; let base: String }
-        let change = try req.content.decode(Change.self)
-        guard validSlug(change.id) else { throw Abort(.badRequest) }
-        let path = try await store.sheetPath(req)
-        try await req.application.threadPool.runIfActive { () throws -> Void in try textFileSaves.withLock(path.url) {
-            var sheet = try store.load(path, user: identity.user, unlocks: identity.unlocks)
-            guard let index = sheet.nodes.firstIndex(where: { $0.id == change.id }), sheet.nodes[index].file == nil,
-                  sheet.nodes[index].type == "box" else { throw Abort(.notFound) }
-            guard sheet.nodes[index].text == change.base else {
-                throw Abort(.conflict, reason: "A doboz szövegét közben más is módosította. Töltsd újra, mielőtt mentesz.")
-            }
-            guard change.text != change.base else { return }
-            sheet.nodes[index].text = change.text
-            _ = try live.update(path, sheet: sheet, user: identity.user, client: nil, unlocks: identity.unlocks, ownSelections: true)
-        } }
-        return .noContent
-    }
-
     // Táblázat doboz (docs/EXCEL.md): forrásfájlból táblázat, forrásfájl figyelése.
     registerTableRoutes(app, store: store, identity: { req in
         let identity = try session(req, store: store)
@@ -2896,7 +2830,7 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
             guard let data = await linkPreviews.youtubeThumbnail(id: id, size: size) else { throw Abort(.notFound) }
             try await req.application.threadPool.runIfActive { try store.storeYouTubeThumbnail(data, at: file) }
         }
-        let response = try await req.fileio.asyncStreamFile(at: file.path)
+        let response = try await req.streamFile(file)
         response.headers.replaceOrAdd(name: .contentType, value: "image/jpeg")
         response.headers.replaceOrAdd(name: "X-Content-Type-Options", value: "nosniff")
         response.headers.replaceOrAdd(name: .cacheControl, value: "private, max-age=86400")
@@ -2946,7 +2880,7 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
             }
             if let half { file = half; type = "image/webp" }
         }
-        let result = try await req.fileio.asyncStreamFile(at: file.path)
+        let result = try await req.streamFile(file)
         result.headers.replaceOrAdd(name: .contentType, value: type)
         result.headers.replaceOrAdd(name: "X-Content-Type-Options", value: "nosniff")
         // A cím a változattal (`v`) egyedi; változat nélkül mindig friss.
@@ -3066,7 +3000,7 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
                                                           requester: identity.user?.name ?? req.remoteAddress?.ipAddress ?? "?")
         let response: Response
         if let file, FileManager.default.fileExists(atPath: file.path) {
-            response = try await req.fileio.asyncStreamFile(at: file.path)
+            response = try await req.streamFile(file)
             let types = ["png": "image/png", "jpg": "image/jpeg", "gif": "image/gif", "webp": "image/webp"]
             response.headers.replaceOrAdd(name: .contentType, value: types[file.pathExtension] ?? "application/octet-stream")
         } else {
@@ -3137,11 +3071,7 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
             if display == "1" || wanted != nil,
                let variant = try await req.application.threadPool.runIfActive({ store.displayImage(for: source, wanted: wanted) }) { served = variant }
         }
-        // Üres fájlnak nincs részlete: a Vapor a `Range` kérésre 400-at adna (a Tallózás a fájl elejét kéri), ezért a teljes megy.
-        if req.headers.contains(name: .range), (try? served.resourceValues(forKeys: [.fileSizeKey]))?.fileSize == 0 {
-            req.headers.remove(name: .range)
-        }
-        let result = try await req.fileio.asyncStreamFile(at: served.path)
+        let result = try await req.streamFile(served)
         result.headers.replaceOrAdd(name: .contentDisposition, value: "attachment; filename*=UTF-8''" + encodeQuery(file.lastPathComponent))
         result.headers.replaceOrAdd(name: .contentType, value: "application/octet-stream")
         if req.query[String.self, at: "inline"] == "1", let mime = canvasAssetType(name) {
@@ -3167,7 +3097,7 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
         }
         switch source {
         case .disk(let url):
-            let result = try await req.fileio.asyncStreamFile(at: url.path)
+            let result = try await req.streamFile(url)
             result.headers.replaceOrAdd(name: .contentDisposition, value: "attachment; filename*=UTF-8''" + encodeQuery(url.lastPathComponent))
             result.headers.replaceOrAdd(name: .contentType, value: "application/octet-stream")
             result.headers.replaceOrAdd(name: "X-Content-Type-Options", value: "nosniff")
@@ -3460,7 +3390,7 @@ private func folderFileResponse(_ req: Request, folder: WorksheetPath, name: Str
     }
     let (mime, inline) = directFileType(name)
     let download = queryKeys(req).contains("dl")
-    let result = try await req.fileio.asyncStreamFile(at: file.path)
+    let result = try await req.streamFile(file)
     result.headers.replaceOrAdd(name: .contentType, value: inline && !download ? mime : "application/octet-stream")
     result.headers.replaceOrAdd(name: .contentDisposition, value: inline && !download ? "inline" : attachmentDisposition(name))
     result.headers.replaceOrAdd(name: "X-Content-Type-Options", value: "nosniff")
@@ -3840,12 +3770,8 @@ private func sitemapResponse(_ req: Request, folder: WorksheetPath, selected: Wo
                        editorAccounts: accounts, linkedFiles: linked, chat: chat, webContents: webContents, moveTargets: moveTargets)
 }
 
-/// A lap leírása egy sorban, a markdown jelei nélkül (közösségi előnézet leírása).
-private func plainSummary(_ text: String) -> String {
-    text.replacingOccurrences(of: #"(?m)(\*\*|__|~~|`+|^#+\s*|^>\s*|^[-*+]\s+)"#, with: "", options: .regularExpression)
-        .replacingOccurrences(of: #"\[([^\]]*)\]\([^)]*\)"#, with: "$1", options: .regularExpression)
-        .split(whereSeparator: \.isWhitespace).joined(separator: " ")
-}
+/// A lap leírása egy sorban (közösségi előnézet leírása).
+private func plainSummary(_ text: String) -> String { text.split(whereSeparator: \.isWhitespace).joined(separator: " ") }
 
 /// A részfa egy lapjának útvonala a mappához képest (`almappa/lapnév`; a mappa lapjánál a lapnév): a `?page=` értéke.
 private func sheetRelative(_ path: WorksheetPath, to folder: WorksheetPath) -> String {
@@ -6024,6 +5950,22 @@ final class KeyedLocks: @unchecked Sendable {
 
 /// A fájl eleje szövegként: legfeljebb `characters` karakternyi (UTF-8-ban legfeljebb 4 bájt / karakter) bájt olvasódik
 /// be, a végén a félbevágott karakter levágva. Nil, ha az eleje nem érvényes UTF-8.
+extension Request {
+    /// Fájl a válaszban, rövid fájlra is érvényes `Range` kéréssel: ha a kért rész vége a fájl végén túl van, az a fájl
+    /// vége (RFC 9110 14.1.2); a Vapor 400-at adna rá (a Tallózás a fájl első 64 KiB-ját kéri). Üres fájl egészben megy.
+    func streamFile(_ file: URL) async throws -> Response {
+        if let range = headers.first(name: .range), range.hasPrefix("bytes="), !range.contains(","),
+           let size = (try? file.resourceValues(forKeys: [.fileSizeKey]))?.fileSize {
+            let ends = range.dropFirst("bytes=".count).split(separator: "-", omittingEmptySubsequences: false).map { Int($0) }
+            if size == 0 { headers.remove(name: .range) }
+            else if ends.count == 2, let start = ends[0], let end = ends[1], start < size, end >= size {
+                headers.replaceOrAdd(name: .range, value: "bytes=\(start)-\(size - 1)")
+            } else if ends.count == 2, ends[0] == nil, let tail = ends[1], tail > size { headers.remove(name: .range) }
+        }
+        return try await fileio.asyncStreamFile(at: file.path)
+    }
+}
+
 func utf8Prefix(of file: URL, characters: Int) -> String? {
     guard let handle = try? FileHandle(forReadingFrom: file) else { return nil }
     defer { try? handle.close() }

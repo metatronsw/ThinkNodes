@@ -6,6 +6,13 @@ Jelölés – minden tétel ezzel kezdődik:
 
 ## Nyitott
 
+### Dobozok szövege és szerkesztése (2026-12-17)
+
+- A sima doboz szövege a szerkesztés megkezdésekor 1–2 képponttal vízszintesen elcsúszik, a végén visszaugrik.
+- A .md doboz három állapotának egyezése (nyugalmi, kijelölt, szerkesztett) csak 100%-os nagyításon mért; más nagyításon és a többi fájltípuson Chrome-ban megismétlendő.
+- Nincs böngészőben kipróbálva: új fájl azonnali írása, a fájlböngésző „Törlés” gombja, törölt fájl visszahelyezése, az új fájl-, táblázat- és grafikondoboz 20-as betűmérettel.
+- A húzás indulási késése (`chrome-dragdelay.mjs`) a kijelölés és a nyugalmi kép átadásának változása után nincs újramérve.
+
 ### Szerkesztő: Tulajdonságok panel, új fájl, automatikus betűszín (2026-12-17)
 
 + A Tulajdonságok panel, a vászonpanel, az egységes fájlböngésző és a helyi menü új sorrendje Safariban szemmel nincs ellenőrizve (Chrome: rendben, `Tests/Perf/chrome-new-file.mjs`; a vászonpanel a ThinkDefault, Blueprint, Liquid Glass és NCurses témában, és világos módban is).
@@ -41,7 +48,7 @@ Jelölés – minden tétel ezzel kezdődik:
 - Közös használatnál a követő oldala eltérhet, ha az oldal `confirm` / `prompt` válaszától vagy elküldött űrlaptól függ (a követőnél ezek nem futnak); az Újratöltés hozza egyformára.
 
 ### Teljes tesztkör (2026-12-15)
-- `arrange-core.mjs` 6 és `gestures.mjs` 31 ellenőrzése hibás; a legutóbbi commiton (7c3a93c) pontosan ugyanezek, tehát nem a `.web`-engedélyek okozzák. A Swift-tesztekből egy bukik (`mcpJunctionsDistributeSplitAndCarryLabels`, szintén korábbi).
+- `arrange-core.mjs` 6 és `gestures.mjs` 27 (2026-12-17 előtt 31) ellenőrzése hibás; a legutóbbi commiton (7c3a93c) pontosan ugyanezek, tehát nem a `.web`-engedélyek okozzák. A Swift-tesztekből egy bukik (`mcpJunctionsDistributeSplitAndCarryLabels`, szintén korábbi).
 
 ### Biztonsági hibák (2026-12-15; részletek, helyek, javaslatok: `SECURITY.md` 3.)
 - K1–K9: ZIP- és csomagkorlátok, jelszópróba-keret, MCP `tasks` idegen szövege, élő jelzések olvasótól, korlátlan névtelen munkamenet, lassú leírásfeldolgozás.
@@ -85,7 +92,6 @@ Jelölés – minden tétel ezzel kezdődik:
 ### Minimalist téma megszűnt, konténer kerete (2026-12-14)
 * A téma keret nélküli dobozrajza (`graphics.frame.kind: "none"`, editor.js `themeFrameless`, Swift `frame.hidden`) a Minimalist megszűnésével egy témában sincs használatban – maradjon lehetőségként, vagy törlendő?
 - A ThinkDemo `themes/minimalist` bemutatólapja megnyitáskor az alaptémára vált (Pasztell paletta): a lap címe és szövege még a megszűnt témáról szól.
-- A Swift-tesztek (módosítva: `RenderingTests`, `ThemeTests`, `McpTests`) és a `gestures.mjs` a változások után nem futottak (kérésre elhalasztva, további átírások jönnek).
 - A zárolt konténer megszűnése (2026-12-14) után a `Tests/Editor/gestures.mjs` 1296. sor körüli része („Tartalom rögzítése” gomb, `data-locked-outline`) biztosan hibás – a tesztek javításakor ki kell venni; a Swift-tesztekből a zárolt részek kikerültek (a célzott tesztek lefutottak).
 
 ### Saját kijelölés egységes kerete (2026-12-14)

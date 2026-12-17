@@ -202,8 +202,10 @@ input[type="color"] { height: 37px; padding: 3px; cursor: pointer; }
 
 .passive-canvas a[data-node]:hover { text-decoration: none; }
 .formatted-text { line-height: 1.6; overflow-wrap: anywhere; }
+/* md-kép */
 .justified-text { text-align: justify; }
 .justified-text pre { text-align: start; }
+/* md-kép vége */
 .node-file small.justified-text { white-space: pre-wrap; overflow-wrap: anywhere; }
 .formatted-text pre { overflow: auto; padding: 12px; background: var(--paper); border-radius: 7px; }
 .formatted-text img { max-width: 100%; }
@@ -247,12 +249,16 @@ input[type="color"] { height: 37px; padding: 3px; cursor: pointer; }
 /* Üresen (nincs rajz, nincs rajzmód) nem fest: a teljes képernyős átlátszó réteg mobil GPU-n minden képkockában munka. */
 .laser-overlay[width="0"]:not([data-tool]) { visibility: hidden; }
 .editor-canvas { display: block; width: 100%; height: 100%; touch-action: none; -webkit-user-select: none; user-select: none; cursor: default; }
+/* A `md-kép` jelű szakaszokat a szerver a .md doboz nyugalmi képébe is beteszi (StaticBoxes.swift MarkdownRest): ott is ezek az
+   érvényes szabályok, ezért a kép és az élő doboz tördelése azonos. */
 /* Tartalmas doboz nyugalmi képe a szervertől (editor.js restImage): a doboz területét kitöltő kép. */
 /* A kép a teljes doboz rajza (csak a tartalom, Model.boxDrawing): a doboz belső margója nélkül, pontosan a doboz helyén. */
 .node-rest { display: block; width: 100%; height: 100%; -webkit-user-drag: none; user-select: none; }
 .node-file:has(> .node-body > .node-rest) { padding: 0; }
-/* Képről élőre váltáskor a kép marad felül, amíg az élő tartalom a mentett görgetési helyére áll (editor.js restHandover). */
+/* A kijelölt dobozon is a nyugalmi kép látszik, amíg nem görgetik vagy szerkesztik (editor.js restHandover): alatta az élő
+   tartalom átlátszó, de fogadja a görgetést és a kattintást. */
 .node-file:has(.node-rest-handover) { position: relative; }
+.node-file:has(.node-rest-handover) .node-note { opacity: 0; }
 .node-rest-handover { position: absolute; inset: 0; display: block; width: 100%; height: 100%; z-index: 1; pointer-events: none; -webkit-user-drag: none; user-select: none; }
 /* A rajzoló (editor.js canvasLayer): a gyökér a látható terület, benne a mozdulat rétege
    (csak eltolás és a mozdulat közbeni nagyítás: a grafikus kártya tolja) és a világkonténer (a rögzített nagyítás). A világ
@@ -827,7 +833,7 @@ input[type="color"] { height: 37px; padding: 3px; cursor: pointer; }
 .canvas-creator { flex: none; max-width: 48%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .83rem; font-weight: 650; }
 /* Buboréksúgó (Public/tooltip.js): a doboz helyén, a teljes szöveg görgethető (görgő és jobb oldali görgetősáv). */
 .canvas-tooltip { position: fixed; z-index: 20; box-sizing: border-box; padding: 10px 14px; background: white; border: 1px solid var(--line); border-radius: 7px; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; box-shadow: 0 4px 16px #18233524; }
-.canvas-tooltip > :last-child { margin-bottom: 0; }
+.canvas-tooltip-text { white-space: pre-wrap; overflow-wrap: anywhere; }
 
 .header-left, .header-actions, #editor-tools { display: flex; align-items: center; gap: 8px; }
 .header-left { gap: 20px; }
@@ -1127,10 +1133,7 @@ img.avatar-photo { border-radius: 50%; object-fit: cover; box-sizing: border-box
 .track-detail { border-left: 5px solid var(--kind-color); border-radius: 8px; }
 .track-detail-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .track-detail-head h2 { margin: 0; font-size: 1.3rem; flex: 1 1 auto; overflow-wrap: anywhere; }
-.track-text { overflow-wrap: anywhere; line-height: 1.5; }
-.track-text > :first-child { margin-top: 0; }
-.track-text > :last-child { margin-bottom: 0; }
-.track-text pre { overflow: auto; padding: 8px 10px; border-radius: 8px; background: color-mix(in srgb, var(--ink) 7%, transparent); }
+.track-text { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.5; }
 .track-reactions { display: flex; flex-wrap: wrap; gap: 4px; }
 .track-reaction { border: 1px solid var(--line); border-radius: 12px; background: none; color: inherit; padding: 1px 8px; font-size: .85rem; cursor: pointer; }
 .track-reaction.is-empty { opacity: .45; }
@@ -1219,10 +1222,12 @@ img.avatar-photo { border-radius: 50%; object-fit: cover; box-sizing: border-box
 [data-node]:hover .node-link, a:hover .node-link { text-decoration: underline; }
 
 .node-file { box-sizing: border-box; display: flex; flex-direction: column; gap: 6px; height: 100%; padding: 10px; overflow: hidden; font: 14px/1.4 system-ui, sans-serif; color: #182335; }
+/* md-kép */
 .node-file strong, .node-file small { flex: none; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .node-file pre, .node-file .formatted-text { margin: 0; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
 /* Formázott szövegben a sortörés <br> (cmark HARDBREAKS); a pre-wrap a mögötte álló \n-t második sortörésként mutatná. */
 .node-file .formatted-text { white-space: normal; }
+/* md-kép vége */
 .node-file .formatted-text pre { white-space: pre-wrap; }
 .node-audio { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
 .node-audio .button { flex: none; width: 34px; height: 34px; padding: 4px; justify-content: center; }
@@ -1400,8 +1405,10 @@ img.avatar-photo { border-radius: 50%; object-fit: cover; box-sizing: border-box
   .editor-root .worksheet-nav { pointer-events:auto; }
   .editor-root .worksheet-nav .header-left { min-width:max-content; }
 }
+/* md-kép */
 .node-note { flex:1; min-height:0; overflow:hidden; padding:8px 20px 8px 10px; text-align:left; border-radius:7px; }
 .node-note pre { white-space:pre-wrap; margin:0; }
+/* md-kép vége */
 
 
 
@@ -1409,11 +1416,29 @@ img.avatar-photo { border-radius: 50%; object-fit: cover; box-sizing: border-box
 /* Egysoros felirat-mező (textarea, editor.js editOverlay): függőlegesen középen, sortörés és görgetősáv nélkül. */
 .inline-edit textarea.single-line { resize: none; overflow: hidden; white-space: pre; padding-top: 0; padding-bottom: 0; line-height: 28px; }
 .node-note { overflow:auto; overscroll-behavior:contain; }
+/* Saját görgetés (Public/own-scroll.js): a Safari nem tesz külön réteget a tartalom alá (ott vékonyabb a betű), a sáv a nyugalmi
+   képével azonos rajz. A sáv helyét átlátszó szegély veszi el, mint a böngésző sávja. */
+.node-note.own-scroll { overflow: hidden; }
+.node-note.own-scroll.bar-y { border-right: 11px solid transparent; }
+.node-note.own-scroll.bar-x { border-bottom: 11px solid transparent; }
+.node-file:has(.note-bars) { position: relative; }
+.note-bars { position: absolute; left: 0; top: 0; width: 0; height: 0; }
+.note-bars i { position: absolute; border-radius: 4px; background: currentColor; opacity: .45; cursor: default; }
+.note-bars i:hover { opacity: .65; }
+.node-file:has(.node-rest-handover) .note-bars { opacity: 0; }
 /* Érintőképernyőn csak a saját kijelölt doboz jegyzete görgethető (görgetni amúgy is csak kijelölt dobozban lehet). A
    görgethető elem Androidon saját grafikus réteget kap, és minden utána festett, vele átfedő vászonelem is külön réteget
    kapott (a tableten ~40 réteg, köztük végtelen méretű): ettől villogott és esett szét a kép. */
 @media (any-pointer: coarse) { :is(.node, .node-html):not(.own-selected) .node-note { overflow: hidden; } }
-.node-note pre { overflow:visible; }
+/* Betűköz a legkisebb betűméret ellen nagyított rétegben (font-zoom.js letterFixes; máshol a változók üresek). */
+/* md-kép */
+.node-note { letter-spacing: var(--ls, normal); font-variation-settings: var(--opsz, normal); }
+.node-note :is(.tn-table, .node-csv), .table-fit-body .tn-table { letter-spacing: var(--ls-table, normal); font-variation-settings: var(--opsz-table, normal); }
+.node-note :is(.node-code, .node-plain), .md-github :is(code, pre) { letter-spacing: normal; }
+/* md-kép vége */
+/* md-kép */
+.node-note :is(pre, .formatted-text) { overflow:visible; }   /* egy görgető: a .node-note */
+/* md-kép vége */
 .editor-canvas :is(.node-file pre, .inline-edit textarea) { overscroll-behavior: contain; }
 .editor-root .sidebar-open:not(.sidebar-open-canvas) { order:1; }
 
@@ -1587,6 +1612,7 @@ img.avatar-photo { border-radius: 50%; object-fit: cover; box-sizing: border-box
    így a sor magassága is pontosan 1,4 em (nincs két betűtípus egy sorban). */
 .node-code code { font-family: inherit; }
 /* Kódszínezés (Sources/ThinkHighlight): a színek a doboz szövegszínéhez keverve, így világos és sötét háttéren is olvashatók. */
+/* md-kép */
 .hl-c { color: color-mix(in srgb, currentColor 55%, transparent); font-style: italic; }
 .hl-o { color: color-mix(in srgb, currentColor 65%, transparent); }
 .hl-s { color: color-mix(in oklab, currentColor 35%, #2f9e44); }
@@ -1595,6 +1621,7 @@ img.avatar-photo { border-radius: 50%; object-fit: cover; box-sizing: border-box
 .hl-p { color: color-mix(in oklab, currentColor 35%, #1c7ed6); }
 .hl-t { color: color-mix(in oklab, currentColor 35%, #0c9aa6); }
 .hl-f { color: color-mix(in oklab, currentColor 35%, #7950f2); }
+/* md-kép vége */
 /* Szövegfájl szerkesztése a dobozon (editor.js renderTextEditor): maga a megjelenített szöveg szerkeszthető, egy
    rétegben. A vászon tiltja a kijelölést (.editor-canvas); itt engedni kell, különben Safariban gépelni sem lehet. */
 .node-code-input { min-height: 100%; outline: 0; cursor: text; caret-color: currentColor; }
@@ -1603,11 +1630,9 @@ img.avatar-photo { border-radius: 50%; object-fit: cover; box-sizing: border-box
 .node-note .node-code { overflow: visible; }
 /* Doboz szövegének szerkesztése a dobozon (editor.js renderBoxEditor): a szöveg helyén, a megjelenítéssel azonos
    sorokban (soronként egy blokk; a tördelést a geometry.js editLabelLayout adja). */
-.box-edit-scroll { width: 100%; height: 100%; overflow: hidden auto; overscroll-behavior: contain; scrollbar-width: none; }
-.box-edit-scroll::-webkit-scrollbar { display: none; }
-/* Keret nélküli illesztett szöveg (editor.js renderCodeEdit): a betűk mind kiférnek, a sorköz túlnyúlása nem görgethető –
-   `clip`: nem görgetési tároló, így a kurzor felfedése sem görgetheti (flow-root: a sorok margója nem nyúlik ki belőle). */
-.box-edit-scroll.box-edit-fixed { overflow: clip; display: flow-root; }
+/* A sima doboz soha nem görgethető: ami szerkesztés közben nem fér ki, a doboz alatt látszik, a doboz színén (editor.js
+   renderCodeEdit `--spill`); flow-root: a sorok margója nem nyúlik ki belőle. */
+.box-edit-frame { width: 100%; height: 100%; overflow: visible; display: flow-root; }
 .node-box-input { margin: 0; line-height: 1.25; white-space: pre-wrap; overflow-wrap: anywhere; font-weight: 400; }
 .box-edit-row { display: block; }
 /* Fájl szerkesztése: soronként egy blokk (editor.js renderCodeLines) – a tördelés és a sormagasság azonos a folyó szövegével,
@@ -1617,16 +1642,13 @@ img.avatar-photo { border-radius: 50%; object-fit: cover; box-sizing: border-box
    nem számítanak bele, mint a megjelenítésben. */
 .box-edit-tail { display: inline-block; width: 0; white-space: pre; }
 /* Markdown forrásnézete: egyenközű, egyforma betű, csak a szín jelöl (Public/highlight/markdown.js). */
-.md-source, .is-uppercase .node-plain.md-source { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-style: normal; font-weight: 400; text-transform: none; }
-.md-source .hl-c { font-style: normal; }
-/* Markdown-fájl szerkesztése a formázott nézet (.formatted-text.md-github) betűjével és méretével: a sima szöveg nem
-   mozdul szerkesztésbe lépve, a címsor sora a nézet címsorméretén (editor.js styledMarkdownHTML), a kódblokk egyenközű. */
-.node-plain.md-styled { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif; font-size: 1em; line-height: 1.5; }
-.md-styled .md-h { font-weight: 600; line-height: 1.25; }
-.md-styled .md-h1 { font-size: 2em; } .md-styled .md-h2 { font-size: 1.5em; } .md-styled .md-h3 { font-size: 1.25em; }
-.md-styled .md-h4 { font-size: 1em; } .md-styled .md-h5 { font-size: .875em; } .md-styled .md-h6 { font-size: .85em; }
-.md-styled .md-code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .85em; }
-.md-styled .hl-c { font-style: normal; }
+.md-source { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-style: normal; font-weight: 400; text-transform: none; }
+/* Markdown-fájl szerkesztése a formázott nézetben (Public/md-weave.js, editor.js renderWoven): a megjelenítés HTML-je, benne a
+   forrás nem látszó részei végig rejtve – gépelés közben sem tolják el a sort. */
+.md-live { line-break: auto; -webkit-nbsp-mode: normal; box-sizing: border-box; }
+.mk { display: none; }
+.md-fresh { white-space: pre-wrap; }
+.md-gen::before { content: attr(data-t); }
 .md-source [class^="hl-"] { fill: currentColor; }
 /* Táblázat és CSV (döntés: 2026-12-08): nincs belső margó, a táblázat bal széle és teteje a doboz kerete; a görgetősáv,
    ha kell, a tartalom fölött jelenik meg. A sarok lekerekítése a dobozé (editor.js boxShapeGeometry: 5 px). A szerver
@@ -1640,7 +1662,7 @@ img.avatar-photo { border-radius: 50%; object-fit: cover; box-sizing: border-box
 .node-chart > p { margin: 0; }
 .chart-columns { display: flex; flex-direction: column; gap: 4px; max-height: 190px; overflow: auto; }
 .chart-columns > span { font-size: .85em; opacity: .75; }
-.node-csv { border-collapse: collapse; font-size: .9em; line-height: 1.3; }
+.node-csv { border-collapse: collapse; font-size: .9em; line-height: 1.3; font-variant-numeric: tabular-nums; }
 /* A cellakeret átlátszatlan (a szövegszín a doboz felületével keverve): félig átlátszó kerettel az összevont keretek a
    csomópontokban egymásra rajzolódtak, ott erősebben (világosabban / sötétebben) látszottak. */
 .node-csv :is(th, td) { padding: 2px 6px; border: 1px solid color-mix(in srgb, currentColor 25%, var(--tn-paper, #fff)); text-align: left; white-space: nowrap; }
@@ -1653,9 +1675,9 @@ img.avatar-photo { border-radius: 50%; object-fit: cover; box-sizing: border-box
 .node-audio [data-audio-time] { flex: none; font-variant-numeric: tabular-nums; }
 .editor-canvas .node-link { cursor: pointer; }
 .editor-canvas .node-link:hover text, .passive-canvas a:hover .node-link text { text-decoration: underline; }
-.markdown-editor textarea { width: 100%; box-sizing: border-box; font: 13px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace; }
+.text-area textarea { width: 100%; box-sizing: border-box; font: 13px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace; }
 /* A munkalap leírása üresen ugyanolyan magas, mint a cím mezője (egy sor; editor.js renderCanvasInspector). */
-.canvas-inspector .markdown-editor textarea { line-height: 17px; }
+.canvas-inspector .text-area textarea { line-height: 17px; }
 .markdown-tools { flex-wrap: wrap; }
 /* Nagy szövegfájl külön ablakos szerkesztője (text-editor.js). */
 .text-editor { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 8px; padding: 12px; box-sizing: border-box; }
@@ -1910,7 +1932,7 @@ svg text { text-rendering: geometricPrecision; }
 .canvas-tooltip { transition: opacity .25s ease; }
 @media (prefers-reduced-motion: reduce) { .canvas-tooltip { transition: none; } }
 /* NAGYBETŰS Text (HTML-ben: doboz alatti Text, szövegfájl, buboréksúgó); a vásznon a tördelés előtt alakul. */
-.is-uppercase :is(.node-note, .node-plain, .formatted-text), .canvas-tooltip .is-uppercase, .canvas-tooltip.is-uppercase { text-transform: uppercase; }
+.is-uppercase .node-note, .canvas-tooltip .is-uppercase, .canvas-tooltip.is-uppercase { text-transform: uppercase; }
 /* Nagyítás értéke a vászon alján, középen (csak nagyítás közben). */
 .canvas-area > .zoom-level { position: absolute; left: 50%; bottom: 8px; transform: translateX(-50%); z-index: 2; min-width: 74px; padding: 3px 10px; border-radius: 5px; background: #fffffff0; font-size: 12px; font-variant-numeric: tabular-nums; text-align: center; white-space: nowrap; color: var(--ink); pointer-events: none; }
 
@@ -1982,10 +2004,12 @@ svg text { text-rendering: geometricPrecision; }
    A ::-webkit-scrollbar stílussal a Chrome és a Safari is klasszikus, állandó sávot rajzol (a doboz HTML-rétegében a
    Safariban is húzható, editor.js NodeHtml); a kinézet a szerver nyugalmi képéé (StaticBoxes.swift staticScrollbars):
    11 px-es sáv, 7 px-es hüvelyk. */
+/* md-kép */
 :is([data-node], .node-html) :is(.node-note, .node-file pre, .node-file .formatted-text, .tn-table-scroll, .md-github table)::-webkit-scrollbar { width: 11px; height: 11px; }
 :is([data-node], .node-html) :is(.node-note, .node-file pre, .node-file .formatted-text, .tn-table-scroll, .md-github table)::-webkit-scrollbar-track,
 :is([data-node], .node-html) :is(.node-note, .node-file pre, .node-file .formatted-text, .tn-table-scroll, .md-github table)::-webkit-scrollbar-corner { background: transparent; }
-:is([data-node], .node-html) :is(.node-note, .node-file pre, .node-file .formatted-text, .tn-table-scroll, .md-github table)::-webkit-scrollbar-thumb { border: 2px solid transparent; border-radius: 6px; background: color-mix(in srgb, currentColor 45%, transparent) padding-box; }
+:is([data-node], .node-html) :is(.node-note, .node-file pre, .node-file .formatted-text, .tn-table-scroll, .md-github table)::-webkit-scrollbar-thumb { min-width: 50px; min-height: 50px; border: 2px solid transparent; border-radius: 6px; background: color-mix(in srgb, currentColor 45%, transparent) padding-box; }
+/* md-kép vége */
 :is([data-node], .node-html) :is(.node-note, .node-file pre, .node-file .formatted-text, .tn-table-scroll, .md-github table)::-webkit-scrollbar-thumb:hover { background-color: color-mix(in srgb, currentColor 65%, transparent); }
 .tn-table.tn-editing { font-size: .9em; }
 .tn-table.tn-editing td { cursor: cell; user-select: none; }
@@ -2011,8 +2035,11 @@ svg text { text-rendering: geometricPrecision; }
 .tn-table.tn-editing td.tn-ref-1 { outline-color: #b4561c; } .tn-table.tn-editing td.tn-ref-2 { outline-color: #7b3fb5; } .tn-table.tn-editing td.tn-ref-3 { outline-color: #0f6fa8; }
 .tn-table.tn-editing td:has(.tn-cell-input) { padding: 0; overflow: visible; }
 /* A szerkesztett cella kerete a cellán belül, szögletesen áll: az általános fókuszkeret (3 px-re kijjebb, lekerekítve) itt nem kell. */
-.tn-cell-input { width: 100%; height: 100%; box-sizing: border-box; padding: 2px 5px; border: 0; border-radius: 0; outline: 2px solid var(--accent); outline-offset: -2px; font: inherit; color: inherit; background: var(--tn-paper, #fff); }
-.tn-spacer td, tr.tn-spacer { padding: 0; border: 0; }
+/* A szöveg pontosan a cella szövegének helyén áll (függőlegesen középen, --tn-row: a sor magassága, table-view.js). */
+.tn-cell-input { width: 100%; height: 100%; box-sizing: border-box; padding: max(2px, (var(--tn-row, 24px) - 1px - 1lh) / 2) 6px 0; text-align: inherit; letter-spacing: inherit; font-variation-settings: inherit; line-height: inherit; border: 0; border-radius: 0; outline: 2px solid var(--accent); outline-offset: -2px; font: inherit; color: inherit; background: var(--tn-paper, #fff); }
+tr.tn-spacer { padding: 0; border: 0; }
+.tn-table .tn-spacer td { height: auto; padding: 0; border: 1px solid transparent; }
+.tn-table .tn-spacer.top td { border-bottom: 0; } .tn-table .tn-spacer.bottom td { border-top: 0; }
 /* Egysoros mezők (táblázat: nyelő, cella, képletsor) textarea-ként (table-view.js lineField): sortörés, görgetősáv és
    átméretező nélkül, blokként (a cellában nincs alapvonal alatti rés). */
 .tn-line { display: block; resize: none; overflow: hidden; white-space: pre; }
@@ -2130,6 +2157,7 @@ svg text { text-rendering: geometricPrecision; }
    utolsó vonalára teszi, az alsó negatív margó visszaveszi. --note-em: a szöveg betűmérete (regisztrált tulajdonságok:
    a megadás helyén számolódnak). A kódblokk saját, vonal nélküli sávot kap (térköz csak oldalt), a vízszintes vonal
    pontosan egy sor. */
+/* md-kép */
 @property --note-em { syntax: "<length>"; inherits: true; initial-value: 13px; }
 @property --pitch { syntax: "<length>"; inherits: true; initial-value: 20.8px; }
 .paper-notebook .node-note { padding: 10px 14px 10px 46px; --pitch: calc(1.6 * 1em);
@@ -2156,10 +2184,18 @@ svg text { text-rendering: geometricPrecision; }
    (MIT) mintájára, a színek a doboz szövegszínéből keverve, így minden témában (világos, sötét, papír) olvasható. */
 .md-github { --md-line-color: color-mix(in srgb, currentColor 18%, transparent); --md-soft: color-mix(in srgb, currentColor 7%, transparent);
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif; font-size: 14px; line-height: 1.5; overflow-wrap: break-word; }
+.md-sp { white-space: pre-wrap; }   /* egymást követő szóközök (Rendering.swift keptSpaces) */
 .md-github > :first-child { margin-top: 0; }
 .md-github > :last-child { margin-bottom: 0; }
 .md-github :is(p, blockquote, ul, ol, dl, table, pre, details) { margin: 0 0 16px; }
-.md-github :is(h1, h2, h3, h4, h5, h6) { margin: 24px 0 16px; font-weight: 600; line-height: 1.25; }
+/* letter-spacing: a lap saját címsorainak (h1, h2) betűköze itt nem érvényes, különben a kijelölt doboz címsora keskenyebb a nyugalmi képénél. */
+.md-github :is(h1, h2, h3, h4, h5, h6) { margin: 24px 0 16px; font-weight: 600; line-height: 1.25; letter-spacing: normal; }
+.md-github h1 { letter-spacing: var(--ls-h1, normal); font-variation-settings: var(--opsz-h1, normal); }
+.md-github h2 { letter-spacing: var(--ls-h2, normal); font-variation-settings: var(--opsz-h2, normal); }
+.md-github h3 { letter-spacing: var(--ls-h3, normal); font-variation-settings: var(--opsz-h3, normal); }
+.md-github h4 { letter-spacing: var(--ls-h4, normal); font-variation-settings: var(--opsz-h4, normal); }
+.md-github h5 { letter-spacing: var(--ls-h5, normal); font-variation-settings: var(--opsz-h5, normal); }
+.md-github h6 { letter-spacing: var(--ls-h6, normal); font-variation-settings: var(--opsz-h6, normal); }
 .md-github :is(h1, h2) { padding-bottom: .3em; border-bottom: 1px solid var(--md-line-color); }
 .md-github h1 { font-size: 2em; }
 .md-github h2 { font-size: 1.5em; }
@@ -2170,17 +2206,39 @@ svg text { text-rendering: geometricPrecision; }
 .md-github :is(ul, ol) { padding-left: 2em; }
 .md-github :is(ul, ol) :is(ul, ol) { margin: 0; }
 .md-github li + li { margin-top: .25em; }
+/* A sormagasság egész képpont: a Safari a törtet lefelé kerekíti, de a nagyított rétegben (font-zoom.js) fél képpontra – a kijelölt
+   doboz sorai így lassan elcsúsztak a nyugalmi képétől. */
+@supports (line-height: round(down, 1.5em, 1px)) {
+  .md-github, .md-github * { line-height: round(down, calc(var(--md-line, 1.5) * 1em), 1px); }
+  .md-github :is(h1, h2, h3, h4, h5, h6) { --md-line: 1.25; line-height: round(down, 1.25em, 1px); }
+  .md-github pre { --md-line: 1.45; }
+}
+/* A lista pöttye saját rajz (StaticBoxes.swift githubMarkdownSVG `marker` párja): a böngészőé a nagyított rétegben máshol áll. */
+.md-github ul { list-style: none; }
+@supports (width: round(1px, 1px)) {
+  .md-github :is(h1, h2) { padding-bottom: round(.3em, 1px); }
+  .md-github li + li { margin-top: round(.25em, 1px); }
+}
+.md-github ul > li:not(:has(> input[type="checkbox"]))::before { content: ""; float: left; width: .34em; height: .34em; margin: calc(.555em + 1px) 0 0 -1.02em;
+  border-radius: 50%; background: currentColor; }
+.md-github :is(ul, ol) ul > li:not(:has(> input[type="checkbox"]))::before { border: 1px solid currentColor; background: none; }
+.md-github :is(ul, ol) :is(ul, ol) ul > li:not(:has(> input[type="checkbox"]))::before { border: 0; border-radius: 0; background: currentColor; }
 .md-github li:has(> input[type="checkbox"]) { list-style: none; }
-.md-github li > input[type="checkbox"], :root[data-display="dark"] .md-github li > input[type="checkbox"] { width: auto; min-width: 0; margin: 0 .3em .2em -1.4em; padding: 0; vertical-align: middle; }
+.md-github li > input[type="checkbox"], :root[data-display="dark"] .md-github li > input[type="checkbox"] { width: auto; min-width: 0; margin: 0 .3em .2em -1.4em; padding: 0; vertical-align: middle; font: inherit; }
+/* A fájlnév és a megjegyzés egysoros, levágott szabálya (.node-file strong, small) a jegyzet szövegére nem vonatkozik. */
+.node-file .md-github :is(strong, small) { overflow: visible; white-space: inherit; text-overflow: clip; }
+.md-github :is(sup, sub) { line-height: 0; }   /* az emelt betű nem növeli a sort */
 .md-github blockquote { padding: 0 1em; color: color-mix(in srgb, currentColor 65%, transparent); border-left: .25em solid var(--md-line-color); }
 .md-github code { padding: .2em .4em; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 85%; background: var(--md-soft); border-radius: 6px; }
-.md-github pre, .node-file .md-github pre { padding: 16px; font-size: 85%; line-height: 1.45; color: inherit; background: var(--md-soft); border-radius: 6px; }
+.md-github pre, .node-file .md-github pre { padding: 16px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 85%; line-height: 1.45; line-height: round(down, 1.45em, 1px); color: inherit; background: var(--md-soft); border-radius: 6px; }
 .md-github pre code { padding: 0; font-size: 100%; background: transparent; border-radius: 0; }
-.md-github table { display: block; width: max-content; max-width: 100%; overflow: auto; border-collapse: collapse; border-spacing: 0; }
-.md-github :is(th, td) { padding: 6px 13px; border: 1px solid var(--md-line-color); }
+.md-github table { display: block; width: max-content; max-width: 100%; overflow: auto; border-collapse: separate; border-spacing: 0; }
+/* Összevont keret helyett cellánként jobb és alsó vonal: a felezett keretet a nagyított réteg máshová kerekíti. */
+.md-github :is(th, td) { padding: 6px 13px; border: 0 solid var(--md-line-color); border-width: 0 1px 1px 0; }
+.md-github tr > :first-child { border-left-width: 1px; } .md-github thead > tr > * { border-top-width: 1px; }
 .md-github th { font-weight: 600; }
 .md-github tr:nth-child(2n) { background: var(--md-soft); }
-.md-github hr { height: .25em; margin: 24px 0; padding: 0; background: var(--md-line-color); border: 0; }
+.md-github hr { height: .25em; height: round(.25em, 1px); margin: 24px 0; padding: 0; background: var(--md-line-color); border: 0; }
 .md-github a { color: color-mix(in oklab, currentColor 35%, #0969da); text-decoration: none; }
 .md-github a:hover { text-decoration: underline; }
 .md-github del { color: color-mix(in srgb, currentColor 65%, transparent); }
@@ -2191,10 +2249,9 @@ svg text { text-rendering: geometricPrecision; }
   object-fit: contain; object-position: left top; }
 .md-github .md-images a { display: block; }
 .md-github .md-images > * + * { margin-top: 8px; }
+.md-github .footnotes > ol, .md-github .footnotes li:last-child > p:last-child { margin-bottom: 0; }   /* a margó nem lóghat ki a jegyzetből */
 .md-github .footnotes { font-size: 12px; color: color-mix(in srgb, currentColor 70%, transparent); border-top: 1px solid var(--md-line-color); }
 .paper-notebook .md-github { font-size: 1em; }
-/* GitHub-nézetű doboz (editor.js renderGitHubLabel): a doboz betűmérete az alap. */
-.node-github .md-github { font-size: 1em; }
 /* Füzetlapon a GitHub-nézet a vonalazáshoz igazodik (StaticBoxes.swift githubMarkdownSVG `pitch`): a címsor alatti vonal, a
    kód belső margója, a táblázat sorai és a beágyazott kód függőleges margója nem tolhatja el a sorokat. */
 .paper-notebook .md-github :is(h1, h2) { padding-bottom: 0; border-bottom: 0; }
@@ -2209,20 +2266,15 @@ svg text { text-rendering: geometricPrecision; }
 .paper-notebook .md-github img { display: block; width: 100%; max-width: none; height: round(up, min(56.25cqw, 400px), var(--pitch));
   object-fit: contain; object-position: left top; }
 /* A .md fájldoboz formázott nézete a doboz beállított betűméretével (.node-note font-size; StaticBoxes.swift
-   githubMarkdownSVG `base`), mint szerkesztéskor (.md-styled). */
+   githubMarkdownSVG `base`). */
 .node-note > .md-github { font-size: 1em; }
-/* Markdown forrásszerkesztő HTML-oldalon (Public/source-editor.js, a Log szövegmezői): szövegmezőnek látszik, egy rétegben. */
+/* md-kép vége */
+/* Szövegszerkesztő HTML-oldalon (Public/source-editor.js: a Log szövegmezői, a .md külön ablaka): szövegmezőnek látszik, egy rétegben. */
 .source-editor { position: relative; display: block; box-sizing: border-box; width: 100%; max-height: 60vh; margin: 0; padding: 8px 9px; overflow: auto;
   font-size: 13px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink); background: #fff;
   border: 1px solid #c6d4e6; border-radius: 7px; outline: 0; cursor: text; }
 .source-editor:focus { border-color: var(--accent, #2f6fd6); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent, #2f6fd6) 25%, transparent); }
 .source-editor[data-empty]::before { content: attr(data-placeholder); position: absolute; top: 8px; left: 9px; color: var(--muted); pointer-events: none; }
-/* Markdown mező a tulajdonságpanelen (editor.js MarkdownField, a lap leírása): formázva kattintható, szerkesztéskor forrásszerkesztő. */
-.markdown-field { max-height: 40vh; overflow: auto; padding: 6px 8px; border: 1px solid transparent; border-radius: 7px; cursor: text; }
-.markdown-field:hover, .markdown-field:focus-visible { border-color: var(--line); outline: 0; }
-.markdown-field.is-editing { padding: 0; overflow: visible; border: 0; }
-.markdown-field .md-github { font-size: 13px; }
-.markdown-field-source { margin: 0; font-size: 12px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
 :root[data-display="dark"] .source-editor { background-color: var(--panel-surface); border-color: var(--line); }
 
 /* Színválasztó: közvetlen szín (rendszer színválasztó + #hex), az ikonos első gomb (vászonszín, automatikus szín). */

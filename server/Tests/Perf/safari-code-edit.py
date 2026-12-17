@@ -19,17 +19,8 @@ CHECK = """
     const text = el.textContent.slice(0, -1), code = !!el.querySelector('.code-line > code');
     const starts = [0]; for (let i = text.indexOf('\\n'); i >= 0; i = text.indexOf('\\n', i + 1)) starts.push(i + 1);
     const end = i => i + 1 < starts.length ? starts[i + 1] - 1 : text.length;
-    const styled = el.classList.contains('md-styled');
-    const tokens = highlightTokens(text, styled ? 'md' : arguments[0]) ?? [];
-    let fence = false;
-    const line = i => {
-      const inner = tokensHTML(text, tokens, starts[i], end(i));
-      if (!styled) return inner;
-      const l = text.slice(starts[i], end(i)), fl = /^ {0,3}(```|~~~)/.test(l);
-      if (fl) fence = !fence;
-      const level = fence || fl ? 0 : l.match(/^ {0,3}(#{1,6})(?=[ \\t]|$)/)?.[1].length ?? 0;
-      return level ? '<span class="md-h md-h' + level + '">' + inner + '</span>' : fence || fl ? '<span class="md-code">' + inner + '</span>' : inner;
-    };
+    const tokens = highlightTokens(text, arguments[0]) ?? [];
+    const line = i => tokensHTML(text, tokens, starts[i], end(i));
     const expected = starts.map((_, i) => '<span class="code-line">' + (code ? '<code>' + line(i) + '\\n</code>' : line(i) + '\\n') + '</span>').join('');
     const html = el.innerHTML;
     let at = 0; while (at < html.length && html[at] === expected[at]) at++;

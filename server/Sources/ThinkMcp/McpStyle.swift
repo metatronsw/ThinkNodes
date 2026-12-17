@@ -23,7 +23,7 @@ extension Outline {
         let lines = text.split(whereSeparator: \.isNewline)
         let formatted = text.range(of: #"(^|\n)\s*(#{1,6}\s|[-*+]\s|\d+\.\s|>)|\*\*|__|`|\[[^\]]*\]\("#, options: .regularExpression) != nil
         guard text.count <= captionLimit, lines.count <= 2, !formatted else {
-            throw OutlineError("\(place): this box shows a file or a preview, so its `text` is a comment under the box: plain text without markdown, at most 2 lines and \(captionLimit) characters.")
+            throw OutlineError("\(place): this box shows a file or a preview, so its `text` is a comment under the box: plain text, at most 2 lines and \(captionLimit) characters.")
         }
     }
 
@@ -75,6 +75,8 @@ struct BoxStyle: Equatable {
     var highlight: Bool?
     /// Fájldoboz: a fájlnév látszik-e a doboz fölött (alapból képen és hangon nem, más fájlon igen).
     var showName: Bool?
+    /// .md fájldoboz: a formázott nézet helyett a Markdown-forrás.
+    var rawText: Bool?
     /// Kép és előnézetes doboz kerete és a vastagsága.
     var frame: Bool?
     var frameWidth: Double?
@@ -113,6 +115,7 @@ struct BoxStyle: Equatable {
         animation = try choice(item, "animation", Self.animations, at: place).flatMap(BoxAnimation.init(rawValue:))
         highlight = try flag(item, "highlight", at: place)
         showName = try flag(item, "show_name", at: place)
+        rawText = try flag(item, "raw_markdown", at: place)
         frame = try flag(item, "frame", at: place)
         frameWidth = try number(item, "frame_width", 1...32, at: place)
         if let raw = item["tags"], !(raw is NSNull) {
@@ -148,7 +151,7 @@ struct BoxStyle: Equatable {
         if let bold { node.bold = bold ? true : nil }
         if let italic { node.italic = italic ? true : nil }
         if let underline { node.underline = underline ? true : nil }
-        if let uppercase { node.uppercase = uppercase ? true : nil }
+        if let uppercase { node.uppercase = uppercase && node.type != "text" ? true : nil }
         if let justified { node.justified = justified ? true : nil }
         if let align { node.alignment = align }
         if let valign { node.verticalAlignment = valign }
@@ -161,6 +164,11 @@ struct BoxStyle: Equatable {
         if let showName {
             guard node.file != nil else { throw OutlineError("\(place): `show_name` applies to file boxes only.") }
             node.showName = showName == node.defaultShowName ? nil : showName
+        }
+        if let rawText {
+            let name = (node.file?.filename ?? node.file?.asset ?? "").lowercased()
+            guard name.hasSuffix(".md") || name.hasSuffix(".markdown") else { throw OutlineError("\(place): `raw_markdown` applies to .md file boxes only.") }
+            node.rawText = rawText ? true : nil
         }
         if let tags {
             let clean = Idea.normalizedTags(tags)
@@ -250,6 +258,7 @@ struct BoxStyle: Equatable {
         }
         if node.elevated == true { item["highlight"] = true }
         if node.file != nil, node.showsName != node.defaultShowName { item["show_name"] = node.showsName }
+        if node.rawText == true { item["raw_markdown"] = true }
         if node.isImage || node.type == "preview" {
             if node.hasFrame != !node.isImage { item["frame"] = node.hasFrame }
             if node.hasFrame, let width = node.frameWidth { item["frame_width"] = width }

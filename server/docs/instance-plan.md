@@ -33,7 +33,7 @@ Eltérések a tervtől a megvalósításban:
 
 | Elem | Hol látszik | Mező | Példánynál |
 |---|---|---|---|
-| szöveg | a dobozban (markdown) | `text` | közös |
+| szöveg | a dobozban (sima szöveg) | `text` | közös |
 | név | a doboz fölött | `name` | közös, utána `[összes/sorszám]`: `Név [10/9]` |
 | megjegyzés | a doboz alatt, sima szöveg | `comment` | saját |
 | címkék | a vásznon nem látszanak; a Log köt velük dobozhoz | `tags` | saját |

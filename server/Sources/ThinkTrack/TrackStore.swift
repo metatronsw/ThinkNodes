@@ -340,7 +340,7 @@ final class ProjectState: @unchecked Sendable {
         }
         // Egyeztetés a fájlokkal: ami újabb az indexnél vagy hiányzik belőle, beolvasódik; ami eltűnt, kikerül.
         let saved = index?.saved ?? .distantPast
-        // A kivonat szabálya változott (pl. markdown-jelek nélküli sima szöveg): minden bejegyzés egyszer újra összegződik.
+        // A kivonat szabálya változott: minden bejegyzés egyszer újra összegződik.
         let currentExcerpts = index?.excerpts == TrackLimits.excerptRule
         var present = Set<String>()
         for (directory, trashed) in [(ticketsURL, false), (trashURL, true)] {
@@ -562,7 +562,7 @@ final class ProjectState: @unchecked Sendable {
             for name in parsed.mentions where !mentions.contains(name) && mentions.count < 200 { mentions.append(name) }
             for link in parsed.links where !links.contains(link) && links.count < 200 { links.append(link) }
         }
-        // A kivonat a markdown-jelek nélküli sima szöveg (TrackText.plainText), mentéskor egyszer számolva.
+        // A kivonat a szöveg egy sorban (TrackText.plainText), mentéskor egyszer számolva.
         let collapsed = TrackText.plainText(ticket.text)
         let reactions = ticket.reactions?.mapValues(\.count).filter { $0.value > 0 }
         return TicketSummary(id: ticket.id, number: ticket.number, kind: ticket.kind, title: ticket.title,
