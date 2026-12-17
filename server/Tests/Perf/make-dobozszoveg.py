@@ -143,7 +143,7 @@ def main():
                      ("md-over", {"h": 110}), ("md-upper", {"uppercase": True}), ("md-ellipse", {"shape": "ellipse"})):
         nodes.append(node(i, "box", (n % 5) * 400, (n // 5) * 360, 300, 240, text=box_md, **{k: v for k, v in extra.items() if k != "h"})); n += 1
         nodes[-1]["h"] = extra.get("h", 240)
-    for i, w, h, text in (("sima-over", 300, 96, plain + " " + plain), ("egysoros-over", 200, 36, plain), ("sorok", 300, 200, "Első sor\nMásodik sor, kicsit hosszabb\n\n  behúzott sor\nUtolsó")):
+    for i, w, h, text in (("sima-over", 300, 96, plain + " " + plain), ("egysoros-over", 200, 40, plain), ("sorok", 300, 200, "Első sor\nMásodik sor, kicsit hosszabb\n\n  behúzott sor\nUtolsó")):
         nodes.append(node(i, "box", (n % 5) * 400, (n // 5) * 360, w, h, text=text)); n += 1
     save("dobozok", "Dobozok", nodes)
     with open(os.path.join(ROOT, ".settings.json"), "w", encoding="utf8") as f: json.dump({"title": "Doboz szövege", "mediaFiles": media}, f, ensure_ascii=False, indent=1)

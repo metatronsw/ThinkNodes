@@ -577,6 +577,14 @@ import VaporTesting
     #expect(!githubMarkdownHTML("a\nb").contains("<br"))
 }
 
+/// A szerkesztő fejlécében a mappa főlapja is az útvonal része, ⦿ jellel; a mappa gombja ilyenkor sima link.
+@Test func headerShowsMainSheet() {
+    let main = siteHeader(path: "projekt/mappa", user: nil, csrf: nil, editing: true, here: "/projekt/mappa/?map", main: "Terv <1>")
+    #expect(main.contains("⦿ Terv &lt;1&gt;</span>") && main.components(separatedBy: "aria-current").count == 2)
+    #expect(main.contains("crumb\" title=\"mappa\" aria-label=\"mappa\" href=\"/projekt/mappa/?map\""))
+    #expect(!siteHeader(path: "projekt/lap", user: nil, csrf: nil, editing: true, here: "/projekt/?map").contains("⦿"))
+}
+
 /// Több egymás utáni szóköz a .md nézetében megmarad; egyetlen szóköz és a címkék belseje változatlan.
 @Test func markdownKeepsRepeatedSpaces() {
     #expect(githubMarkdownHTML("a  b c").contains("a<span class=\"md-sp\">  </span>b c"))

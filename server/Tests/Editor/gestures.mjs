@@ -1809,7 +1809,7 @@ await step("Szövegbeállítások", async () => {
   edit(titleSize(), "16"); await tick();
   const justifyButton = () => button("Sorkizárás");
   assert.equal(text(justifyButton()), "");
-  assert.ok(prop("href", "/icons.svg#text-center", justifyButton()));
+  assert.ok(prop("href", "/icons.svg#justify", justifyButton()), "kikapcsolva is ugyanaz az ikon, mint a .md dobozon");
   assert.equal(justifyButton().props["aria-pressed"], false);
   justifyButton().props.onClick(); await tick(); await save();
   assert.equal(model("outside").justified, true);

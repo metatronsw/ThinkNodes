@@ -53,3 +53,16 @@ Az irányelv az új témák kiindulópontja; indokolt esetben (pl. monokróm ter
 - Szabad: kivágva áthelyezni, és másik munkalapon is megmutatni.
 - Új funkció (beszúrás, importálás, MCP-eszköz) a meglévő dobozt mutassa meg, ne tegyen fel másodikat.
 - Nem fájldoboz a grafikon és a `.web` oldal doboza.
+
+## Helyi menük: a sorok rendje
+
+Minden doboz helyi menüje ugyanazt a sorrendet követi (`server/Public/quick-tools.json`); új gomb a jelentése szerinti sorba kerül, az üres sor kimarad.
+
+1. **Ami a dobozon kívül látszik:** megjegyzés, név, ShowName.
+2. **A tartalom formázása:** automatikus / kézi méret, betűtípus, sorkizárás, nagybetű, igazítás.
+3. **A doboz megjelenése:** mindig a szín az első, utána keret, forma, animáció, kiemelés.
+4. **Az adott doboz saját műveletei:** példánymásolat, szerkesztés, nyers nézet, táblázat, grafikon, struktúra.
+5. **Utolsó sor:** elöl a Tulajdonságok, a végén a Törlés.
+
+- Egy sorban legfeljebb 6 gomb áll, a többi új sorba kerül.
+- Ugyanaz a funkció minden dobozon ugyanazzal az ikonnal és bekapcsolt állapotban ugyanazzal a kiemeléssel jelenik meg.

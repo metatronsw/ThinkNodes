@@ -54,7 +54,8 @@ const lastPlaces = new Map();
 // - `link`: {kind: "sheet", target: "/projekt/lap"} · {kind: "web", target: "mappa/nev.web"} · {kind: "url", target: "https://…"};
 //   kijelölés nélkül az éppen nyitott mappa (a főlapja) a cél;
 // - `create`: a létrejött szöveges fájl {name, asset, source, text}; az `extensions` a választható formátumok.
-export function openFileBrowser(path, csrf, {mode = "insert", extensions = []} = {}) {
+// `placed(elem, mappa, útvonal)`: rajta van-e a fájl / weboldal a megnyitott munkalapon (a sor végén „a lapon” jelzés).
+export function openFileBrowser(path, csrf, {mode = "insert", extensions = [], placed = () => false} = {}) {
   const project = path.split("/")[0], setup = modes[mode], creating = mode === "create", linking = mode === "link";
   return new Promise(resolve => {
     // `folder`: a megnyitott mappa ({path, parts, source, common, parent, manageable, entries}); `picked`: a kijelölt elem.
@@ -128,8 +129,9 @@ export function openFileBrowser(path, csrf, {mode = "insert", extensions = []} =
     // Mappa: belépés; más elemnél az első kattintás kijelöl, a dupla kattintás és az Enter választ.
     function rowFor(entry) {
       const enters = entry.kind === "folder", usable = enters || selectable(entry);
-      const row = element("button", "", {type: "button", className: "file-browser-row", disabled: !usable, title: entry.name, entry},
-        [...iconText(kindIcon[entry.kind], shownName(entry)), ...(entry.publicAccess ? [icon("butterfly")] : [])]);
+      const here = ["file", "web"].includes(entry.kind) && placed(entry, folder.source, inFolder(entry));
+      const row = element("button", "", {type: "button", className: "file-browser-row", disabled: !usable, title: entry.name + (here ? " – már rajta van ezen a munkalapon" : ""), entry},
+        [...iconText(kindIcon[entry.kind], shownName(entry)), ...(entry.publicAccess ? [icon("butterfly")] : []), ...(here ? [element("small", "a lapon", {className: "file-browser-here"})] : [])]);
       if (enters) row.addEventListener("click", () => show(folder.path + "/" + encodeURIComponent(entry.name)));
       else if (usable) {
         row.addEventListener("click", () => select(entry));

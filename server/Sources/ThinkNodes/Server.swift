@@ -935,7 +935,7 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
             let lines = source.map { $0.reduce(into: 1) { count, letter in if letter == "\n" { count += 1 } } } ?? 0
             return htmlPage(title: name, body: """
                 <div class="editor-root">
-                \(siteHeader(path: path.isMain ? path.folderURL : path.url, project: worksheet.title, user: user, csrf: csrf, editing: true, up: upAddress, here: viewAddress, next: path.address))
+                \(siteHeader(path: path.isMain ? path.folderURL : path.url, project: worksheet.title, user: user, csrf: csrf, editing: true, up: upAddress, here: viewAddress, main: path.isMain ? worksheet.title : nil, next: path.address))
                 <main id="md-window" class="md-window\(editable ? " md-editing" : "")" data-path="\(path.url)" data-node="\(escaped(nodeID))" data-csrf="\(csrf)" data-rev="\(node.file?.rev ?? 0)" data-editable="\(editable)">
                   <div class="text-editor-bar"><strong>\(escaped(name))</strong><span class="text-editor-status" role="status">\(source == nil ? "A fájl nem tölthető be (legfeljebb \(markdownWindowLimit >> 20) MB)." : "\(lines) sor")</span>
                     \(editable ? "<button type=\"button\" class=\"button primary\" data-save disabled>\(uiIcon("save"))Mentés</button>" : "")
@@ -959,7 +959,7 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
             let name = file.displayName(image: false)
             return htmlPage(title: name, body: """
                 <div class="editor-root">
-                \(siteHeader(path: path.isMain ? path.folderURL : path.url, project: worksheet.title, user: user, csrf: csrf, editing: true, up: upAddress, here: viewAddress, next: path.address))
+                \(siteHeader(path: path.isMain ? path.folderURL : path.url, project: worksheet.title, user: user, csrf: csrf, editing: true, up: upAddress, here: viewAddress, main: path.isMain ? worksheet.title : nil, next: path.address))
                 <main id="text-editor" class="text-editor" data-path="\(path.url)" data-node="\(escaped(nodeID))" data-csrf="\(csrf)" data-rev="\(file.rev ?? 0)" data-name="\(escaped(name))" data-limit="\(largeTextLimit)">
                   <div class="text-editor-bar"><strong>\(escaped(name))</strong><span class="text-editor-status" role="status">Betöltés…</span>
                     <button type="button" class="button primary" data-save disabled>\(uiIcon("save"))Mentés</button>
@@ -982,7 +982,7 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
         } : nil
         return htmlPage(title: worksheet.title, body: """
             <div class="editor-root">
-            \(siteHeader(path: path.isMain ? path.folderURL : path.url, project: worksheet.title, user: user, csrf: csrf, editing: true, up: upAddress, labels: labels, here: viewAddress, steps: sheetNav, next: path.address))
+            \(siteHeader(path: path.isMain ? path.folderURL : path.url, project: worksheet.title, user: user, csrf: csrf, editing: true, up: upAddress, labels: labels, here: viewAddress, main: path.isMain ? worksheet.title : nil, steps: sheetNav, next: path.address))
             <main id="editor" data-themes="\(escaped(themeJSON))" data-preferences="\(escaped(preferences))" data-path="\(path.url)" data-folder="\(path.folderURL)" data-csrf="\(csrf)" data-motion-rate="\(motionRate)" data-role="\(user?.role.rawValue ?? "guest")"\(store.webScripts.project(path.parts[0])?.contains(.fullscreen) == true ? " data-web-fullscreen" : "") data-user="\(escaped(user?.name ?? ""))" data-manage="\(access.manageable && user?.role != .guest)" data-protected="\(access.protectedByPassword)" data-readonly="\(readOnly)"\(serverRaster ? " data-server-raster=\"true\"" : "")\(readOnly ? " data-readonly-reason=\"" + escaped(access.editDenial(user: user) ?? "") + "\"" : "")>
               <p class="canvas-status editor-loading" role="status">\(loading)</p>
               <noscript><p>A szerkesztőhöz JavaScript szükséges.</p><a href="\(escaped(noScriptAddress))">A mappa oldala</a></noscript>

@@ -1,3 +1,6 @@
+- 2026-12-17 · Helyi menük egységes sorrendje minden dobozon (`quick-tools.json`, a szabály a `DESIGN.md`-ben); azonos sorkizárás-kapcsoló.
+- 2026-12-17 · Főlap neve ⦿ jellel a szerkesztő fejlécében; „a lapon” jelzés a fájlböngészőben; vászonpanel Esc-re zárul; Chat a Log előtt; távolabbi kicsinyítés.
+- 2026-12-17 · A `test/dobozszoveg/dobozok` próbalap újra megnyílik (36 magas doboz volt rajta, a legkisebb 40); a próbalapkészítő is javítva.
 - 2026-12-17 · .md gépelés: eltűnő szóköz, ugráló sor, nem tördelt hosszú sor és késve megjelenő betű javítva; valódi billentyűs próba Safarira és Chrome-ra (`safari-md-gepeles.py`, `chrome-md-gepeles.mjs`).
 - 2026-12-17 · A szövegfájl mentése alatt beírt betűk már nem vesznek el.
 - 2026-12-17 · Szövegfájl szerkesztése visszavonható a befejezése után is; a fájl mentése nem külön visszavonási lépés.

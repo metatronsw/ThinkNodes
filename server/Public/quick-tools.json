@@ -1,5 +1,5 @@
 {
- "about": "Gyors eszközök leírója (jobb kattintás objektumon: gombok a kattintás pontjától terjeszkedve; editor.js quickRows / renderFlyout). Kézzel szerkeszthető; a változás a lap újratöltése után él. 'noMenu': true = a hagyományos (szöveges) helyi menü minden objektumon ki van kapcsolva (a vászon üres részén megmarad); megadható típusnevek listája is (vonalnál 'edge'), vagy false. 'groups': lenyíló csoportok – label: felirat; open: 'row' (sor), 'column' (oszlop) vagy 'grid' (rács, 'columns' oszloppal); items: a csoport gombjai; icon (nem kötelező): állandó ikon neve az icons.svg-ből, nélküle az aktuális érték ikonja látszik. 'layouts': objektumtípusonként (node-types.json típusnév, vonalnál 'edge', .web doboznál 'web', csoportos kijelölésnél 'batch'; '*' = minden más típus) az elrendezés: 'rows' – a sorok, soronként gomb- vagy csoportnevek (ha nincs megadva, a tulajdonságpanel csoportjai, csoportonként egy sor); 'before' / 'after' – a sorok előtt, illetve után álló további sorok (az itt megnevezett gombok a panel automatikus soraiból kimaradnak); 'opposite' – a kattintás túloldalán megjelenő sorok; 'more': true – a meg nem nevezett, de az objektumon érvényes gombok a „Továbbiak” lenyíló csoportba kerülnek (az utolsó előtti sor végén). Egy sorban legfeljebb 6 gomb áll: a hosszabb sor (és a 6-nál több gombos 'row' csoport) magától új sorba törik. Ami egy objektumon éppen nem érvényes (pl. link-open link nélkül), kimarad. 'tools': a használható gombazonosítók jegyzéke (csak tájékoztató, a program nem olvassa).",
+ "about": "Gyors eszközök leírója (jobb kattintás objektumon: gombok a kattintás pontjától terjeszkedve; editor.js quickRows / renderFlyout). Kézzel szerkeszthető; a változás a lap újratöltése után él. 'noMenu': true = a hagyományos (szöveges) helyi menü minden objektumon ki van kapcsolva (a vászon üres részén megmarad); megadható típusnevek listája is (vonalnál 'edge'), vagy false. 'groups': lenyíló csoportok – label: felirat; open: 'row' (sor), 'column' (oszlop) vagy 'grid' (rács, 'columns' oszloppal); items: a csoport gombjai; icon (nem kötelező): állandó ikon neve az icons.svg-ből, nélküle az aktuális érték ikonja látszik. 'layouts': objektumtípusonként (node-types.json típusnév, vonalnál 'edge', .web doboznál 'web', csoportos kijelölésnél 'batch'; '*' = minden más típus) az elrendezés: 'rows' – a sorok, soronként gomb- vagy csoportnevek (ha nincs megadva, a tulajdonságpanel csoportjai, csoportonként egy sor); 'before' / 'after' – a sorok előtt, illetve után álló további sorok (az itt megnevezett gombok a panel automatikus soraiból kimaradnak); 'opposite' – a kattintás túloldalán megjelenő sorok; 'more': true – a meg nem nevezett, de az objektumon érvényes gombok a „Továbbiak” lenyíló csoportba kerülnek (az utolsó előtti sor végén). A sorok általános rendje minden dobozon: 1. ami a dobozon kívül látszik (megjegyzés, név, ShowName); 2. a tartalom formázása (automatikus / kézi méret, betűtípus, sorkizárás, nagybetű, igazítás); 3. a szín, majd a doboz megjelenése (keret, forma, animáció, kiemelés); 4. az adott típus saját műveletei (példány, szerkesztés, nyers nézet, grafikon, struktúra); 5. elöl a Tulajdonságok, a végén a Törlés. Egy sorban legfeljebb 6 gomb áll: a hosszabb sor (és a 6-nál több gombos 'row' csoport) magától új sorba törik. Ami egy objektumon éppen nem érvényes (pl. link-open link nélkül), kimarad. 'tools': a használható gombazonosítók jegyzéke (csak tájékoztató, a program nem olvassa).",
  "noMenu": true,
  "groups": {
   "font": {
@@ -140,45 +140,33 @@
   "box": {
    "rows": [
     [
-     "edit-name",
      "edit-comment",
-     "box-name",
+     "box-name"
+    ],
+    [
      "autosize",
      "font-size",
      "font",
      "justify",
      "uppercase",
-     "github",
      "align"
     ],
     [
      "fill",
+     "background-free",
      "shape",
      "animation",
-     "background-free",
-     "elevation",
-     "lock",
+     "elevation"
+    ],
+    [
+     "instance-add",
+     "instance-detach",
      "text-flow",
      "layout",
-     "bundle"
-    ],
-    [
+     "bundle",
      "link-target",
-     "web-name",
      "link-preview",
-     "web-scripts",
-     "web-update",
-     "link-open"
-    ],
-    [
-     "web-scale",
-     "web-reload",
-     "web-resync",
-     "web-shared",
-     "web-snapshot",
-     "web-snapshot-remove"
-    ],
-    [
+     "link-open",
      "structure-regenerate",
      "structure-detach",
      "structure-auto",
@@ -188,8 +176,6 @@
     ],
     [
      "properties",
-     "instance-add",
-     "instance-detach",
      "delete"
     ]
    ],
@@ -207,18 +193,20 @@
      "web-name"
     ],
     [
-     "web-reload",
-     "web-resync",
-     "web-shared",
-     "link-open",
-     "web-update",
-     "web-scale",
-     "web-snapshot",
-     "web-scripts"
+     "web-scale"
     ],
     [
      "fill",
      "elevation"
+    ],
+    [
+     "web-reload",
+     "web-resync",
+     "web-shared",
+     "web-snapshot",
+     "web-update",
+     "link-open",
+     "web-scripts"
     ],
     [
      "properties",
@@ -278,11 +266,9 @@
   "text": {
    "rows": [
     [
-     "edit-text",
      "edit-comment",
      "edit-name",
-     "show-name",
-     "raw-text"
+     "show-name"
     ],
     [
      "font-size",
@@ -295,8 +281,13 @@
      "elevation"
     ],
     [
-     "properties",
+     "edit-text",
+     "raw-text",
      "new-structure",
+     "new-schema"
+    ],
+    [
+     "properties",
      "delete"
     ]
    ],
@@ -310,15 +301,9 @@
   "code": {
    "rows": [
     [
-     "edit-text",
      "edit-comment",
      "edit-name",
      "show-name"
-    ],
-    [
-     "fill",
-     "background-free",
-     "elevation"
     ],
     [
      "font-size",
@@ -326,8 +311,17 @@
      "file-justify"
     ],
     [
-     "properties",
+     "fill",
+     "background-free",
+     "elevation"
+    ],
+    [
+     "edit-text",
      "new-structure",
+     "new-schema"
+    ],
+    [
+     "properties",
      "delete"
     ]
    ],
@@ -341,12 +335,16 @@
   "table": {
    "rows": [
     [
-     "edit-cells",
      "edit-comment",
      "edit-name",
      "show-name",
-     "table-name",
-     "new-chart"
+     "table-name"
+    ],
+    [
+     "font-size",
+     "fit-content",
+     "content-fit",
+     "uppercase"
     ],
     [
      "fill",
@@ -354,14 +352,12 @@
      "elevation"
     ],
     [
-     "font-size",
-     "uppercase",
-     "content-fit",
-     "fit-content"
+     "edit-cells",
+     "new-chart",
+     "table-csv"
     ],
     [
      "properties",
-     "table-csv",
      "delete"
     ]
    ],
@@ -375,12 +371,16 @@
   "csv": {
    "rows": [
     [
-     "edit-cells",
      "edit-comment",
      "edit-name",
      "show-name",
-     "table-name",
-     "new-chart"
+     "table-name"
+    ],
+    [
+     "font-size",
+     "fit-content",
+     "content-fit",
+     "uppercase"
     ],
     [
      "fill",
@@ -388,14 +388,12 @@
      "elevation"
     ],
     [
-     "font-size",
-     "uppercase",
-     "content-fit",
-     "fit-content"
+     "edit-cells",
+     "new-chart",
+     "table-csv"
     ],
     [
      "properties",
-     "table-csv",
      "delete"
     ]
    ],
@@ -414,13 +412,13 @@
      "show-name"
     ],
     [
+     "image-ratio",
+     "image-size"
+    ],
+    [
      "fill",
      "frame",
      "elevation"
-    ],
-    [
-     "image-ratio",
-     "image-size"
     ],
     [
      "properties",
@@ -485,18 +483,19 @@
   "preview": {
    "rows": [
     [
-     "edit-name",
      "edit-comment",
-     "box-name",
-     "link-target",
-     "link-open",
-     "link-preview"
+     "box-name"
     ],
     [
      "fill",
-     "frame",
      "background-free",
+     "frame",
      "elevation"
+    ],
+    [
+     "link-target",
+     "link-preview",
+     "link-open"
     ],
     [
      "properties",
@@ -513,16 +512,18 @@
   "chart": {
    "rows": [
     [
-     "edit-comment",
-     "chart-type",
-     "chart-labels",
-     "chart-values",
-     "chart-header"
+     "edit-comment"
     ],
     [
      "fill",
      "background-free",
      "elevation"
+    ],
+    [
+     "chart-type",
+     "chart-labels",
+     "chart-values",
+     "chart-header"
     ],
     [
      "properties",
@@ -564,8 +565,6 @@
   "*": {
    "before": [
     [
-     "edit-text",
-     "edit-cells",
      "edit-comment",
      "edit-name",
      "show-name"
@@ -573,6 +572,8 @@
    ],
    "after": [
     [
+     "edit-text",
+     "edit-cells",
      "new-chart",
      "new-structure"
     ],
@@ -588,8 +589,9 @@
    ]
   },
   "batch": {
-   "before": [
+   "after": [
     [
+     "raw-text",
      "arrange",
      "distribute",
      "layout"
@@ -609,7 +611,6 @@
   "animation-<none|pulse|blink|rock|hop>": "Animáció",
   "fill": "Háttérszín (színválasztó; a 0. szín a vászonszín: a rács nem látszik át, textúrás vásznon átlátszó)",
   "elevation": "Kiemelés",
-  "lock": "Tartalom rögzítése (csak konténeren)",
   "text-flow": "Szöveg körbefuttatása (csak konténeren)",
   "link-preview, link-open": "Link: előnézet (munkalap- és külső linknél), megnyitás",
   "web-scripts": ".web doboz JavaScriptje és külső elérése: engedélyezve / a projekt beállítása nem mindent enged (adminisztrátornak: a projektengedélyek megnyitása); csak ilyet használó oldalnál",
@@ -642,7 +643,6 @@
   "structure-collapse": "Struktúra: konténer összecsukása / kibontása (csak a név és az összegzés látszik)",
   "web-update": ".web doboz: Weboldal frissítése – ZIP vagy mappa: teljes csere (a régi a lomtárba), fájlok: összefésülés (azonos nevű cseréje, új felvétele); kezelési joggal",
   "background-free": "Keret nélkül (háttér és keret nélkül, a szöveg szabadon a vásznon)",
-  "github": "Doboz: GitHub-nézet (a szöveg a .md fájldoboz nézetével: táblázat, kódblokk, lista; sima sortöréssel)",
   "image-ratio, image-size": "Kép: Eredeti arány, Eredeti méret",
   "frame": "Kép és előnézetes doboz: keret ki / be",
   "fit-content, file-justify, edit-text": "Szövegfájl: doboz a tartalom méretéhez, sorkizárás (.txt), szerkesztés a dobozon"

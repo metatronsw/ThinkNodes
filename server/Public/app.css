@@ -1899,6 +1899,7 @@ svg text { text-rendering: geometricPrecision; }
   background: none; color: inherit; font: inherit; font-size: .9rem; text-align: start; cursor: pointer; }
 .file-browser-row > span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .file-browser-row > .ui-icon:first-child { color: var(--muted); }
+.file-browser-here { flex: none; padding: 1px 7px; border-radius: 999px; background: color-mix(in srgb, var(--accent) 18%, transparent); font-size: .75rem; }
 .file-browser-row:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 12%, transparent); }
 .file-browser-row[aria-pressed="true"] { background: color-mix(in srgb, var(--accent) 28%, transparent); }
 .file-browser-row:disabled { opacity: .45; cursor: default; }

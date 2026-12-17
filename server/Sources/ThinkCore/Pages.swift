@@ -61,7 +61,7 @@ package func htmlPage(title: String, body: String, scripts: Bool = false, update
     let assets = scripts ? """
         <script defer src="/vendor/vue.js"></script>
         <script defer src="/lib/d3-zoom.js?v=1"></script>
-                <script type="module" src="/editor.js?v=437"></script>
+                <script type="module" src="/editor.js?v=438"></script>
         """ : ""
     let live = updates.map { "<meta name=\"thinknodes-updates\" data-id=\"\($0.id)\" content=\"\($0.version)\" data-build=\"\(BuildStamp.current)\">" } ?? ""
     return response("""
@@ -78,7 +78,7 @@ package func htmlPage(title: String, body: String, scripts: Bool = false, update
           <link rel="icon" href="/favicon-32.png" sizes="32x32" type="image/png">
           <link rel="apple-touch-icon" href="/apple-touch-icon.png">
           <script src="/site-mode.js?v=2"></script>
-          <link rel="stylesheet" href="/app.css?v=275">
+          <link rel="stylesheet" href="/app.css?v=276">
           \(assets)
         </head>
         <body>\(body)\(footer ? "<footer class=\"site-footer\">ThinkNodes \(thinkNodesVersion)</footer>" : "")</body>
@@ -134,19 +134,21 @@ private func accountLink(_ user: User) -> String {
     return "<a class=\"\(headerButtonClass) account-link\" href=\"/account\" title=\"Fiókom: olvasatlan üzenetek, avatar, szín, jelszó\" aria-label=\"Fiókom · \(escaped(user.name))\">\(avatar)\(name)\(badge)</a>"
 }
 
-package func siteHeader(path: String? = nil, project: String? = nil, user: User?, csrf: String?, actions: String = "", centerAction: String = "", canEdit: Bool = false, editing: Bool = false, showAdminLogout: Bool = false, back: String? = nil, up: String? = nil, labels: [String]? = nil, here: String? = nil, steps: String = "", next: String? = nil) -> String {
+package func siteHeader(path: String? = nil, project: String? = nil, user: User?, csrf: String?, actions: String = "", centerAction: String = "", canEdit: Bool = false, editing: Bool = false, showAdminLogout: Bool = false, back: String? = nil, up: String? = nil, labels: [String]? = nil, here: String? = nil, main: String? = nil, steps: String = "", next: String? = nil) -> String {
     let parts = path?.split(separator: "/").map(String.init) ?? []
     // Útvonal: mappánként egy gomb a mappa nevével; a gomb a mappa oldaltérképét nyitja (`/mappa/?map`, a szerkesztőben is).
     // Az aktuális mappa / lap az oldaltérképen nem link; más nézetben (szerkesztő, Log, régi
     // lapoldal) a `here` címre visz: a mappa oldaltérképére, mint a szerkesztő bezárás (X) gombja.
-    let crumb = parts.indices.map { i in
+    // `main`: a mappa főlapjának címe a szerkesztőben – az útvonal utolsó eleme ⦿ jellel (mint az oldaltérképen); ilyenkor a
+    // mappa gombja sima link.
+    var crumb = parts.indices.map { i in
         // A gomb felirata a megjelenített név (`labels`: a mappák címe, a lap címe), hiányában a fizikai név.
         let name = labels.flatMap { i < $0.count ? $0[i] : nil } ?? parts[i].removingPercentEncoding ?? parts[i]
         let separator = "<span class=\"crumb-sep\" aria-hidden=\"true\">›</span>"
         // Szűk fejlécben (header-fit.js) a név helyett a sorszám látszik; a név a súgóban és az akadálymentes névben marad.
         let label = "<span class=\"crumb-name\">\(escaped(name))</span><span class=\"crumb-number\" aria-hidden=\"true\">\(i + 1)</span>"
         let named = "title=\"\(escaped(name))\" aria-label=\"\(escaped(name))\""
-        if i == parts.count - 1 {
+        if i == parts.count - 1, main == nil {
             if let here {
                 return separator + "<a class=\"\(headerButtonClass) crumb\" aria-current=\"location\" \(named) href=\"\(escaped(here))\">\(label)</a>"
             }
@@ -154,6 +156,10 @@ package func siteHeader(path: String? = nil, project: String? = nil, user: User?
         }
         return separator + "<a class=\"\(headerButtonClass) crumb\" \(named) href=\"\(escaped("/" + parts[...i].joined(separator: "/") + "/?map"))\">\(label)</a>"
     }.joined()
+    if let main, let here {
+        let name = escaped(main)
+        crumb += "<span class=\"crumb-sep\" aria-hidden=\"true\">›</span><a class=\"\(headerButtonClass) crumb\" aria-current=\"location\" title=\"Főlap: \(name)\" aria-label=\"Főlap: \(name)\" href=\"\(escaped(here))\"><span class=\"crumb-name\">⦿ \(name)</span><span class=\"crumb-number\" aria-hidden=\"true\">⦿</span></a>"
+    }
     // „Vissza” csak a nem szerkesztő lapokon van (`back`); a szerkesztőben 2026-12-15-én megszűnt. „Fel” (`up`): a
     // szülőmappa főlapja a szerkesztőben.
     let backButton = back.map { "<a class=\"\(headerButtonClass) nav-back\" href=\"\(escaped($0))\" aria-label=\"Vissza\" title=\"Vissza\">\(uiIcon("left"))</a>" } ?? ""

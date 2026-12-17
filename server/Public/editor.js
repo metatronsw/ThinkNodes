@@ -4573,10 +4573,10 @@ createApp({
     }
 
     // Nézetkorlátok. Legnagyobb nagyítás 800%. A legkisebb nagyítás a teljes nézet (fit: minden objektum látszik, 40
-    // képpont szegéllyel, legfeljebb 100%) 90%-a – onnan még 10%-kal lehet távolodni, tovább nem (döntés 2026-12-14;
+    // képpont szegéllyel, legfeljebb 100%) 75%-a – onnan ennyivel lehet még távolodni, tovább nem (2026-12-17; előtte 90%,
     // korábban a teljes nézet negyede, de legalább 25%). Pásztázni bármelyik irányba addig lehet, amíg a legszélső objektum
     // éppen eltűnik a képernyő szélén.
-    const maxScale = 8, fitPadding = 40, fitReach = .9;
+    const maxScale = 8, fitPadding = 40, fitReach = .75;
     function fitScale() {
       const box = contentBox.value, {width, height} = size.value;
       // Üres lap: nincs kiterjedés, a teljes nézet 100%.
@@ -5581,10 +5581,15 @@ createApp({
       });
     }
 
+    // A fájlböngésző a lapon már szereplő fájlokat és weboldalakat megjelöli. `source`: a mappa a projekt után, `place`: a
+    // weboldal útvonala a projektben.
+    const browseFiles = options => openFileBrowser(path, csrf, {...options, placed: (entry, source, place) => entry.kind === "web"
+      ? board.value.nodes.some(node => node.link?.kind === "web" && node.link.target === place)
+      : [entry.asset, entry.name].some(asset => asset && placedFile({file: {asset, source, filename: entry.name}}))});
     // Tallózó: a projekt bármely lapjának fájlja vagy .web oldala beilleszthető (feltöltés nélkül, közös hivatkozással).
     function insertFromBrowser() {
       transfer(async () => {
-        const choice = await openFileBrowser(path, csrf, {mode: "insert"});
+        const choice = await browseFiles({mode: "insert"});
         if (!choice || !online.value) return;
         // Saját mappa: belső azonosítóval a megszokott hivatkozás; azonosító nélküli kép/hang közösként, valódi névvel.
         const source = choice.source === ownSource && (choice.asset || !/\.(png|jpe?g|webp|gif|svg|mp3|wav|ogg|flac|m4a|aac)$/i.test(choice.name))
@@ -5606,7 +5611,7 @@ createApp({
     function newFile(position = worldAtCenter()) {
       menu.value = null;
       transfer(async () => {
-        const made = await openFileBrowser(path, csrf, {mode: "create", extensions: newFileFormats});
+        const made = await browseFiles({mode: "create", extensions: newFileFormats});
         if (!made) return;
         if (!online.value) throw Error("A fájl elkészült (" + made.name + "), de a kapcsolat megszakadt: a Tallózással tehető a vászonra.");
         const node = addNode(position, {type: classify(made.name, new Uint8Array()), width: 340, height: 240,
@@ -8351,6 +8356,12 @@ createApp({
       // Előadás: Esc megszakítja a keret rajzolását.
       if (event.key === "Escape" && drawingFrame.value) { drawingFrame.value = false; event.preventDefault(); return; }
       if (event.key === "Escape" && appearanceOpen.value) { appearanceOpen.value = false; event.preventDefault?.(); return; }
+      if (event.key === "Escape" && canvasPanelOpen.value && searchQuery.value === null && !menu.value && !gesture.value) {
+        finishField();
+        canvasPanelOpen.value = false;
+        event.preventDefault?.();
+        return;
+      }
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s") {
         event.preventDefault();
         if (!event.repeat && !readOnly) saveVersion();
@@ -9963,7 +9974,7 @@ createApp({
     // Fájl választása a projektből: saját lapon a melléklet tartalmából, máshonnan letöltve készül a független táblázat.
     // `target`: újraimportálás meglévő táblázatba ({into, mode}). Visszaadja a szerver válaszát, vagy null-t (Mégse).
     async function tableFromProject(target) {
-      const choice = await openFileBrowser(path, csrf, {mode: "pick", extensions: [...importableExtensions]});
+      const choice = await browseFiles({mode: "pick", extensions: [...importableExtensions]});
       if (!choice || choice.kind !== "file") return null;
       if (!importableExtensions.has(extensionOf(choice.name))) throw Error("Ebből a fájltípusból még nem készíthető táblázat (első körben: CSV, TSV).");
       const own = folder.split("/").slice(1).map(decodeURIComponent).join("/");
@@ -14713,7 +14724,7 @@ createApp({
     // Link hozzáadása (docs/node-types.md, link képesség): a fajtát rögtön meg kell adni.
     // Link hozzáadása a közös tallózó ablakkal: munkalap, .web oldal vagy külső webcím.
     async function addLink(node) {
-      const choice = await openFileBrowser(path, csrf, {mode: "link"});
+      const choice = await browseFiles({mode: "link"});
       if (!choice || !await selectNode(node.id)) return;
       const current = nodeMap.value.get(node.id);
       if (!current || held.value !== node.id || !online.value) return;
@@ -15203,7 +15214,6 @@ createApp({
             action("edit-name", "Fájlnév szerkesztése", "title-outside", () => { menu.value = null; nameEdit.value = node.id; });
             action("edit-comment", "Megjegyzés szerkesztése", "comment", () => editInline("node", node.id));
           } else if (editsOnBox(node)) {
-            action("edit-name", "Szöveg szerkesztése", "edit", () => { menu.value = null; startTextEdit(node); });
             // Sima doboz megjegyzése a doboz alatt: ugyanaz a gomb és helyben szerkesztés, mint a fájldobozon.
             action("edit-comment", "Megjegyzés szerkesztése", "comment", () => editInline("node", node.id));
             // Példány: új másolat ugyanabból a dobozból (bármelyiket módosítva mind változik); leválasztás.
@@ -15945,8 +15955,8 @@ createApp({
         group("Leírás", [textArea(sheet.text ?? "", value => updateItem(sheet, "text", value), {label: "Leírás", fit: {empty: 2, max: 12}})]),
         // Teljes oldalas nézetek; a Vissza gombjuk ide tér vissza (`from`). A Chat belépést kér.
         group("Projekt", [panelActions(
-          h("a", {class: "button log-link", href: projectPage("log"), title: "A projekt Logja"}, [icon("list"), "Log", logBadge()]),
           h("a", {class: "button", href: projectPage("chat"), title: "A projekt csevegése teljes oldalon"}, [icon("comment"), "Chat"]),
+          h("a", {class: "button log-link", href: projectPage("log"), title: "A projekt Logja"}, [icon("list"), "Log", logBadge()]),
         )]),
         group("Munkalap", [panelActions(
           button("Új munkalap", () => addSubworksheet("sheet"), {symbol: "file", disabled: !online.value, title: "Új munkalap ebben a mappában"}),
@@ -16114,7 +16124,7 @@ createApp({
                 disabled: nodes.every(n => n.fitText)}, [fontSize])),
               fontButton(1, "Alap betűtípus"), fontButton(2, "Második betűtípus"), fontButton(3, "Harmadik betűtípus"),
             ), propertyTools(
-              tool("justify", iconToggle("Sorkizárás", justified, () => change("justified", justified ? undefined : true), icon(justified ? "justify" : "text-" + value("alignment", "center")))),
+              tool("justify", iconToggle("Sorkizárás", justified, () => change("justified", justified ? undefined : true), icon("justify"))),
               uppercaseToggle(nodes, change),
             )]),
             h("div", {class: "alignment-picker", role: "group", "aria-label": "Igazítás"},
@@ -16333,10 +16343,11 @@ createApp({
         ];
       };
       if (common.has("shape")) panels.push(group("Doboz", [
+        propertyTools(...backgroundTools()),
         optionPicker("Forma", shapes, value("shape", null), v => change("shape", v), shapeSymbol, "shape"),
         optionPicker("Animáció", boxAnimations, value("animation", "none") ?? "none", v => change("animation", v === "none" ? undefined : v), v => icon("box-" + v), "animation"),
         h("div", {class: "property-options property-tools box-effect-options"}, [
-          ...backgroundTools(), elevation(),
+          elevation(),
           single && containerIDs.value.has(single.id) ? tool("text-flow", iconToggle("Szöveg körbefuttatása a tartalom körül", single.textFlow !== false,
             () => change("textFlow", single.textFlow !== false ? false : undefined), icon("grid"))) : null,
         ]),

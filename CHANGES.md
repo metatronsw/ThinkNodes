@@ -1,5 +1,14 @@
 # Változások
 
+## 2026-12-17 – Helyi menük egységes rendje, főlap a fejlécben
+
+- **A helyi menük sorai minden dobozon ugyanazt a rendet követik:** 1. megjegyzés, név, ShowName; 2. a tartalom formázása; 3. szín, keret, forma, animáció, kiemelés; 4. az adott doboz saját műveletei; 5. Tulajdonságok és Törlés. A sima doboz ceruza gombja megszűnt (szerkesztés: dupla kattintás).
+- **Sorkizárás:** a sima dobozon ugyanaz az ikon és kiemelés, mint a .md dobozon.
+- **Kicsinyítés:** a teljes nézetnél valamivel távolabb lehet menni (a 75%-áig, korábban 90%).
+- **A szerkesztő fejlécében a főlap neve is látszik,** ⦿ jellel, mint az oldaltérképen.
+- **Fájlböngésző:** az „a lapon” jelzés mutatja, mi van már rajta a megnyitott munkalapon.
+- **A vászonpanel Esc-re is bezárul;** a Chat gomb a Log elé került.
+
 ## 2026-12-17 – Markdown csak a .md fájldobozban, új .md szerkesztő
 
 - **A sima doboz szövege sima szöveg:** pontosan az látszik, amit beírsz; a sortörések, a behúzás és a szóközök megmaradnak, a `#`, `**` és `-` jelek nem formáznak. Ugyanígy a lap leírása, a Log és a buboréksúgó. A régi dobozokban lévő jelek nyersen látszanak.

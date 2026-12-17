@@ -77,6 +77,7 @@ try {
   await press("Mégse");
 
   // A doboz Tulajdonságok panelje: helye a menüben, betűszín, címke.
+  await io.key("Escape"); await sleep(600);   // az új fájl azonnal szerkeszthető: előbb kilépés
   const at = await center(`document.querySelector('.editor-canvas [data-node="${id}"]')`);
   await menu(...at); await sleep(500);
   const last = await js(`(() => { const rows = new Map(); for (const b of document.querySelectorAll(".quick-tools-above button")) { const r = b.getBoundingClientRect(), y = Math.round(r.y); if (r.width) rows.set(y, [...(rows.get(y) ?? []), [r.x, b.getAttribute("aria-label")]]); }
@@ -115,16 +116,17 @@ try {
   if (!await js(`!!document.querySelector(".canvas-inspector")`)) { await js(`document.querySelector(".sidebar-open-canvas").click()`); await sleep(700); }
   const sizes = await js(`[...document.querySelectorAll(".canvas-inspector .panel-actions > .button")].map(b => { const r = b.getBoundingClientRect(); return [b.textContent.trim(), Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height), b.scrollWidth <= b.clientWidth + 1]; })`);
   check(sizes.every(b => b[4] === 32 && b[5]), "minden panelgomb 32 px magas, a felirata kifér", sizes);
-  const logAt = sizes.findIndex(b => b[0].startsWith("Log")), chat = sizes[logAt + 1];
-  check(chat[0] === "Chat" && chat[2] === sizes[logAt][2] && chat[3] === sizes[logAt][3], "a Chat a Log mellett, egyforma méretben", sizes);
+  const logAt = sizes.findIndex(b => b[0].startsWith("Log")), chat = sizes[logAt - 1];
+  check(chat[0] === "Chat" && chat[2] === sizes[logAt][2] && chat[3] === sizes[logAt][3], "a Chat a Log előtt, egyforma méretben", sizes);
   await shot("vaszonpanel");
 
   // Beillesztés: kattintásra csak kijelöl; a nem választható elem halvány; szűrés; dupla kattintásra beilleszt.
   await press("Tallózás"); await sleep(700);
-  const rowOf = name => `[...document.querySelectorAll("dialog[open] .file-browser-row")].find(r => r.textContent.trim() === ${JSON.stringify(name)})`;
+  const rowOf = name => `[...document.querySelectorAll("dialog[open] .file-browser-row")].find(r => r.title.split(" – ")[0] === ${JSON.stringify(name)})`;
   check(await js(`${named("Beillesztés")}.disabled`), "kijelölés nélkül nem illeszthető be");
   await io.click(...await center(rowOf("jegyzet.md"))); await sleep(200);
   check(await js(`!!document.querySelector("dialog[open]") && ${rowOf("jegyzet.md")}.getAttribute("aria-pressed") === "true" && !${named("Beillesztés")}.disabled`), "egy kattintás csak kijelöl");
+  check(await js(`${rowOf("jegyzet.md")}.querySelector(".file-browser-here")?.textContent`) === "a lapon", "a lapon lévő fájl jelölve");
   await shot("beillesztes");
   await io.key("Backspace"); await sleep(700);
   check((await js(`document.querySelector("dialog[open] .file-browser-path").textContent`)).endsWith(homeName), "Backspace: egy szinttel feljebb");
@@ -134,7 +136,7 @@ try {
   await io.key("Enter"); await sleep(700);
   await io.click(...await center(rowOf("jegyzet.md")), {count: 2}); await sleep(2000);
   const inserted = await added();
-  check(await js(`!document.querySelector("dialog[open]")`) && inserted.length === 1 && inserted[0].file?.filename === "jegyzet.md", "dupla kattintás beilleszt", inserted);
+  check(await js(`!document.querySelector("dialog[open]")`) && inserted.length === 0, "a lapon lévő fájl nem illeszthető be újra", inserted);
 
   // Közös könyvtár lapja, vissza a projektre.
   await press("Tallózás"); await sleep(500); await press("Közös könyvtár"); await sleep(500);
