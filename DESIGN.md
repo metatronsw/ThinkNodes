@@ -1,0 +1,55 @@
+# ThinkNodes – tervezési irányelvek
+
+A témák és a szerkesztő megjelenésének közös elvei. A témafájl mezőinek leírása: `server/docs/themes.md`.
+
+## Színek
+
+Az irányelv az új témák kiindulópontja; indokolt esetben (pl. monokróm terminál, kötött márkaszínek) egy téma eltérhet tőle.
+
+### Paletta: 4 szürke + 20 szín
+
+- **4 szürke vagy deszaturált szín**, világostól a sötétig.
+- **20 fő szín**: a spektrum tíz árnyalata, mindegyik egy **világos** és egy **sötét** változattal.
+- **Sorrend** (a témafájlban is ez, a színválasztó a fájl sorrendjét mutatja), hogy az 5 oszlopos rácsban minden oszlop egy árnyalat legyen:
+
+| Sor | 1 | 2–5 |
+|---|---|---|
+| 1. | vászon vagy automatikus szín (ikon) | a 4 szürke |
+| 2. | | a spektrum első fele, világos változat |
+| 3. | | ugyanaz az öt árnyalat, sötét változat |
+| 4. | | a spektrum második fele, világos változat |
+| 5. | | ugyanaz az öt árnyalat, sötét változat |
+
+- A világos és a sötét változat különbsége ránézésre látszik; a „világos” lehet halvány (alatta az élénk) vagy élénk (alatta a mély).
+- Kétmódú témában minden színnek van nappali (`light`) és esti (`dark`) értéke. A halvány szín este mély árnyalat, hogy a doboz ne világítson a sötét vásznon; az élénk szín mindkét módban ugyanaz.
+- Azonos számú szín minden palettában ugyanazt az árnyalatcsaládot jelenti, így palettaváltáskor a kék doboz kék marad. Megszűnt szín sorszáma az `aliases` listában a legközelebbi színre mutat.
+
+### Vászonszínek: külön paletta
+
+- A munkalap háttere nem a paletta színe: a témának külön vászonszínei vannak (`canvases`).
+- Egy vászonszín nappali / esti pár, vagy egyetlen egységes szín, ha a témának nincs külön világos és sötét módja (pl. Blueprint).
+- Témánként **legalább egy**; az alaptémában **négy**, a palettával összehangolva: Semleges, Meleg papír, Hűvös kék, Zsálya.
+- A vászonszín visszafogott (alig telített), hogy a paletta minden színe elváljon tőle.
+
+### Színválasztó
+
+- Nincs „alapértelmezett szín” kapcsoló. Az új doboz az utoljára létrehozott doboz színét kapja, üres lapon a téma dobozszínét.
+- **Doboz:** az első gomb vászon ikon a munkalap mostani vászonszínével; az ilyen doboz a háttér átállításakor is a vászonnal egyezik. A kerete mindig elválik a vászontól.
+- **Szabad szöveg, vonal, csomópont:** itt a vászonszín nem látszana, ezért az első gomb az **automatikus szín**, amely a vászonhoz igazodva mindig olvasható.
+- **Keret nélkül** egyetlen kapcsoló (se keret, se háttér). Bekapcsolva a színválasztó a szöveg színét állítja; kikapcsolva a háttér a korábbi színével jön vissza.
+
+### Betűszín
+
+- Kitöltött dobozon automatikus, a módját a téma adja (`graphics.ink`):
+  - `contrast` (alap): a téma világos vagy sötét tintája, amelyik jobban olvasható;
+  - `tonal` (Blueprint): a doboz színével azonos árnyalat, sötétebben vagy világosabban, legalább 6:1 kontraszttal.
+- Kézzel felülírható (Tulajdonságok panel, `/szövegszín`, MCP `text_color`); a megadott `#rrggbb` pontosan úgy látszik.
+- Automatikus betűszínnél a kontraszt legalább 4,5:1.
+
+## Fájlok a munkalapon
+
+- **Egy munkalapon ugyanaz a fájl csak egyszer szerepelhet.** Minden fájldobozra igaz (szöveg, táblázat, dokumentum, kép, hang): a doboz magát a fájlt mutatja, két doboz ugyanazt szerkesztené.
+- Ezért a fájldoboz nem klónozható, nem készül belőle példánymásolat, és nem illeszthető be ugyanarra a lapra. A helyi menüben nincs rá gomb, a billentyűs műveletek rövid üzenetet adnak.
+- Szabad: kivágva áthelyezni, és másik munkalapon is megmutatni.
+- Új funkció (beszúrás, importálás, MCP-eszköz) a meglévő dobozt mutassa meg, ne tegyen fel másodikat.
+- Nem fájldoboz a grafikon és a `.web` oldal doboza.

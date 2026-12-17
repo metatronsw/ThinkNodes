@@ -75,7 +75,7 @@ eszköze (jelenlét, lézer, kijelölés, előadás, nagyítás, visszavonás), 
 | `move_sheet` | lap áthelyezése másik mappába (a laplinkek követik) vagy másolása (`copy`) |
 | `add_file` | fájl a lapra dobozként: szövegfájl a tartalmával, bináris fájl egyszer használható feltöltési címmel |
 | `upload_zip` | sok fájl (`kind: "files"`) vagy egész weboldal (`kind: "web"`, új vagy teljes csere) egy ZIP-ben, egyszer használható feltöltési címmel |
-| `place_file` | már tárolt fájl dobozként a lapra; `from`: másik mappa fájlja (hivatkozás, nem másolat) |
+| `place_file` | már tárolt fájl dobozként a lapra; `from`: másik mappa fájlja (hivatkozás, nem másolat); egy lapon egy fájl csak egyszer |
 | `write_web` | weboldal (.web) szövegfájlokból, vagy fájlok írása meglévő weboldalba; `public` |
 | `place_web` | weboldal dobozként a lapra: `live` (élő) vagy `passive` (görgethető kép), méret, nagyítás, aloldal |
 | `render_web` | a weboldal-doboz képe azonnal, a szerveren (fej nélküli Chrome); csak ahol az Admin a projektben engedélyezte |

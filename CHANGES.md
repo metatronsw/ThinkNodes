@@ -1,5 +1,15 @@
 # Változások
 
+## 2026-12-17 – Egységes színkezelés, új paletták
+
+- **Színválasztó:** az első gomb egy vászon ikon a munkalap színével – az így színezett doboz a háttér átállításakor is a vászonnal egyezik. Az „Alapértelmezett szín” gomb megszűnt. Szabad szövegnél, vonalnál és csomópontnál az első gomb az **Automatikus szín**, amely a vászonhoz igazodva olvasható.
+- **Keret nélkül:** a színválasztó ilyenkor a szöveg színét állítja, a háttér nem jön vissza tőle. A gomb újbóli megnyomására a háttér a korábbi színével tér vissza, rajta a betűszín újra automatikus. A `/szín` parancs ugyanígy működik.
+- **Az alaptémának két új palettája van** a régi kilenc helyett: **Pasztell** (halvány és élénk színek) és **Mély tónusok** (élénk és mély színek), egyenként 4 szürkével és 20 színnel, a színskála sorrendjében. A megszűnt palettát használó lapok a Pasztellel nyílnak meg.
+- **A munkalap háttere külön vászonszínekből választható;** az alaptémában négy van: Semleges, Meleg papír, Hűvös kék, Zsálya. Egyéni #hexa szín továbbra is megadható.
+- **Blueprint:** a betűszín a doboz színének sötétebb vagy világosabb árnyalata.
+- **Egy munkalapon egy fájl csak egyszer szerepelhet:** a fájldoboz nem klónozható, nem készül belőle példánymásolat, és nem illeszthető be olyan lapra, amelyen már rajta van. Kivágva áthelyezhető, másik lapra másolható. Az MCP `place_file` a meglévő dobozt adja vissza.
+- **MCP:** új színnevek (`azure`, `magenta`, `grass`, `rose`, `peach`, `lavender`…), a `sheet.background` a téma vászonszíneinek nevét várja.
+
 ## 2026-12-17 – Szerkesztő: Tulajdonságok panel, új fájl, automatikus betűszín
 
 - **Tulajdonságok panel minden objektumhoz,** a helyi menü legalsó sorának első gombjával: azonosító, fájlnév, hely, méret és a többi adat. Ide kerültek a címkék, a link létrehozása és törlése, a Publikus kapcsoló, a link másolása, a betűszín és a keret vastagsága; a helyi menüből ezek eltűntek.

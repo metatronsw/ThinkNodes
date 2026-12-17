@@ -6,10 +6,14 @@
 |---|---|
 | `version`, `id`, `name` | Formátumverzió (1), stabil témaazonosító, megjelenített név. |
 | `modes` | `["light","dark"]`, vagy egyetlen támogatott mód. Az első az export alapértelmezése kliensmód hiányában. Elhagyható: ilyenkor `light`, és ha bármelyik színnek van `dark` változata, `dark` is. Egymódú témánál (pl. Blueprint, NCurses: `["dark"]`) a szerkesztő felülete (fejléc, panelek, gombok) is ezt a módot kapja, az oldal világos / sötét beállításától függetlenül. |
-| `palettes[]` | Minden paletta saját integer ID-t, nevet és 16–64 színt kap. Az ID-k a témán belül egyediek. |
-| `colors[]` | Egyedi ID 0–63 között, fantázianév és legalább egy hatjegyű `light` vagy `dark` HEX. Egyetlen változat mindkét módban használható. |
+| `canvases[]` | A vászon (munkalap-háttér) választható színei, a palettától külön: ID 0–15, név, `light` és / vagy `dark`. A 0. kötelező, ez az alap. A munkalap `background` mezője az ID-t (vagy `#rrggbb`-t) tárolja. Egy paletta saját `canvases` listát adhat a témáé helyett (pl. NCurses: palettánként más asztal). |
+| `palettes[]` | Minden paletta saját integer ID-t, nevet és 12–64 színt kap. Az ID-k a témán belül egyediek. |
+| `colors[]` | Egyedi ID 1–63 között, fantázianév és legalább egy hatjegyű `light` vagy `dark` HEX. Egyetlen változat mindkét módban használható. A színválasztó a fájl sorrendjében mutatja őket. |
+| `aliases` | A palettából hiányzó szín-ID → a helyette használt szín, pl. `{"13": 16}`. |
 
-A 0–15 ID minden palettában kötelező. Az első nyolc sorrendben a lap, tinta, felület, körvonal, kiemelés, majd három hangsúlyszín szerepét kapják. A 8–15 ID további nyolc választható színt ad. A 16–63 ID szabad. A név és a sorrend változhat. Új palettában hiányzó opcionális ID esetén a mező szerepszíne jelenik meg, az eredeti ID a dokumentumban marad.
+A színek felépítésének és sorrendjének irányelve (4 szürke + 20 szín) a [DESIGN.md](../../DESIGN.md)-ben van.
+
+Az 1–7 ID minden palettában kötelező: 1 tinta, 2 alap dobozszín, 3 vonal, 4 kiemelés, 5–7 hangsúlyszínek. A többi szabad, de az ID jelentse minden palettában ugyanazt az árnyalatot. A **0. szín** dobozon a munkalap mostani vászonszínét jelenti, a palettában nem szerepel. Ha egy ID se a palettában, se az `aliases` listában nincs, a mező szerepszíne jelenik meg, az eredeti ID a dokumentumban marad.
 
 ## Grafika
 
@@ -17,9 +21,9 @@ A `graphics` opcionális. A `glow` (0–24 px) és a `selection` (0–7 szín-ID
 
 Az esti (`dark`) szín bárhol elhagyható. Ilyenkor sötét módban a nappali szín látszik; ha egy palettának egyetlen esti színe sincs, a vászon sötét módban is teljesen nappali marad (a színek és a fényeffektek is).
 
-A ThinkDefault négy palettája: Műhely és Botanika (21–21 szín), Radix (37 szín: mind a 31 Radix-színskála 9. fokozata, plusz a lap, tinta, felület, grafit és pasztell szerepszínek) és Catppuccin (26 szín: nappal a Latte, este a Mocha változat; [catppuccin/palette](https://github.com/catppuccin/palette), MIT-licenc). A színválasztó a fájl sorrendjében mutatja a színeket: elöl a semlegesek, utána színkör szerint.
+A ThinkDefault két palettája 24–24 színű: **Pasztell** (1; halvány és élénk színek) és **Mély tónusok** (10; élénk és mély színek). Az ID-k a két palettában ugyanazt az árnyalatot jelölik. Négy vászonszíne: Semleges, Meleg papír, Hűvös kék, Zsálya. Az élénk színek a [Radix Colors](https://www.radix-ui.com/colors/docs/palette-composition/scales) 3.0.0 skáláiból valók, az esti változatok OKLCH-térben, azonos világosságon készültek.
 
-A ThinkDefault paletták világos és sötét értékei a [Radix Colors](https://www.radix-ui.com/colors/docs/palette-composition/scales) 3.0.0 színskáláiból származnak.
+Az `ink` az automatikus betűszín módja kitöltött dobozon: `contrast` (alap) a téma tintájának jobban olvasható változata, `tonal` a doboz színének sötétebb vagy világosabb árnyalata (Blueprint).
 
 ## Vonalvastagság
 
@@ -76,13 +80,11 @@ A képernyő alján két gombsor áll: bal alul a vászon eszköztára, jobb alu
 
 Keret nélküli csoportnak nincs lekerekítése, és 3 px belső ráhagyása van (`--bar-pad`): a vízszintesen görgethető csoport lekerekítése levágta a szélső gombok sarkát. Kerettel rajzolt csoportnál a téma `--bar-pad: 0px`-et ad, a helyet a keret belső margója adja. A szabályok az `app.css` „Alsó gombsorok” megjegyzésénél vannak; új témánál a két sort csak együtt szabad megváltoztatni.
 
-## Halk paletták (a megszűnt Minimalist téma)
+## Megszűnt téma és paletták
 
-A Minimalist téma (id 7) 2026-12-14-én megszűnt; öt palettája (Kő, Fjord, Pasztell, Föld, Grafit) a ThinkDefault 5–9. palettája lett. A régi lap megnyitáskor a ThinkDefault témát és a palettája megfelelőjét kapja (`Themes.retired`, `repairAppearance`), a színei nem változnak; a 7-es azonosító új témának nem adható ki.
+A Minimalist téma (id 7) és a ThinkDefault 2–9. palettája 2026-12-17-én végleg megszűnt; ezek a lapok az alaptéma első palettájával nyílnak meg. Megszűnt téma vagy paletta azonosítója újnak nem adható ki.
 
-A paletták 21–21 színből állnak, OKLCH-térben: 0 lap, 1 tinta, 2 felület (a vászonnál egy fokkal világosabb kártya), 3 vonal; 4–12 kilenc közép-tónusú szín (világosban egy fokkal mélyebb); 13–20 nyolc halvány (világos) / mély (sötét) kitöltésszín. A világos és a sötét mód fényereje és kontrasztja hasonló: a vászon tört fehér, illetve grafit, a szöveg kontrasztja mindkettőben kb. 9,3–10:1. A színek szerepe a 4. sorszámtól eltér a ThinkDefault többi palettájától (ott pl. 9 halványkék, 10 halványzöld, itt 9 és 10 közép-tónusú szín): palettaváltáskor a doboz más árnyalatcsaládba kerülhet.
-
-A téma keret nélküli dobozrajza (`frame.kind: "none"`) a témaleírásban megmaradt, de jelenleg egy beépített téma sem használja.
+A keret nélküli dobozrajz (`frame.kind: "none"`) a témaleírásban megmaradt, de jelenleg egy beépített téma sem használja.
 
 ## NCurses
 
@@ -98,7 +100,7 @@ Az `effects: "liquid"` gazdagabb megjelenést kapcsol be: áttetsző dobozfelül
 
 A dobozok mögötti tartalom valódi elmosása nem lehetséges: a Safari az SVG-n belül (elemen és `foreignObject`-ben is) figyelmen kívül hagyja a `backdrop-filter`-t. Valódi elmosást a HTML-panelek és menük kapnak.
 
-A Liquid Glass téma öt palettája 21 színből áll: 0–3 lap, tinta, üveg, grafit; 4–7 és 11–15 élénk színek; 8 köd; 9–10 és 16–20 halvány felületszínek. A színek OKLCH-térben, azonos világosságon és telítettségen készültek, ezért egymással és a többi palettával is összeillenek.
+A Liquid Glass téma öt palettája 20 színből és egy vászonszínből áll: 1–3 tinta, üveg, grafit; 4–7 és 11–15 élénk színek; 8 köd; 9–10 és 16–20 halvány felületszínek. A színek OKLCH-térben, azonos világosságon és telítettségen készültek, ezért egymással és a többi palettával is összeillenek.
 
 A `box` a standard dobozalak, a `line` a standard vonaltípus. A támogatott értékek a sémában szerepelnek. Sokszögű dobozhoz a `contour` 3–32 konvex csúcspontot fogad, képernyőkoordináták szerint az óramutató járásával megegyező sorrendben. A középpont legyen a sokszög belsejében. Az x és y egysége a fél szélesség és a fél magasság. Az egyenes vonalhoz a `lineArc` 0 és 0,25 közötti arányt ad meg. A 0,1 érték a végpontok távolságának 10%-ával téríti ki a vonal közepét. A téma saját vonalához a `linePoints` 1–12 köztes töréspontot adhat meg. Az x a kezdőponttól a végpontig mért hányad, az y az arra merőleges eltolás a vonal hosszának arányában. A `junction` lehet ellipse, diamond vagy rectangle. A `junctionSize` az új csomópontok átmérője a vászon egységeiben.
 

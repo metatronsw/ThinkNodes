@@ -1390,7 +1390,7 @@
   },
   "after": {
    "appearance": {
-    "palette": 2,
+    "palette": 10,
     "theme": 1
    },
    "gridStep": 16,
@@ -1475,7 +1475,7 @@
   "patch": {
    "sheet": {
     "appearance": {
-     "palette": 2,
+     "palette": 10,
      "theme": 1
     },
     "gridStep": 16,

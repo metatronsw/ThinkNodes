@@ -65,7 +65,7 @@ legbiztosabban); a felhasználóval az AI a felhasználó nyelvén beszél.
 | `/újravezetés` | – | A Circuit vonalak újravezetése (a kijelöltek, vagy az egész lapé) | – (a szerkesztő vezet) |
 | `/leválasztás` | kötelező: kezdőpont · végpont | A kijelölt vonal végének leválasztása a dobozról |  |
 | `/forma` | kötelező: lekerekített · letört sarkú · levágott sarkú · téglalap · kapszula · csak bal oldalt kerek · … | A kijelölt dobozok formája | edit_sheet |
-| `/szín` | kötelező: ‹palettaszín neve› · ‹paletta neve, sorszáma vagy #rrggbb› | A kijelölt dobozok háttérszíne, vonalaké a színe | edit_sheet |
+| `/szín` | kötelező: ‹palettaszín neve› · ‹paletta neve, sorszáma vagy #rrggbb› | A kijelölt dobozok háttérszíne (Keret nélkül: a szöveg színe), vonalaké a színe | edit_sheet |
 | `/szövegszín` | kötelező: auto · ‹palettaszín neve› · ‹paletta neve, sorszáma vagy #rrggbb› | A kijelölt dobozok betűszíne (magától a dobozhoz illő) | edit_sheet |
 | `/betűméret` | kötelező: auto · ‹10–10000› | A kijelölt dobozok betűmérete | edit_sheet |
 | `/nagybetűs` | be · ki | NAGYBETŰS szöveg a kijelölt dobozokon (be / ki; szó nélkül vált) | edit_sheet |

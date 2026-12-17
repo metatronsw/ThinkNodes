@@ -74,6 +74,10 @@ import VaporTesting
 @Test func themePaletteBoundaries() throws {
     var theme = try #require(Themes.catalog.first { $0.id == 1 })
     theme.modes = ["dark"]
+    // Régi témafájl: külön vászonszínek nélkül a paletta 0. színe a vászon.
+    theme.canvases = nil
+    theme.palettes.removeLast()
+    theme.palettes[0].aliases = nil
     var colors = (0..<64).map { VisualTheme.Color(id: $0, name: "Tinta", light: "#123456", dark: nil) }
     theme.palettes[0].colors = colors
     #expect(theme.valid)
@@ -82,13 +86,77 @@ import VaporTesting
     #expect(sheet.painted(mode: "light", catalog: [theme]).background == "#123456")
     colors[0].light = nil
     colors[0].dark = "#456789"
-    colors.removeLast(48)
+    colors.removeLast(52)
     theme.palettes[0].colors = colors
     #expect(theme.valid)
     #expect(sheet.painted(mode: "light", catalog: [theme]).background == "#456789")
     #expect(sheet.background == "@63")
     theme.palettes[0].colors.removeLast()
     #expect(!theme.valid)
+}
+
+/// DESIGN.md „Színek”: a ThinkDefault két palettája 4 szürke + 20 szín (öt-öt árnyalat világos és sötét sora), külön négy
+/// vászonszínnel; a megszűnt színek és paletták a megmaradtakra esnek vissza.
+@Test func defaultThemePalettesAndCanvases() throws {
+    for theme in Themes.catalog {
+        #expect(theme.valid)
+        for palette in theme.palettes {
+            #expect(!theme.canvases(for: palette).isEmpty && !palette.colors.contains { $0.id == 0 })
+            // Minden színnév (MCP) minden palettában feloldható.
+            #expect((1...26).allSatisfy { palette.color($0) != nil })
+        }
+    }
+    let theme = try #require(Themes.catalog.first { $0.id == 1 })
+    #expect(theme.palettes.map(\.id) == [1, 10] && theme.palettes.allSatisfy { $0.colors.count == 24 })
+    #expect(theme.canvases?.map(\.id) == [0, 1, 2, 3])
+    func luminance(_ color: VisualTheme.Color) -> Double { contrastRatio(color.light ?? "", "#000000") ?? 0 }
+    for palette in theme.palettes {
+        #expect(palette.colors.prefix(4).map(\.id) == [8, 26, 3, 1])
+        // Egymás alatti sorok: ugyanaz az árnyalat világosabb, alatta sötétebb változata.
+        for start in [4, 14] { for i in start..<start + 5 { #expect(luminance(palette.colors[i]) > luminance(palette.colors[i + 5])) } }
+    }
+    var sheet = Worksheet(title: "Vászon")
+    sheet.appearance = Appearance(theme: 1, palette: 1)
+    sheet.background = "@2"
+    sheet.nodes = [Idea(id: "canvas", text: "a", position: Point(x: 0, y: 0), fill: "@0", textColor: "@1"),
+                   Idea(id: "former", text: "b", position: Point(x: 300, y: 0), fill: "@19", textColor: "@1")]
+    let painted = sheet.painted(mode: "light")
+    // A háttér a vászonszínek 2-ese (nem a paletta 2-es színe); a vászonszínű doboz ezt követi.
+    #expect(painted.background == "#f3f7fc" && painted.nodes[0].fill == "#f3f7fc")
+    #expect(painted.nodes[1].fill == theme.palettes[0].color(11)?.light)
+}
+
+/// Automatikus színek: a vonal a vászonhoz igazodik, a Blueprint betűje a doboz színének árnyalata (tonalInk).
+@Test func automaticLineAndTonalTextColors() throws {
+    var sheet = Worksheet(title: "Automatikus")
+    sheet.appearance = Appearance(theme: 1, palette: 1)
+    sheet.edges = [Connection(id: "wire", sourcePoint: Point(x: 0, y: 0), target: ConnectionTarget(point: Point(x: 100, y: 0)))]
+    #expect(sheet.painted(mode: "light").edges[0].color == "#60646c")
+    sheet.background = "#50545c"
+    let wire = try #require(sheet.painted(mode: "light").edges[0].color)
+    #expect((contrastRatio(wire, "#50545c") ?? 0) >= 3)
+    var plan = Worksheet(title: "Terv")
+    plan.appearance = Appearance(theme: 3, palette: 1)
+    plan.nodes = [Idea(id: "a", text: "a", position: Point(x: 0, y: 0), fill: "@6", textColor: "@1"),
+                  Idea(id: "b", text: "b", position: Point(x: 300, y: 0), fill: "@6", textColor: "#ff0000"),
+                  Idea(id: "c", text: "c", position: Point(x: 600, y: 0), fill: "@6", backgroundMode: .free, textColor: "@7")]
+    let inks = plan.painted(mode: "dark").nodes
+    let ink = try #require(inks[0].labelInk)
+    #expect(ink != "#000000" && ink != "#ffffff" && (contrastRatio(ink, inks[0].fill) ?? 0) >= 4.5)
+    // Kézi szín és a Keret nélküli szöveg választott színe változatlan.
+    #expect(inks[1].labelInk == nil && inks[2].labelInk == nil)
+    // A vászonszínű doboz kerete minden témában és módban elválik a vászontól.
+    for theme in Themes.catalog {
+        var board = Worksheet(title: "Vászonszín")
+        board.appearance = Appearance(theme: theme.id, palette: theme.palettes[0].id)
+        board.nodes = [Idea(id: "a", text: "a", position: Point(x: 0, y: 0), fill: "@0")]
+        for mode in ["light", "dark"] {
+            let node = board.painted(mode: mode).nodes[0]
+            let border = node.surfaceBorder ?? (theme.graphics?.frame?.color == "fill" ? node.fill : node.border)
+            #expect((contrastRatio(border, node.fill) ?? 0) >= 1.5, "\(theme.name) \(mode)")
+        }
+    }
+    #expect(tonalInk("#ffffff") == "#6b6b6b" || (contrastRatio(tonalInk("#ffffff") ?? "", "#ffffff") ?? 0) >= 6)
 }
 
 @Test func themeChangesPreserveLiteralColorsOnDisk() throws {
@@ -144,7 +212,7 @@ import VaporTesting
 @Test func liquidGlassTheme() throws {
     let theme = try #require(Themes.catalog.first { $0.name == "Liquid Glass" })
     let colorCounts = theme.palettes.map(\.colors.count)
-    #expect(theme.valid && colorCounts == [21, 21, 21, 21, 21])
+    #expect(theme.valid && colorCounts == [20, 20, 20, 20, 20])
     var sheet = Worksheet(title: "Liquid")
     sheet.background = "@0"
     sheet.appearance = Appearance(theme: theme.id, palette: 2)
@@ -158,19 +226,17 @@ import VaporTesting
     #expect(!boardSVG(sheet, mode: "dark").contains("fx-"))
 }
 
-/// A megszűnt Minimalist téma (7) öt palettája a ThinkDefault 5–9. palettája; a régi lap megnyitáskor az alaptémát és a
-/// palettája megfelelőjét kapja, így a színei nem változnak (Theme.swift Themes.retired, repairAppearance).
-@Test func retiredMinimalistPalettesLiveInDefaultTheme() throws {
+/// A megszűnt Minimalist téma (7) és a ThinkDefault megszűnt palettái (2–9): a régi lap megnyitáskor az alaptéma első
+/// palettáját kapja (Theme.swift repairAppearance).
+@Test func retiredThemesAndPalettesFallBackToTheDefault() throws {
     #expect(!Themes.catalog.contains { $0.id == 7 || $0.name == "Minimalist" })
     let theme = try #require(Themes.catalog.first { $0.id == 1 })
-    #expect(theme.valid && theme.palettes.filter { (5...9).contains($0.id) }.map(\.name) == ["Kő", "Fjord", "Pasztell", "Föld", "Grafit"])
-    #expect(theme.palettes.filter { (5...9).contains($0.id) }.allSatisfy { $0.colors.count >= 21 && $0.hasDark })
+    #expect(theme.valid && !theme.palettes.contains { (2...9).contains($0.id) })
     var sheet = Worksheet(title: "Régi Minimalist")
     sheet.appearance = Appearance(theme: 7, palette: 2)
     sheet.repairAppearance()
-    #expect(sheet.appearance == Appearance(theme: 1, palette: 6))
-    // Ismeretlen paletta a megszűnt témában: az alaptéma első palettája.
-    sheet.appearance = Appearance(theme: 7, palette: 42)
+    #expect(sheet.appearance == Appearance(theme: 1, palette: 1))
+    sheet.appearance = Appearance(theme: 1, palette: 6)
     sheet.repairAppearance()
     #expect(sheet.appearance == Appearance(theme: 1, palette: 1))
     // A keret fajtája csak "outline" vagy "none" lehet.
@@ -236,8 +302,8 @@ import VaporTesting
                    Idea(id: "free", text: "Szabad", position: Point(x: 600, y: 0), fill: "@13", backgroundMode: .free, textColor: "@2")]
     let light = sheet.painted(mode: "light")
     #expect(light.nodes[0].labelInk == ink(1, "light"))
-    // A Keret nélküli doboz felülete a vászon: rajta a világos szín sem olvasható, a sötét tinta jön.
-    #expect(light.nodes[1].labelInk == nil && light.nodes[2].labelInk == ink(1, "light"))
+    // (a Keret nélküli szöveg választott színe viszont pontosan a választott).
+    #expect(light.nodes[1].labelInk == nil && light.nodes[2].labelInk == nil)
     #expect(boardSVG(sheet, mode: "light").contains(##"fill="\##(ink(1, "light") ?? "")""##))
     // Kézi szín: rosszul olvashatóan is az marad, ami meg van adva; az MCP ellenőrzése (manualInks: false) megtalálja.
     sheet.nodes[0].textColor = "#ffffff"

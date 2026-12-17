@@ -83,9 +83,8 @@ Jelölés – minden tétel ezzel kezdődik:
 - A befogó konténernek csak a felülete lesz félig átlátszó (a szövege és a saját tartalma nem); szabadkézi (WhiteBoard) és NCurses témában a befogás jelzése a sima szaggatott keret, a téma saját rajza nélkül (eddig is így volt).
 
 ### Minimalist téma megszűnt, konténer kerete (2026-12-14)
-- Az alaptémába átvett öt paletta (Kő, Fjord, Pasztell, Föld, Grafit) színsorszámai a 4.-től más szerepűek, mint a többi palettán (döntés 2026-12-14: így marad); az MCP színnevei (`blue`, `green`, `yellow`…) ezeken a palettákon ezért nem a nevüknek megfelelő színt adják – az MCP-leírásban jelezni kell, vagy palettánként külön névtábla kell.
 * A téma keret nélküli dobozrajza (`graphics.frame.kind: "none"`, editor.js `themeFrameless`, Swift `frame.hidden`) a Minimalist megszűnésével egy témában sincs használatban – maradjon lehetőségként, vagy törlendő?
-- A ThinkDemo `themes/minimalist` bemutatólapja megnyitáskor az alaptémára vált (Kő paletta): a lap címe és szövege még a megszűnt témáról szól.
+- A ThinkDemo `themes/minimalist` bemutatólapja megnyitáskor az alaptémára vált (Pasztell paletta): a lap címe és szövege még a megszűnt témáról szól.
 - A Swift-tesztek (módosítva: `RenderingTests`, `ThemeTests`, `McpTests`) és a `gestures.mjs` a változások után nem futottak (kérésre elhalasztva, további átírások jönnek).
 - A zárolt konténer megszűnése (2026-12-14) után a `Tests/Editor/gestures.mjs` 1296. sor körüli része („Tartalom rögzítése” gomb, `data-locked-outline`) biztosan hibás – a tesztek javításakor ki kell venni; a Swift-tesztekből a zárolt részek kikerültek (a célzott tesztek lefutottak).
 
@@ -182,3 +181,7 @@ Használati logika, érthetőség:
 + Távoli nézetben új csomópont kivágott egy másik vonalrészletet (Safari): automatikus próbával nem sikerült előidézni (a WebDriver képe előtt a lap újrafestődik). A feltételezett ok, a létrehozáskor megnyíló szövegmező megszűnt; valódi Safariban szemmel ellenőrizendő.
 - Másolás és beillesztés két külön projekt lapjai között (a fájl másolatával) és Windows / Chrome alatt nincs kipróbálva.
 - A fájlnév, a képaláírás és a vonalfelirat új szerkesztőmezője világos témában és szöveges képernyőn (NCurses) böngészőben nincs megnézve.
+
+### Színkezelés, fájldobozok (2026-12-17)
+- Az új paletták és a színválasztó Safariban nincs megnézve (Chrome-ban az automatikus próba rendben; szemmel nincs átnézve: Liquid Glass sötét, WhiteBoard sötét, Blueprint és NCurses világos mód).
+- A fájldoboz tiltott klónozása, a tiltó kurzor és az ismételt beillesztés üzenete böngészőben nincs kipróbálva, csak automatikus teszttel.

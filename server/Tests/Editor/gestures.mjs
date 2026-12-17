@@ -923,6 +923,30 @@ await step("Másolás, kivágás, beillesztés", async () => {
   send("paste", cut); await tick(); await tick(); await save(); await tick();
   assert.equal(sheet.nodes.length, start.nodes.length + 1);
   send("cut", clipboard()); await save();
+  // Egy munkalapon egy fájl csak egyszer szerepelhet: másik lapról beilleszthető, másodszor nem; nem klónozható, nem példány.
+  const foreign = clipboard(), origin = JSON.parse(box.data[objects]);
+  foreign.setData(objects, JSON.stringify({...origin, path: origin.path + "/masik-lap", edges: [],
+    nodes: [{...origin.nodes[0], id: "idegen", type: "text", text: "", file: {asset: "egyszeri.md", filename: "egyszeri.md", source: "masik"}}]}));
+  send("paste", foreign); await tick(); await tick(); await save(); await tick();
+  assert.equal(sheet.nodes.length, start.nodes.length + 1);
+  const fileBox = sheet.nodes.at(-1);
+  assert.equal(fileBox.file?.filename, "egyszeri.md");
+  send("paste", foreign); await tick(); await tick(); await save(); await tick();
+  assert.equal(sheet.nodes.length, start.nodes.length + 1, "ugyanaz a fájl másodszor nem illeszthető be");
+  await properties(fileBox.id);
+  assert.equal(await findTool("Példánymásolat"), undefined, "fájldobozból nem készül példány");
+  for (const shiftKey of [false, true]) {
+    const at = fileBox.position;
+    await drag(graphic(fileBox.id), at.x, at.y, at.x + 60, at.y + 50, {altKey: true, shiftKey}, true); await save();
+    assert.equal(sheet.nodes.length, start.nodes.length + 1, "a fájldoboz nem klónozható");
+  }
+  await properties(fileBox.id);
+  const moved = clipboard();
+  send("cut", moved); await save();
+  assert.equal(sheet.nodes.length, start.nodes.length);
+  send("paste", moved); await tick(); await tick(); await save(); await tick();
+  assert.equal(sheet.nodes.length, start.nodes.length + 1, "kivágás után visszailleszthető");
+  send("cut", clipboard()); await save();
   // Sérült vagy idegen tartalom nem objektum.
   const broken = clipboard(); broken.setData(objects, '{"nodes":[{"id":1}],"edges":[]}');
   assert.ok(!send("paste", broken));
@@ -1721,8 +1745,17 @@ await step("Szín, animáció, háttér", async () => {
   assert.equal(button("Áttetsző"), undefined);
   await press("Keret nélkül"); await save();
   assert.equal(model("outside").backgroundMode, "free");
-  assert.equal(prop("aria-label", "Háttér színválasztó").props.disabled, false);
-  assert.ok(prop("class", "palette-tile transparent-swatch", prop("aria-label", "Háttér színválasztó")));
+  // Keret nélkül a színválasztó a szöveg színe: a háttér nem jön vissza, a kitöltés színe megmarad.
+  assert.equal(prop("aria-label", "Háttér színválasztó"), undefined);
+  const hiddenFill = model("outside").fill;
+  prop("aria-label", "Szöveg színválasztó").props.onClick(); await tick();
+  assert.ok(prop("aria-label", "Automatikus szín"));
+  assert.equal(prop("aria-label", "A vászon színe"), undefined);
+  prop("aria-label", "Korall").props.onClick(); await save();
+  assert.deepEqual([model("outside").backgroundMode, model("outside").textColor, model("outside").fill], ["free", 7, hiddenFill]);
+  prop("aria-label", "Automatikus szín").props.onClick(); await save();
+  assert.equal(model("outside").textColor, 1);
+  prop("aria-label", "Korall").props.onClick(); await save();
   // Keret nélküli doboz: kijelölve (itt az) a kijelölés kerete látszik rajta (4 vastag, a vászontól elütő színnel),
   // külön jelölő elem nélkül; a kitöltése nincs.
   assert.match(prop("pointer-events", "fill", graphic("outside")).props.stroke, /^#[0-9a-f]{6}$/);
@@ -1732,15 +1765,21 @@ await step("Szín, animáció, háttér", async () => {
   assert.equal(find(n => n.tag === "clipPath", graphic("outside")), undefined);
   await press("Keret nélkül"); await save();
   assert.equal(model("outside").backgroundMode, undefined);
+  // Háttérrel a betűszín újra automatikus, a háttér a korábbi színű.
+  assert.deepEqual([model("outside").textColor, model("outside").fill], [1, hiddenFill]);
   assert.equal((await findTool("Keret nélkül")).props["aria-pressed"], false);
-  // A vászonszín (a munkalap háttérszíne, rács nélkül) a paletta 0. színe, minden dobozon választható.
+  // A vászonszín (a munkalap háttérszíne, rács nélkül) az első gomb, minden dobozon választható; utána 24 szín: öt
+  // oszlopban öt teljes sor (DESIGN.md).
   const backgroundPicker = () => prop("aria-label", "Háttér színválasztó");
   const ownFill = model("outside").fill;
   if (!backgroundPicker().props["aria-expanded"]) backgroundPicker().props.onClick();
   await tick();
   const swatches = () => find(n => n.props?.class?.includes?.("color-tools"), backgroundPicker().parent);
-  assert.equal(prop("class", "canvas-swatch", swatches()), swatches().children.filter(n => n.tag === "button")[1]);
-  prop("class", "canvas-swatch", swatches()).props.onClick(); await save();
+  const choices = swatches().children.filter(n => n.tag === "button");
+  assert.equal(prop("aria-label", "A vászon színe", swatches()), choices[0]);
+  assert.equal(choices.length, 25);
+  assert.equal(prop("aria-label", "Alapértelmezett szín"), undefined);
+  choices[0].props.onClick(); await save();
   assert.equal(model("outside").fill, 0);
   assert.equal(model("outside").backgroundMode, undefined);
   const canvasSurface = prop("class", "node-surface", graphic("outside"));
@@ -2801,21 +2840,29 @@ await step("Téma, paletta, sötét mód", async () => {
   assert.equal(themedGeometry({type: "sCurve", sourcePoint: from, target: {point: curveEnd}}, () => undefined).path(from, curveEnd),
     "M 0 0 C 100 0 100 80 200 80");
   await chooseAppearance("Téma", "1");
-  await chooseAppearance("Paletta", "2");
-  assert.equal(prop("class", "canvas-area").props.style.background, "#171918");
+  await chooseAppearance("Paletta", "10");
+  assert.equal(prop("class", "canvas-area").props.style.background, "#18191b");
   await chooseAppearance("Paletta", "1");
   document.documentElement.dataset.display = "light";
   listeners["thinknodes-display"](); await tick();
   assert.equal(prop("class", "canvas-area").props.style.background, "#f9f9fb");
   prop("aria-label", "Munkalap háttérszíne színválasztó", appearancePanel()).props.onClick();
   await tick();
-  prop("aria-label", "Felület", appearancePanel()).props.onClick();
+  // A háttér a téma vászonszínei közül választható (a paletta színei nem).
+  assert.equal(prop("aria-label", "Korall", appearancePanel()), undefined);
+  prop("aria-label", "Hűvös kék", appearancePanel()).props.onClick();
   await tick();
-  assert.equal(prop("class", "canvas-area").props.style.background, "#e6f4fe");
-  prop("aria-label", "Alapértelmezett szín", appearancePanel()).props.onClick();
+  assert.equal(prop("class", "canvas-area").props.style.background, "#f3f7fc");
+  prop("aria-label", "Semleges", appearancePanel()).props.onClick();
   await tick();
   assert.equal(prop("class", "canvas-area").props.style.background, "#f9f9fb");
-  prop("aria-label", "Felület", appearancePanel()).props.onClick();
+  prop("aria-label", "Hűvös kék", appearancePanel()).props.onClick();
+  await tick();
+  // Más témában nincs 2-es vászonszín: az alap vászonszín jön, nem a paletta 2-es színe.
+  await chooseAppearance("Téma", "3");
+  assert.equal(prop("class", "canvas-area").props.style.background, "#14273a");
+  await chooseAppearance("Téma", "1");
+  prop("aria-label", "Hűvös kék", appearancePanel()).props.onClick();
   await save();
   assert.deepEqual(sheet.appearance, {theme:1, palette:1});
   assert.equal(sheet.background, 2);

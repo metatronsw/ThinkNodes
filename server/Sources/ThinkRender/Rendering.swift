@@ -1282,7 +1282,7 @@ private func darkBackground(_ board: Worksheet) -> Bool {
 /// fényfoltja (a paletta 4., 5. és 7. színe) és a ping glow-szűrője.
 private func liquidAccent(_ board: Worksheet, _ id: Int) -> String {
     let palette = Themes.catalog.first { $0.id == board.appearance?.theme }?.palettes.first { $0.id == board.appearance?.palette }
-    let color = palette?.colors.first { $0.id == id }
+    let color = palette?.color(id)
     return (darkBackground(board) ? color?.dark ?? color?.light : color?.light ?? color?.dark) ?? "#5b8cff"
 }
 
@@ -1391,8 +1391,10 @@ package func boxFillOpacity(_ node: Idea, _ graphics: VisualTheme.Graphics?) -> 
 package func labelInk(_ node: Idea, stored: String? = nil, background: String, under: String? = nil, graphics: VisualTheme.Graphics?, candidates: [String]) -> String? {
     guard (node.type == "box" && !node.fillsWithPreview) || (node.file != nil && !node.isImage) || node.type == "chart" else { return nil }
     let automatic = stored == "@1" || stored?.lowercased() == "#182335"
-    if !automatic, stored?.hasPrefix("#") == true { return nil }
+    // Kézzel megadott #rrggbb, vagy Keret nélküli dobozon bármilyen választott szín: pontosan úgy látszik.
+    if !automatic, let stored, stored.hasPrefix("#") || node.resolvedBackgroundMode == .free { return nil }
     let surface = visibleBoxSurface(node, background: background, under: under ?? background, graphics: graphics)
+    if automatic, graphics?.ink == "tonal", node.resolvedBackgroundMode == .solid, node.paperInk == nil { return tonalInk(surface) }
     guard let current = contrastRatio(node.textColor, surface), current < (automatic ? automaticTextContrast : minimumTextContrast) else { return nil }
     let best = candidates.compactMap { color in contrastRatio(color, surface).map { (color, $0) } }.max { $0.1 < $1.1 }
     return best.flatMap { $0.1 > current ? $0.0 : nil }
@@ -1406,6 +1408,24 @@ package func visibleBoxSurface(_ node: Idea, background: String, under: String, 
     case .free: return under
     default: return blendedColor(node.fill, over: under, alpha: boxFillOpacity(node, graphics)) ?? node.fill
     }
+}
+
+/// A doboz színével azonos árnyalatú, sötétebb vagy világosabb betűszín (graphics.ink = "tonal", editor.js tonalInk): a
+/// felület színe feketével (világos felületen), illetve fehérrel keverve, amíg a kontraszt el nem éri a 6:1-et.
+package func tonalInk(_ surface: String) -> String? {
+    guard let dark = contrastRatio("#000000", surface), let light = contrastRatio("#ffffff", surface) else { return nil }
+    let target = dark >= light ? "#000000" : "#ffffff"
+    for step in 10..<20 {
+        if let ink = blendedColor(target, over: surface, alpha: Double(step) / 20), (contrastRatio(ink, surface) ?? 0) >= 6 { return ink }
+    }
+    return target
+}
+
+/// Az automatikus vonalszín (editor.js automaticWire): a téma vonalszíne, ha a vásznon legalább 2:1 a kontrasztja, különben
+/// a jelöltek (a vonalszín és a tinta nappali / esti változata) közül a legjobban látható.
+package func wireInk(_ color: String, background: String, candidates: [String]) -> String {
+    guard let current = contrastRatio(color, background), current < 2 else { return color }
+    return canvasInk(background: background, candidates: candidates) ?? color
 }
 
 /// A vászon előtt álló szöveg színe (editor.js canvasInk): a jelöltek (a téma tintájának nappali és esti változata) közül
@@ -1552,7 +1572,7 @@ private func boxSurface(_ node: Idea, geometry: String, graphics: VisualTheme.Gr
     // Szövegfájl- és táblázatdoboz kerete kikapcsolható (frame: false).
     // A téma kerete is elhagyható (graphics.frame.kind "none").
     let frameless = node.type == "preview" || frame?.hidden == true
-    let stroke = frameless ? "none" : image ? "none" : themed ? escaped(node.fill) : glass ? "url(#glass-rim)" : liquid ? "url(#fx-rim)" : escaped(node.border)
+    let stroke = frameless ? "none" : image ? "none" : themed ? escaped(node.surfaceBorder ?? node.fill) : glass ? "url(#glass-rim)" : liquid ? "url(#fx-rim)" : escaped(node.border)
     let width = frameWidth == 1.6 ? "1.6" : number(frameWidth)
     // Számított érték (Swift-forrás, `computed`): szaggatott keret (editor.js boxShape).
     let dash = node.computed == true ? " stroke-dasharray=\"7 5\"" : ""

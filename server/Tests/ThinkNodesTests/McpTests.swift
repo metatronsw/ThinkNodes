@@ -333,7 +333,7 @@ private struct McpWorld {
     let folder = try #require(try await tool(browser, project: key, token: write, "create_folder", ["parent": "", "name": "Növények"])["path"] as? String)
     verify(folder == key + "/novenyek")
     let created = try await tool(browser, project: key, token: write, "create_sheet", [
-        "folder": folder, "title": "Fotoszintézis", "description": "AI által készített lap.", "layout": "right", "theme": "ThinkDefault", "palette": "fjord",
+        "folder": folder, "title": "Fotoszintézis", "description": "AI által készített lap.", "layout": "right", "theme": "ThinkDefault", "palette": "mely tonusok",
         "nodes": [["id": "a", "text": "**Fotoszintézis**"], ["id": "b", "text": "Fényszakasz", "parent": "a"],
                   ["id": "c", "text": "Calvin-ciklus", "parent": "a", "color": "green"]],
         "links": [["from": "b", "to": "c", "label": "ATP, NADPH"]]
@@ -344,7 +344,7 @@ private struct McpWorld {
     verify((created["url"] as? String)?.contains("/\(key)/novenyek/") == true)
     let saved = try load(sheetPath)
     verify(saved.title == "Fotoszintézis" && saved.creator == "Anna" && saved.nodes.count == 3 && saved.text == "AI által készített lap.")
-    verify(saved.appearance == Appearance(theme: 1, palette: 6))
+    verify(saved.appearance == Appearance(theme: 1, palette: 10))
 
     // Olvasás (a csak olvasó tokennel is), tallózás a gyökérből.
     let outline = try await tool(browser, project: key, token: read, "read_sheet", ["path": sheetPath])
@@ -430,6 +430,14 @@ private struct McpWorld {
     verify(current.text == "Átírt leírás" && current.background == "#101820" && current.appearance == Appearance(theme: 4, palette: 2))
     verify(((try await tool(browser, project: key, token: write, "edit_sheet", ["path": sheetPath, "sheet": ["theme": "Neon"]]))["error"] as? String)?.contains("Blueprint") == true)
     verify(((try await tool(browser, project: key, token: write, "edit_sheet", ["path": sheetPath, "sheet": ["palette": "Kő"]]))["error"] as? String)?.contains("Aurora") == true)
+    // A háttér a téma vászonszíne név szerint; palettaszín neve nem jó, más témára váltva az alap jön vissza.
+    let sky = try await tool(browser, project: key, token: write, "edit_sheet", ["path": sheetPath, "sheet": ["theme": "ThinkDefault", "palette": "Pasztell", "background": "huvos kek"]])
+    verify(sky["error"] == nil)
+    verify(try load(sheetPath).background == "@2")
+    verify((try await tool(browser, project: key, token: read, "read_sheet", ["path": sheetPath, "detail": true]))["background"] as? String == "Hűvös kék")
+    verify(((try await tool(browser, project: key, token: write, "edit_sheet", ["path": sheetPath, "sheet": ["background": "red"]]))["error"] as? String)?.contains("Zsálya") == true)
+    _ = try await tool(browser, project: key, token: write, "edit_sheet", ["path": sheetPath, "sheet": ["theme": "Liquid Glass", "palette": "Aurora"]])
+    verify(try load(sheetPath).background == nil)
     let third = try #require(current.nodes.first { $0.id != anchor && $0.id != second && !$0.isJunction }?.id)
     verify(((try await tool(browser, project: key, token: write, "edit_sheet", ["path": sheetPath, "add_links": [["from": third, "to": anchor, "style": "thick", "line": "curve"]]]))["updated"] as? Int) == 1)
     verify(try load(sheetPath).edges.contains { $0.source == third && $0.target.node == anchor && $0.appearance == .plain && $0.size == 3 && $0.type == .sCurve })
@@ -760,6 +768,10 @@ private struct McpShop {
     let shared = try await tool(browser, project: key, token: token, "place_file", ["path": gallery, "filename": "ketto.png", "from": ""])
     let reference = try #require(try load(gallery).nodes.first { $0.id == shared["box"] as? String })
     verify(reference.file?.source == "" && reference.type == "image" && !exists("galeria/ketto.png"))
+    // Egy munkalapon egy fájlnak egy doboza van: a második hívás a meglévőt adja vissza.
+    let repeated = try await tool(browser, project: key, token: token, "place_file", ["path": gallery, "filename": "ketto.png", "from": ""])
+    verify(repeated["note"] != nil && repeated["box"] as? String == reference.id)
+    verify(try load(gallery).nodes.filter { $0.file != nil }.count == 1)
     verify((try await tool(browser, project: key, token: token, "read_sheet", ["path": gallery, "detail": true])["nodes"] as? [[String: Any]])?.contains { $0["file_from"] as? String == key } == true)
     }
 

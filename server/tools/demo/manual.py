@@ -160,7 +160,7 @@ def hotkeys_page(folder):
 def build(p):
     spec = json.load(open(os.path.join(HERE, "manual-spec.json"), encoding="utf-8"))
     folder = p.folder("manual", "Manual")
-    index = folder.sheet("manual", "Manual – kezelési útmutató", theme=1, palette=3)
+    index = folder.sheet("manual", "Manual – kezelési útmutató", theme=1, palette=10)
     p.main["manual"] = "manual"
     pages = []
     for page in spec["pages"]:

@@ -375,7 +375,7 @@ extension McpServer {
         let was = Dictionary(current.nodes.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         // Új doboznál csak a megadott (az alapértelmezett @1-től eltérő) szín számít: a téma saját tintáját is cserélheti a
         // rajz, az nem az AI választása.
-        let changed = Set(sheet.nodes.filter { $0.type == "box" && $0.textColor != (was[$0.id]?.textColor ?? "@1") }.map(\.id))
+        let changed = Set(sheet.nodes.filter { $0.type == "box" && $0.textColor != "@1" && $0.textColor != (was[$0.id]?.textColor ?? "@1") }.map(\.id))
         guard !changed.isEmpty else { return [] }
         var found = Set<String>()
         for mode in ["light", "dark"] {

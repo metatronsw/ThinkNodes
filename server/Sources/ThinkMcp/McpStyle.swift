@@ -29,7 +29,8 @@ extension Outline {
 
     /// A tárolt szín neve az AI-nak (a paletta neve, különben a tárolt érték).
     static func colorName(_ stored: String) -> String {
-        if stored.hasPrefix("@"), let id = Int(stored.dropFirst()), let name = colors.filter({ $0.value == id && $0.key != "default" }).keys.sorted().first { return name }
+        if stored.hasPrefix("@"), let id = Int(stored.dropFirst()),
+           let name = colors.filter({ $0.value == id && !["default", "purple", "white"].contains($0.key) }).keys.sorted().first ?? formerColors[id] { return name }
         return stored
     }
 }
@@ -417,7 +418,7 @@ struct LineStyle: Equatable {
 enum McpThemes {
     /// A téma neve → egy mondat arról, milyen és mire illik.
     static let notes: [String: String] = [
-        "ThinkDefault": "the default: clean, friendly rounded boxes on a light canvas; fits anything (its muted palettes Kő, Fjord, Pasztell, Föld, Grafit give a quiet, documentation-like look)",
+        "ThinkDefault": "the default: clean, friendly rounded boxes on a light canvas; fits anything (palette Pasztell: pale and vivid colours; Mély tónusok: vivid and deep colours)",
         "Blueprint": "technical drawing on tracing paper; fits architecture, engineering, system diagrams",
         "Liquid Glass": "translucent glass boxes over soft colour gradients; fits presentations and showcase sheets",
         "WhiteBoard": "hand-drawn marker sketch on a whiteboard; fits brainstorming and the playful layout",
@@ -430,9 +431,40 @@ enum McpThemes {
 
     /// A témák listája az utasításba: név, jellemzés, paletták.
     static func summary(_ catalog: [VisualTheme] = Themes.catalog) -> String {
-        catalog.sorted { $0.id < $1.id }.map { theme in
-            "\"\(theme.name)\"" + (notes[theme.name].map { " – " + $0 } ?? "") + "; palettes: " + theme.palettes.map { "\"\($0.name)\"" }.joined(separator: ", ")
-        }.joined(separator: ". ") + "."
+        func names(_ list: [String]) -> String { list.map { "\"" + $0 + "\"" }.joined(separator: ", ") }
+        let lines: [String] = catalog.sorted { $0.id < $1.id }.map { theme in
+            var line = "\"" + theme.name + "\""
+            if let note = notes[theme.name] { line += " – " + note }
+            line += "; palettes: " + names(theme.palettes.map(\.name))
+            if let canvases = theme.canvases { line += "; canvas colours: " + names(canvases.map(\.name)) }
+            return line
+        }
+        return lines.joined(separator: ". ") + "."
+    }
+
+    private static func canvases(_ appearance: Appearance?, _ catalog: [VisualTheme]) -> [VisualTheme.Color] {
+        let current = appearance ?? Appearance()
+        guard let theme = catalog.first(where: { $0.id == current.theme }),
+              let palette = theme.palettes.first(where: { $0.id == current.palette }) ?? theme.palettes.first else { return [] }
+        return theme.canvases(for: palette)
+    }
+
+    /// A munkalap háttere: a téma egyik vászonszíne (név vagy sorszám) vagy #rrggbb → a tárolt szín.
+    static func canvas(_ raw: String, appearance: Appearance?, _ catalog: [VisualTheme] = Themes.catalog) throws -> String {
+        if raw.range(of: "^#[0-9A-Fa-f]{6}$", options: .regularExpression) != nil { return raw.lowercased() }
+        let list = canvases(appearance, catalog)
+        guard let found = list.first(where: { fold($0.name) == fold(raw) || String($0.id) == raw }) else {
+            throw OutlineError("Unknown canvas colour \"\(raw)\" in sheet.background. The theme's canvas colours: " + list.map { "\"\($0.name)\"" }.joined(separator: ", ") + "; or #rrggbb, or \"default\".")
+        }
+        return "@\(found.id)"
+    }
+
+    static func hasCanvas(_ stored: String, appearance: Appearance?, _ catalog: [VisualTheme] = Themes.catalog) -> Bool {
+        canvases(appearance, catalog).contains { "@\($0.id)" == stored }
+    }
+
+    static func canvasName(_ stored: String, appearance: Appearance?, _ catalog: [VisualTheme] = Themes.catalog) -> String {
+        canvases(appearance, catalog).first { "@\($0.id)" == stored }?.name ?? Outline.colorName(stored)
     }
 
     static func names(_ appearance: Appearance?, _ catalog: [VisualTheme] = Themes.catalog) -> (theme: String, palette: String)? {
@@ -544,7 +576,7 @@ func outlineSummary(_ sheet: Worksheet, textLimit: Int = 2_000, detail: Bool = f
     var result: [String: Any] = ["title": sheet.title, "revision": sheet.revision, "nodes": nodes, "links": links, "grid": sheet.gridSpacing ?? 32]
     if let text = sheet.text, !text.isEmpty { result["description"] = text.count > textLimit ? String(text.prefix(textLimit)) + "…" : text }
     if detail {
-        if let background = sheet.background { result["background"] = Outline.colorName(background) }
+        if let background = sheet.background { result["background"] = McpThemes.canvasName(background, appearance: sheet.appearance) }
         if let names = McpThemes.names(sheet.appearance) { result["theme"] = names.theme; result["palette"] = names.palette }
     }
     return result
@@ -1140,11 +1172,14 @@ struct SheetEdit: Equatable {
         if let settings {
             let old = (sheet.text, sheet.background, sheet.appearance)
             if let description = settings.description { sheet.text = description.isEmpty ? nil : description }
-            if let background = settings.background {
-                sheet.background = background.isEmpty || background.lowercased() == "default" ? nil : try Outline.paint(background, at: "sheet.background")
-            }
             if settings.theme != nil || settings.palette != nil {
                 sheet.appearance = try McpThemes.resolve(theme: settings.theme, palette: settings.palette, current: sheet.appearance)
+                // Ha az új témában nincs ilyen vászonszín, az alap vászonszín jön (editor.js themeSettings).
+                if let stored = sheet.background, stored.hasPrefix("@"), !McpThemes.hasCanvas(stored, appearance: sheet.appearance) { sheet.background = nil }
+            }
+            // A vászonszínek a (most beállított) témáé.
+            if let background = settings.background {
+                sheet.background = background.isEmpty || background.lowercased() == "default" ? nil : try McpThemes.canvas(background, appearance: sheet.appearance)
             }
             if old.0 != sheet.text || old.1 != sheet.background || old.2 != sheet.appearance { updated += 1 }
         }

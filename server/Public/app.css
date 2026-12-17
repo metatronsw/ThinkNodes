@@ -1447,9 +1447,11 @@ img.avatar-photo { border-radius: 50%; object-fit: cover; box-sizing: border-box
 :root[data-display="dark"] .guide-nav a:hover { background-color: var(--control-hover); }
 .color-sample, .color-presets button { width: 32px; height: 32px; padding: 3px; border-radius: 7px; }
 .palette-tile { display: block; width: 100%; height: 100%; border-radius: 4px; }
-.transparent-swatch { background: conic-gradient(#c3cbd7 25%, #fff 0 50%, #c3cbd7 0 75%, #fff 0) 0 0 / 10px 10px; }
+.icon-tile { display: grid; place-items: center; }
+.palette-tile.icon-tile svg { width: 18px; height: 18px; aspect-ratio: auto; }
 .color-tools.color-presets { grid-template-columns: repeat(auto-fill, 32px); gap: 4px; }
-.color-presets button[aria-pressed=true] .palette-tile::after { content: "✓"; color: white; text-shadow: 0 0 3px black; }
+.color-presets button[aria-pressed=true] .icon-tile { outline: 2px solid var(--accent, #304ccc); outline-offset: 1px; }
+.color-presets button[aria-pressed=true] .palette-tile:not(.icon-tile)::after { content: "✓"; color: white; text-shadow: 0 0 3px black; }
 
 .editor-workspace[data-glass] {
   --ink: #282337;
@@ -2223,11 +2225,11 @@ svg text { text-rendering: geometricPrecision; }
 .markdown-field-source { margin: 0; font-size: 12px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
 :root[data-display="dark"] .source-editor { background-color: var(--panel-surface); border-color: var(--line); }
 
-/* Színválasztó: közvetlen szín (rendszer színválasztó + #hex), a 0. szín (vászonszín) jelölése. */
+/* Színválasztó: közvetlen szín (rendszer színválasztó + #hex), az ikonos első gomb (vászonszín, automatikus szín). */
 .color-direct { grid-column: 1 / -1; display: flex; gap: 4px; align-items: center; }
 .color-direct input[type=color] { flex: none; inline-size: 32px; block-size: 32px; padding: 2px; border: 1px solid #bbc8d8; border-radius: 7px; background: white; cursor: pointer; }
 .color-direct .color-hex { flex: 1; min-width: 0; inline-size: 7.5em; block-size: 32px; box-sizing: border-box; padding: 0 6px; font: 13px ui-monospace, SFMono-Regular, Menlo, monospace; }
-.color-presets button.canvas-swatch .palette-tile { box-shadow: inset 0 0 0 1px #8a94a680; }
+.color-presets .icon-tile, .color-sample .icon-tile { box-shadow: inset 0 0 0 1px #8a94a680; }
 
 /* ===== Egységes gombok =====
    Minden gomb (eszköztár, tulajdonságpanel, gyors eszközök, helyi menü, jelenlévők, fejléc) ugyanazokból a változókból

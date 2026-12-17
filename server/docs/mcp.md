@@ -199,6 +199,8 @@ curl -sS -X POST --data-binary @kepek.zip "<upload_url>"
 
 - `browse "<mappa>"`: a mappa fájljai a `files` listában.
 - `place_file`: egy már tárolt fájl dobozként a lapra. `path` a lap, `filename` a fájl neve.
+- **Egy munkalapon egy fájl csak egyszer szerepelhet:** ha már a lapon van, a hívás nem tesz fel újat, a meglévő doboz
+  azonosítóját adja vissza (`box`, `note`).
 - **Másik lap is használhatja:** ha a fájl másik mappában van, a `from` mező adja meg a mappáját (`"projekt"` a projekt
   gyökere). A fájl a helyén marad, a doboz rá hivatkozik; így több lap osztozik egy képen vagy adatfájlon. A
   `read_sheet` ilyenkor a dobozon `file_from` mezőt mutat. Ugyanazon mappa lapjai eleve közös fájlokat használnak.

@@ -57,7 +57,14 @@ package struct VisualTheme: Codable, Sendable, Equatable {
     }
     package struct Palette: Codable, Equatable, Sendable {
         package var id: Int; package var name: String; package var colors: [Color]
+        /// A paletta saját vászonszínei a témáé (`VisualTheme.canvases`) helyett.
+        package var canvases: [Color]? = nil
+        /// A palettából hiányzó szín-ID helyett használt szín („13” → 16): megszűnt szín, vagy amelyet csak más paletta ismer.
+        package var aliases: [String: Int]? = nil
         package init(id: Int, name: String, colors: [Color]) { self.id = id; self.name = name; self.colors = colors }
+        package func color(_ id: Int) -> Color? {
+            colors.first { $0.id == id } ?? aliases?["\(id)"].flatMap { other in colors.first { $0.id == other } }
+        }
         /// Van-e a palettának esti színe; ha nincs, sötét módban is a nappali színek látszanak.
         package var hasDark: Bool { colors.contains { $0.dark != nil } }
     }
@@ -184,6 +191,9 @@ package struct VisualTheme: Codable, Sendable, Equatable {
         /// árnyékos panelek. A csomag stílusai az app.css `[data-effects]` / `[data-terminal]` szabályaiban vannak; téma nélküle nem fizet értük.
         package var effects: String?
         package var motionSpeed: Double?
+        /// Az automatikus betűszín módja kitöltött dobozon (DESIGN.md „Betűszín”): "contrast" (alap) a téma tintájának
+        /// jobban olvasható változata; "tonal" a doboz színének sötétebb vagy világosabb árnyalata (tonalInk).
+        package var ink: String?
         /// A Kiemelés árnyékának átlátszatlansága (sima kitöltött dobozon, 0–1, alap 0,44).
         package var shadowOpacity: Double?
         /// Három betűtípus (CSS font-family): alap, valamint két jól eltérő választható.
@@ -194,15 +204,19 @@ package struct VisualTheme: Codable, Sendable, Equatable {
     package var name: String
     /// A támogatott módok. Elhagyható: ilyenkor "light", és ha bármelyik színnek van esti változata, "dark" is.
     package var modes: [String]
+    /// A vászon (munkalap-háttér) választható színei, a palettától külön; a 0. az alap. A munkalap `background` mezője az
+    /// azonosítójukat tárolja. Egy paletta sajátot is adhat (`Palette.canvases`).
+    package var canvases: [Color]?
     package var palettes: [Palette]
     package var graphics: Graphics?
 
-    private enum CodingKeys: String, CodingKey { case version, id, name, modes, palettes, graphics }
+    private enum CodingKeys: String, CodingKey { case version, id, name, modes, canvases, palettes, graphics }
     package init(from decoder: Decoder) throws {
         let fields = try decoder.container(keyedBy: CodingKeys.self)
         version = try fields.decode(Int.self, forKey: .version)
         id = try fields.decode(Int.self, forKey: .id)
         name = try fields.decode(String.self, forKey: .name)
+        canvases = try fields.decodeIfPresent([Color].self, forKey: .canvases)
         palettes = try fields.decode([Palette].self, forKey: .palettes)
         graphics = try fields.decodeIfPresent(Graphics.self, forKey: .graphics)
         let hasDark = palettes.contains { $0.colors.contains { $0.dark != nil } }
@@ -214,15 +228,28 @@ package struct VisualTheme: Codable, Sendable, Equatable {
         let modeSet = Set<String>(modes)
         guard modeSet.count == modes.count, modeSet.isSubset(of: ["light", "dark"]) else { return false }
         let paletteIDs = Set<Int>(palettes.map(\.id))
-        guard paletteIDs.count == palettes.count, palettes.allSatisfy(Self.validPalette) else { return false }
+        guard paletteIDs.count == palettes.count, palettes.allSatisfy(Self.validPalette),
+              palettes.allSatisfy({ Self.validCanvases(canvases(for: $0)) }) else { return false }
         guard let graphics else { return true }
         return Self.validGraphics(graphics)
     }
 
+    /// A paletta vászonszínei: a sajátjai, különben a témáé; régi témafájlnál a paletta 0. színe.
+    package func canvases(for palette: Palette) -> [Color] {
+        palette.canvases ?? canvases ?? palette.colors.filter { $0.id == 0 }
+    }
+
+    private static func validCanvases(_ list: [Color]) -> Bool {
+        let ids = Set<Int>(list.map(\.id))
+        return ids.count == list.count && ids.contains(0) && ids.isSubset(of: Set<Int>(0..<16)) && list.allSatisfy(validColor)
+    }
+
     private static func validPalette(_ palette: Palette) -> Bool {
         let ids = Set<Int>(palette.colors.map(\.id))
-        guard (16...64).contains(palette.colors.count), ids.count == palette.colors.count else { return false }
-        guard Set<Int>(0..<16).isSubset(of: ids), ids.isSubset(of: Set<Int>(0..<64)) else { return false }
+        guard (12...64).contains(palette.colors.count), ids.count == palette.colors.count else { return false }
+        // A szerepszínek (1 tinta, 2 alap dobozszín, 3 vonal, 4 kijelölés, 5–7 hangsúly) kötelezők.
+        guard Set<Int>(1..<8).isSubset(of: ids), ids.isSubset(of: Set<Int>(0..<64)) else { return false }
+        guard (palette.aliases ?? [:]).allSatisfy({ key, id in Int(key).map { (1..<64).contains($0) && !ids.contains($0) } == true && ids.contains(id) }) else { return false }
         return palette.colors.allSatisfy(validColor)
     }
 
@@ -244,7 +271,7 @@ package struct VisualTheme: Codable, Sendable, Equatable {
         let motionSpeed: Double = graphics.motionSpeed ?? 1
         guard (0.0...24.0).contains(boxChamfer), (0.0...24.0).contains(glow), (0..<8).contains(selection),
               (4.0...128.0).contains(junctionSize), (0.0...0.25).contains(lineArc), (0.1...5.0).contains(motionSpeed),
-              (0.0...1.0).contains(graphics.shadowOpacity ?? 0.44)
+              (0.0...1.0).contains(graphics.shadowOpacity ?? 0.44), ["contrast", "tonal"].contains(graphics.ink ?? "contrast")
         else { return false }
         for (name, scale) in graphics.lineScale ?? [:] {
             guard ConnectionType(rawValue: name) != nil, scale.valid else { return false }
@@ -321,10 +348,6 @@ package enum Themes {
         consider(folder.appendingPathComponent("icons.svg"))
         return latest == .distantPast ? Date() : min(latest, Date())
     }()
-    /// Megszűnt témák, amelyek palettái egy másik témában élnek tovább: régi azonosító → befogadó téma és a paletta
-    /// sorszámának eltolása. A Minimalist (7) öt palettája 2026-12-14 óta a ThinkDefault (1) 5–9. palettája. Megszűnt
-    /// téma azonosítója új témának nem adható ki.
-    package static let retired: [Int: (theme: Int, paletteOffset: Int)] = [7: (theme: 1, paletteOffset: 4)]
     package static let catalog: [VisualTheme] = {
         let dir = URL(fileURLWithPath: RenderResources.publicDirectory).appendingPathComponent("themes")
         var result = [VisualTheme]()
@@ -352,15 +375,26 @@ package enum Themes {
 }
 
 extension VisualTheme {
-    fileprivate func paintResolver(paletteID: Int, mode: String?) -> ((String?, Int) -> String)? {
+    /// Egy tárolt szín (`@ID`, #hex vagy nil) és a szerepe → #hex. A 0. szerep a vászon: az ID a vászonszíneké (régi lapon
+    /// a paletta színe is lehet). Más szerepben a 0. szín a munkalap mostani vászonszíne (`background`; editor.js paint).
+    fileprivate func paintResolver(paletteID: Int, mode: String?, background: String? = nil) -> ((String?, Int) -> String)? {
         guard let palette = palettes.first(where: { $0.id == paletteID }) else { return nil }
         // Esti színek nélküli paletta sötét módban is a nappali színeket adja (editor.js mode).
         let dark = (mode.flatMap { modes.contains($0) ? $0 : nil } ?? modes[0]) == "dark" && palette.hasDark
-        let colors = Dictionary(uniqueKeysWithValues: palette.colors.map { ($0.id, $0) })
+        var colors = Dictionary(uniqueKeysWithValues: palette.colors.map { ($0.id, $0) })
+        for (key, id) in palette.aliases ?? [:] { if let key = Int(key), colors[key] == nil { colors[key] = colors[id] } }
+        let canvases = Dictionary(canvases(for: palette).map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        func shade(_ color: Color) -> String { (dark ? color.dark ?? color.light : color.light ?? color.dark)! }
+        func canvas(_ value: String?) -> String {
+            if let value, value.hasPrefix("#") { return value }
+            return shade(value.flatMap(paintID).flatMap { canvases[$0] ?? colors[$0] } ?? canvases[0]!)
+        }
+        let board = canvas(background)
         return { value, role in
             if let value, value.hasPrefix("#") { return value }
-            let color = value.flatMap(paintID).flatMap { colors[$0] } ?? colors[role]!
-            return (dark ? color.dark ?? color.light : color.light ?? color.dark)!
+            if role == 0 { return canvas(value) }
+            let id = value.flatMap(paintID)
+            return id == 0 ? board : shade(id.flatMap { colors[$0] } ?? colors[role]!)
         }
     }
 }
@@ -369,16 +403,8 @@ extension Worksheet {
     /// Törölt (a katalógusban nem szereplő) téma helyett az alaptéma: a ThinkDefault (1), ennek híján a katalógus első
     /// témája, annak első palettája; meglévő témánál a hiányzó paletta helyett a téma első palettája. A színek
     /// paletta-ID-k, így az új palettán a megfelelő szerepszínt kapják. Téma nélküli (régi) munkalap változatlan marad.
-    ///
-    /// Megszűnt téma, amelynek a palettái másik témába költöztek (`Themes.retired`): a lap a befogadó témát és a
-    /// paletta ottani megfelelőjét kapja, így a színei nem változnak.
     package mutating func repairAppearance(catalog: [VisualTheme] = Themes.catalog) {
-        guard var current = appearance, !catalog.isEmpty else { return }
-        if !catalog.contains(where: { $0.id == current.theme }), let moved = Themes.retired[current.theme],
-           let host = catalog.first(where: { $0.id == moved.theme }), host.palettes.contains(where: { $0.id == current.palette + moved.paletteOffset }) {
-            current = Appearance(theme: moved.theme, palette: current.palette + moved.paletteOffset)
-            appearance = current
-        }
+        guard let current = appearance, !catalog.isEmpty else { return }
         if let theme = catalog.first(where: { $0.id == current.theme }) {
             if !theme.palettes.contains(where: { $0.id == current.palette }), let first = theme.palettes.first { appearance?.palette = first.id }
             return
@@ -398,7 +424,7 @@ extension Worksheet {
     package func painted(mode: String?, manualInks: Bool = true, catalog: [VisualTheme] = Themes.catalog) -> Worksheet {
         let appearance = self.appearance ?? Appearance()
         guard let theme = catalog.first(where: { $0.id == appearance.theme }),
-              let resolve = theme.paintResolver(paletteID: appearance.palette, mode: mode) else { return self }
+              let resolve = theme.paintResolver(paletteID: appearance.palette, mode: mode, background: background) else { return self }
         var sheet = self
         sheet.background = resolve(background, 0)
         // A téma tintájának két változata: ezek közül kap a doboz szövege, ha a beállított szín nem olvasható (labelInk).
@@ -406,19 +432,27 @@ extension Worksheet {
         // (pl. NCurses) is a „light” változat a második tinta, nem a mód szerinti szín.
         let ink = theme.palettes.first { $0.id == appearance.palette }?.colors.first { $0.id == 1 }
         let inks = [ink?.light ?? ink?.dark, ink?.dark ?? ink?.light].compactMap { $0 }
+        // Az automatikus (meg nem adott vagy 3-as) vonalszín a vászonhoz igazodik (editor.js automaticWire).
+        let wire = theme.palettes.first { $0.id == appearance.palette }?.colors.first { $0.id == 3 }
+        let automaticWire = wireInk(resolve("@3", 3), background: resolve(background, 0), candidates: [wire?.light, wire?.dark].compactMap { $0 } + inks)
         for i in sheet.nodes.indices {
             let node = nodes[i]
             if node.isJunction { sheet.nodes[i].shape = theme.graphics?.junction ?? .ellipse }
             else if node.shape == .rounded { sheet.nodes[i].shape = theme.graphics?.box ?? .rounded }
-            sheet.nodes[i].fill = resolve(node.fill, 2)
-            // A paletta 0. színe kitöltésként: vászonszínű felület (a munkalap háttere, rács nélkül; editor.js canvasSurface).
+            sheet.nodes[i].fill = node.isJunction && node.fill == "@3" ? automaticWire : resolve(node.fill, 2)
+            // A 0. szín kitöltésként: vászonszínű felület (a munkalap háttere, rács nélkül; editor.js canvasSurface).
             if node.fill == "@0", !node.isJunction, node.resolvedBackgroundMode == .solid { sheet.nodes[i].backgroundMode = .canvas }
+            // A vászonszínű doboz kerete, ha beleolvadna a vászonba, az automatikus vonalszín (editor.js boxBorder).
+            if node.fill == "@0", !node.isJunction {
+                let fill = sheet.nodes[i].fill, border = theme.graphics?.frame?.color == "fill" ? fill : automaticBorder(fill)
+                if let contrast = contrastRatio(border, fill), contrast < 1.5 { sheet.nodes[i].surfaceBorder = automaticWire }
+            }
             sheet.nodes[i].textColor = resolve(node.textColor, 1)
             if let color = node.file?.alphaBackground { sheet.nodes[i].file?.alphaBackground = resolve(color, 2) }
             // Papírfelület: a cetli színe a doboz színe fehérrel keverve (alapszínnél a paletta sárgája, 6); a papíron
             // a szöveg a téma tintája, hacsak a doboz szövegszínét külön nem állították be (editor.js paperColor, paperInk).
             // A papír mindkét módban világos: a paletta színeinek nappali változata számít.
-            if let kind = paperKind(node, theme.graphics), let day = theme.paintResolver(paletteID: appearance.palette, mode: "light") {
+            if let kind = paperKind(node, theme.graphics), let day = theme.paintResolver(paletteID: appearance.palette, mode: "light", background: background) {
                 if kind == "sticky" { sheet.nodes[i].fill = stickyColor(node.fill == "@2" ? day("@6", 6) : day(node.fill, 2)) }
                 sheet.nodes[i].paperInk = node.textColor == "@1" ? theme.graphics?.paper?.ink ?? "#25314d" : day(node.textColor, 1)
             }
@@ -463,7 +497,7 @@ extension Worksheet {
         let readable = sheet.nodes.indices.map { i in labelInk(sheet.nodes[i], stored: manualInks || nodes[i].textColor == "@1" ? nodes[i].textColor : nil, background: canvasColor, under: under(sheet.nodes[i], 0), graphics: theme.graphics, candidates: inks) }
         for i in sheet.nodes.indices { sheet.nodes[i].labelInk = readable[i] }
         for i in sheet.edges.indices {
-            sheet.edges[i].color = resolve(edges[i].color, 3)
+            sheet.edges[i].color = (edges[i].color ?? "@3") == "@3" ? automaticWire : resolve(edges[i].color, 3)
             if edges[i].type == .straight { sheet.edges[i].type = theme.graphics?.line ?? .straight }
         }
         return sheet

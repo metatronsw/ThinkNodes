@@ -1,3 +1,8 @@
+- 2026-12-17 · Egy munkalapon egy fájl csak egyszer szerepelhet: klón, példány és ismételt beillesztés tiltva (szerkesztő, MCP).
+- 2026-12-17 · A vászonszínű doboz kerete sötét módban és a WhiteBoardon is látszik.
+- 2026-12-17 · Egységes színkezelés: vászon ikon, automatikus szín, Keret nélkül a szöveg színe választható.
+- 2026-12-17 · Külön vászonszínek a témákban; a ThinkDefault két új, 24 színű palettája; az irányelv a `DESIGN.md`-ben.
+- 2026-12-17 · A halk paletták eltérő színsorszámai (rossz MCP-színnevek) megszűntek: a paletták törölve.
 - 2026-12-17 · Egységes fájlböngésző négy móddal (beillesztés, kiválasztás, link, új fájl); a lomtár csak az oldaltérképen.
 - 2026-12-17 · Vászonpanel új kinézete az egységes gombmérettel, Chat gomb a Log mellett.
 - 2026-12-17 · Tulajdonságok: Log létrehozása és File letöltése; a Log-hivatkozás másolása megszűnt.

@@ -158,7 +158,7 @@ struct McpServer: @unchecked Sendable {
         something playful. `highlight` lifts a box with a shadow (key ideas).
 
         Files: a folder also holds files (images, documents, data); a box only refers to a file, so several sheets \
-        can show the same one. add_file puts a text file on a sheet from `content`; for an image or other binary file \
+        can show the same one, but one sheet shows a file only once. add_file puts a text file on a sheet from `content`; for an image or other binary file \
         call it without `content` to get a one-time upload address and send the bytes there (the result shows a curl \
         command). Many files at once: pack them into a ZIP and use upload_zip (`kind: "files"`). place_file puts an \
         already stored file on a sheet, also from another folder (`from`). The server never downloads from addresses.
@@ -207,7 +207,7 @@ struct McpServer: @unchecked Sendable {
                 "inside": ["type": "string", "description": "Id of a container box: this box is drawn inside it. Either a box from the same call, or (add_to_sheet) the real id of a plain box already on the sheet: the new box goes below what is in it and the container grows. A container's own text is its heading. A box that ends up more than half on a larger box (e.g. after moving it with x/y) becomes that box's content anyway, as in the editor (see `contained` in the result)."],
                 "name": ["type": "string", "description": "Optional small caption above the box."],
                 "instance_of": ["type": "string", "description": "add_to_sheet only: the real id of an existing plain box; this new box becomes an instance of it (shares its text, name, size and look; `text` here is ignored)."],
-                "color": ["type": "string", "enum": Outline.colors.keys.sorted(), "description": "Optional fill colour."],
+                "color": ["type": "string", "enum": Outline.colors.keys.sorted(), "description": "Optional fill colour (pale: lightblue, blue, green, yellow, pink, rose, peach, lightgreen, lightcyan, lavender; the others are vivid or gray; canvas: the sheet's background). The text colour adapts by itself."],
                 "shape": ["type": "string", "enum": Outline.shapes, "description": "Optional shape (default rounded)."],
                 "url": ["type": "string", "description": "Optional http(s) link opened from the box."]
             ].merging(styleProperties(placed: false)) { first, _ in first } as [String: Any],
@@ -436,7 +436,7 @@ struct McpServer: @unchecked Sendable {
                     "type": "object", "properties": ["id": ["type": "string"], "from": ["type": "string"], "to": ["type": "string"]]] as [String: Any]] as [String: Any],
                 "sheet": ["type": "object", "description": "Settings of the sheet itself.", "properties": [
                     "description": ["type": "string", "description": "Longer description of the sheet (markdown; \"\" removes it)."],
-                    "background": ["type": "string", "description": "Canvas colour: a colour name or #rrggbb; \"default\" restores the theme's."],
+                    "background": ["type": "string", "description": "Canvas colour: one of the theme's canvas colours by name (the server instructions list them) or #rrggbb; \"default\" restores the theme's."],
                     "theme": ["type": "string", "description": themeNote],
                     "palette": ["type": "string", "description": paletteNote]
                 ] as [String: Any]] as [String: Any]
@@ -526,7 +526,7 @@ struct McpServer: @unchecked Sendable {
                     "mode": ["type": "string", "enum": BoxStyle.webModes, "description": "kind web with place: live (default) or passive box."],
                     "comment": ["type": "string", "description": "With place: plain comment under the new box, or under each new file box (max 2 lines, 200 characters)."]], required: ["kind"])),
         ("place_file", true, pathTool("place_file", "Put a stored file on a sheet",
-            "Puts a file that is already stored in the project on a sheet as a box (browse lists a folder's files). The file is not copied: the box refers to it, so several sheets can use the same image or data file. Give `from` when the file is in another folder than the sheet.",
+            "Puts a file that is already stored in the project on a sheet as a box (browse lists a folder's files). The file is not copied: the box refers to it, so several sheets can use the same image or data file; on one sheet a file can have only one box (a repeated call returns the existing one). Give `from` when the file is in another folder than the sheet.",
             note: sheetNote, destructive: false,
             extra: ["filename": ["type": "string", "description": "The file's name with extension, as browse lists it."],
                     "from": ["type": "string", "description": "Folder of the file, starting with the project (\"project\" = the project root); it must be in the sheet's project. Omit when the file is in the sheet's own folder."],
@@ -1702,6 +1702,10 @@ struct McpServer: @unchecked Sendable {
             let from = source.dropFirst().joined(separator: "/")
             let shown = source.joined(separator: "/")
             return try change(path) { sheet in
+                // Egy munkalapon egy fájlnak egy doboza lehet (editor.js placedFile).
+                if let existing = sheet.nodes.first(where: { $0.file?.source == from && ($0.file?.asset == template.file?.asset || Self.names($0.file, filename)) }) {
+                    return ["file": filename, "from": shown, "box": existing.id, "note": "The file is already on this sheet; a file has one box per sheet."]
+                }
                 var box = template
                 box.id = Outline.randomID()
                 box.file?.source = from

@@ -60,12 +60,16 @@ struct Outline: Equatable {
 
     static let nodeLimit = 500
     static let textLimit = 4_000
-    /// A dobozszínek nevei → a téma palettájának sorszáma (a ThinkDefault „Műhely” palettája szerint; a többi téma
-    /// ugyanezeket a sorszámokat használja).
+    /// A dobozszínek nevei → a téma palettájának sorszáma (a ThinkDefault „Pasztell” palettája szerint; a többi téma
+    /// ugyanezeket a sorszámokat használja, a hiányzókat a paletta `aliases` listája pótolja). A 0 a vászon színe.
     static let colors: [String: Int] = [
-        "default": 2, "lightblue": 2, "blue": 9, "green": 10, "yellow": 18, "pink": 20, "gray": 8, "white": 0,
-        "red": 7, "graphite": 3, "orange": 14, "gold": 6, "teal": 5, "cyan": 12, "indigo": 15, "violet": 11, "purple": 19
+        "default": 2, "lightblue": 2, "blue": 9, "green": 10, "yellow": 18, "pink": 20, "gray": 8, "white": 0, "canvas": 0,
+        "rose": 25, "peach": 21, "lightgreen": 22, "lightcyan": 23, "lavender": 24,
+        "red": 7, "magenta": 16, "orange": 14, "gold": 6, "grass": 17, "teal": 5, "cyan": 12, "azure": 4, "indigo": 15,
+        "violet": 11, "purple": 11, "silver": 26, "graphite": 3, "ink": 1
     ]
+    /// Megszűnt palettaszínek (régi lapokon): a név, amelyen az AI látja.
+    static let formerColors = [13: "magenta", 19: "violet"]
     static let shapes = ["rounded", "rectangle", "ellipse", "diamond", "triangle", "pentagon", "hexagon", "parallelogram", "chamfered", "cutCorner", "trapezoid", "capsule",
                                 "capsuleLeft", "capsuleRight", "invertedTrapezoid", "invertedTriangle"]
 

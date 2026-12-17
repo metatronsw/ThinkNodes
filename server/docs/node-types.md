@@ -73,7 +73,7 @@ A mai tulajdonságpanelekből kigyűjtve. Minden képesség egy panelelem és a 
 |---|---|
 | `text` | Text (markdown) szerkesztő, tipográfia, igazítás, sorkizárás, összecsukás (lásd: Text képesség). A külön Cím megszűnt. |
 | `shape` | Forma |
-| `surface` | Háttér mód (Free / Üres / Áttetsző) és háttérszín (a paletta 0. színe a vászonszín: a rács nem látszik át, textúrás vásznon átlátszó) |
+| `surface` | Háttér mód (Free / Üres / Áttetsző) és háttérszín (a 0. szín a munkalap vászonszíne: a rács nem látszik át, textúrás vásznon átlátszó) |
 | `elevation` | Kiemelés (árnyék) |
 | `motion` | Animáció |
 | `size` | Méretezés (dobozon fogók, csomópontnál átmérő) |
@@ -114,6 +114,8 @@ Alap doboz; ha belehúznak valamit, konténer lesz (`has-children`).
 - Létrehozás: dupla kattintás üres vásznon, jobb kattintás → Objektum létrehozása, szöveg beillesztése.
   Alapértékek: 176×80, `rounded`, félkövér 16-os cím középen, cím: „Új ötlet”.
 - Kijelölés kattintással, tulajdonságok dupla kattintással, szövegszerkesztés Alt+dupla kattintással.
+- Egy munkalapon egy fájlnak egyetlen doboza lehet: a fájldoboz nem klónozható, nem lehet példány, és nem illeszthető be
+  oda, ahol a fájl már szerepel (`editor.js` `placedFile`, MCP `place_file`).
 - Mozgatás húzással, klónozás Alt+húzással, összekötés Ctrl+húzással, méretezés Alt+sarokhúzással.
 - Cím és szöveg igazítása Ctrl+Alt+húzással a kilenc hely egyikére.
 - Konténer: az a doboz, amiben éppen van másik objektum; a belehúzott doboz a gyereke lesz, együtt mozognak. A kiürült konténer újra sima doboz. „Tartalom rögzítése” zárja a tartalmát. „Szöveg körbefuttatása a tartalom körül” (`textFlow`; alapból be, `false` kapcsolja ki): a konténer saját szövege kikerüli a benne lévő dobozokat.
@@ -123,14 +125,16 @@ Alap doboz; ha belehúznak valamit, konténer lesz (`has-children`).
 **Tulajdonságpanel (sorrend):** Cím + tipográfia → Doboz (forma, animáció, háttér, kiemelés, rögzítés) → Text + tipográfia → Link.
 
 **Megjelenés a vásznon:** 12 forma (rounded, rectangle, ellipse, diamond, triangle, pentagon, hexagon, parallelogram, chamfered: 45°-ban letört sarkok, cutCorner: csak a jobb alsó sarok letörve, trapezoid: trapéz, capsule: kapszula);
-háttér: kitöltött / Free / Üres / Áttetsző, vászonszín a paletta 0. színével; automatikus keretszín; árnyék kiemeléskor; animáció
+háttér: kitöltött / Free / Üres / Áttetsző, vászonszín a 0. színnel; automatikus keretszín; árnyék kiemeléskor; animáció
 (pulse, blink, rock, hop); cím lehet a dobozon kívül; szöveg elrejthető vagy automatikusan méretezett;
 linkes doboznál szaggatott keret és hivatkozásjel (új helye: alul középen).
 Betűszín (2026-12-17): alapból automatikus (`textColor` a paletta 1-es színe). Ha a téma tintájának kontrasztja a doboz
 látott felületével (a kitöltés a konténer vagy a vászon fölött, a téma átlátszatlanságával; keret nélkül az alatta lévő
 felület) 4,5 alatt van, a tinta jobban olvasható változata jön – sima dobozon, fájldobozon (a kép kivételével) és
 grafikonon is. A kézzel megadott `#rrggbb` pontosan úgy jelenik meg, ahogy megadták. A palettából választott szín (régi
-lapok) 3 alatti kontrasztnál cserélődik. Kód: `Rendering.swift labelInk`, `editor.js boxInk`; a tárolt szín nem változik.
+lapok) 3 alatti kontrasztnál cserélődik. Blueprint témában (`graphics.ink: "tonal"`) az automatikus
+betűszín a doboz színének árnyalata. Keret nélküli dobozon a színválasztó a betűszínt állítja, és a választott szín mindig
+pontosan úgy látszik; a háttér visszakapcsolásakor a betűszín újra automatikus. Kód: `Rendering.swift labelInk`, `editor.js boxInk`; a tárolt szín nem változik.
 A betűszín a Tulajdonságok panelen írható át, a helyi menüben nincs gombja.
 
 **Döntések:**
@@ -256,7 +260,7 @@ Importált szöveges fájl: minden nem bináris fájl (UTF-8, NUL bájt nélkül
 7. **Panel:** Fájlnév (+ mutatás) → Text → Megjegyzés → Megjelenés (háttér, kiemelés).
 8. **Színek és keret:** a tartalom szövegszíne a doboz szövegszíne (`textColor`, alapból a paletta 1-es színe), a háttér a doboz
    kitöltése (`fill`, alapból a paletta 2-es színe), így a világos/sötét mód követi a témát. A Megjelenés panelen a háttérmódok
-   (Free, Üres, Áttetsző; vászonszín: a paletta 0. színe) mellett külön kapcsolható a keret (`frame: false` = keret nélkül), bármelyik móddal együtt.
+   (Free, Üres, Áttetsző; vászonszín: a 0. szín) mellett külön kapcsolható a keret (`frame: false` = keret nélkül), bármelyik móddal együtt.
    A szövegszín a Tulajdonságok panelen állítható; a táblázat szerkesztési módja (képletsor, fejlécek, kijelölés) a doboz
    hátteréből és szövegszínéből kevert színeket használ (`--tn-paper`, `Public/app.css`).
 

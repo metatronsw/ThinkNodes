@@ -131,10 +131,10 @@ export const commands = [
     args: [{word: "kezdőpont", value: "source", summary: "a vonal eleje"}, {word: "végpont", value: "target", summary: "a vonal vége"}]},
   // Megjelenés
   {name: "forma", symbol: "shape", edits: true, mcp: ["edit_sheet"], argRequired: true, summary: "A kijelölt dobozok formája", args: words(shapes)},
-  {name: "szín", symbol: "palette", edits: true, mcp: ["edit_sheet"], argRequired: true, summary: "A kijelölt dobozok háttérszíne, vonalaké a színe",
+  {name: "szín", symbol: "palette", edits: true, mcp: ["edit_sheet"], argRequired: true, summary: "A kijelölt dobozok háttérszíne (Keret nélkül: a szöveg színe), vonalaké a színe",
     args: paletteWords, param: {kind: "color", hint: "paletta neve, sorszáma vagy #rrggbb"}},
   {name: "szövegszín", symbol: "palette", edits: true, mcp: ["edit_sheet"], argRequired: true, summary: "A kijelölt dobozok betűszíne (magától a dobozhoz illő)",
-    args: context => [{word: "auto", value: 1, summary: "a dobozhoz illő, automatikus szín"}, ...paletteWords(context)], param: {kind: "color", hint: "paletta neve, sorszáma vagy #rrggbb"}},
+    args: context => [{word: "auto", value: 1, summary: "a dobozhoz illő, automatikus szín"}, ...paletteWords(context).filter(item => item.value !== 0)], param: {kind: "color", hint: "paletta neve, sorszáma vagy #rrggbb"}},
   {name: "betűméret", symbol: "title-outside", edits: true, mcp: ["edit_sheet"], argRequired: true, summary: "A kijelölt dobozok betűmérete",
     args: [{word: "auto", value: "auto", summary: "AutoSize: a betűméret a dobozhoz igazodik"}], param: {kind: "number", min: 10, max: 10000, hint: "10–10000"}},
   {name: "nagybetűs", symbol: "uppercase", edits: true, mcp: ["edit_sheet"], summary: "NAGYBETŰS szöveg a kijelölt dobozokon (be / ki; szó nélkül vált)", args: onOff},

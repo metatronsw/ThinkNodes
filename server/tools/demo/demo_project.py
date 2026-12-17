@@ -116,7 +116,7 @@ def presentation(f):
 
 # ---------------------------------------------------------------- témák
 def theme_index(f, pages):
-    s = f.sheet("temak", "Themes – témák", theme=1, palette=3,
+    s = f.sheet("temak", "Themes – témák", theme=1, palette=10,
                 text="Ugyanaz a vászon, más látványvilág. A téma a munkalap paneljén (jobb alsó nyíl → Megjelenés) választható, palettával együtt.")
     s.heading("h", 800, -60, 1100, "# Themes\n\nEgy téma a vászon teljes látványvilága: színpaletták, dobozkeret, vonalvastagság, rács, effektek (üveg, szabadkézi rajz, terminál). Minden kártya egy önálló lap más tartalommal.", fill=11)
     for i, (name, title, caption) in enumerate(pages):
@@ -157,8 +157,8 @@ def blueprint(f):
 
 
 def minimalist(f):
-    s = f.sheet("minimalist", "Minimalist – könyv 12 hét alatt", theme=7, palette=1,
-                text="Ütemterv a Minimalist témával: a leggyorsabb téma, effektek nélkül, nyugodt földszínekkel.")
+    s = f.sheet("minimalist", "Minimalist – könyv 12 hét alatt", theme=1, palette=1,
+                text="Ütemterv az alaptéma Pasztell palettájával: effektek nélkül, halvány színekkel.")
     s.box("title", 1000, -160, 1000, None, "# Egy könyv 12 hét alatt\n\nCsendes ütemterv: hat szakasz, három mérföldkő, egy cél.", fill=2, fs=18)
     phases = [("Kutatás", "1–2. hét", "források, jegyzetek, kérdések", 13), ("Vázlat", "3. hét", "fejezetek, ív, szereplők", 14),
               ("Kézirat", "4–7. hét", "napi 1000 szó, javítás nélkül", 15), ("Szerkesztés", "8–9. hét", "szerkezet, ritmus, húzások", 16),
@@ -229,8 +229,8 @@ def catppuccin(f):
             ["V60", "közepes", 94, 180, "1 : 16"], ["French press", "durva", 95, 240, "1 : 15"], ["Cold brew", "nagyon durva", 20, 64800, "1 : 8"]]
     tbl = f.add_file("Kávé-módszerek.tntable", table("tbl-coffee", "Kávé-módszerek", rows[:5] + [rows[5]],
                      [{}, {"b": 1, "fill": "#8839ef", "color": "#ffffff", "align": "center"}], widths=[120, 120, 80, 80, 70]))
-    s = f.sheet("catppuccin", "Catppuccin – a tökéletes kávé", theme=1, palette=4,
-                text="Folyamatábra a ThinkDefault téma Catppuccin palettájával (nappal Latte, este Mocha).")
+    s = f.sheet("catppuccin", "Catppuccin – a tökéletes kávé", theme=1, palette=10,
+                text="Folyamatábra a ThinkDefault téma Mély tónusok palettájával.")
     s.box("title", 800, -160, 1000, None, "# A tökéletes csésze\n\nA babtól a csészéig – hat lépés, négy változó.", fill=0, fs=20, backgroundMode="free")
     steps = [("Bab", "arabica · etióp", 16, "ellipse"), ("Pörkölés", "világos – közepes", 14, "rounded"), ("Őrlés", "a módszerhez igazítva", 6, "rounded"),
              ("Víz", "92–96 °C, lágy", 19, "rounded"), ("Kioltás", "1 : 16 · 3 perc", 5, "rounded"), ("Csésze", "élvezd melegen", 13, "ellipse")]
@@ -248,8 +248,8 @@ def catppuccin(f):
 
 
 def botanika(f):
-    s = f.sheet("botanika", "Botanika – a növény életciklusa", theme=1, palette=2,
-                text="Körfolyamat a ThinkDefault téma Botanika palettájával: zöldek, mohák, rügyek.")
+    s = f.sheet("botanika", "Botanika – a növény életciklusa", theme=1, palette=1,
+                text="Körfolyamat a ThinkDefault téma Pasztell palettájával.")
     s.box("center", 0, 0, 300, 160, "# Életciklus\negy virágos növényé", fill=15, textCol=0, shape="ellipse", fs=18, elevated=True)
     stages = [("Mag", "nyugalmi állapot", 13), ("Csírázás", "víz + hő → gyökér", 16), ("Palánta", "első valódi levelek", 12),
               ("Növekedés", "fotoszintézis", 5), ("Virágzás", "porzó és termő", 18), ("Beporzás", "méh, szél, víz", 17),

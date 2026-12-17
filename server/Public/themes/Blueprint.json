@@ -9,103 +9,26 @@
     {
       "id": 1,
       "name": "Pausz",
+      "canvases": [
+        {"id": 0, "name": "Papír", "light": "#14273a", "dark": "#14273a"}
+      ],
+      "aliases": {"16": 7, "17": 5, "18": 6, "19": 15, "20": 7, "21": 7, "22": 10, "23": 10, "24": 15, "25": 7, "26": 3},
       "colors": [
-        {
-          "id": 0,
-          "name": "Papír",
-          "light": "#14273a",
-          "dark": "#14273a"
-        },
-        {
-          "id": 1,
-          "name": "Tinta",
-          "light": "#203d53",
-          "dark": "#ecf3f7"
-        },
-        {
-          "id": 2,
-          "name": "Felület",
-          "light": "#1d384e",
-          "dark": "#1d384e"
-        },
-        {
-          "id": 3,
-          "name": "Grafit",
-          "light": "#abc5d5",
-          "dark": "#abc5d5"
-        },
-        {
-          "id": 4,
-          "name": "Jelzőfény",
-          "light": "#96d0ed",
-          "dark": "#96d0ed"
-        },
-        {
-          "id": 5,
-          "name": "Moha",
-          "light": "#89c5b4",
-          "dark": "#89c5b4"
-        },
-        {
-          "id": 6,
-          "name": "Arany",
-          "light": "#d4bc92",
-          "dark": "#d4bc92"
-        },
-        {
-          "id": 7,
-          "name": "Korall",
-          "light": "#e3a49a",
-          "dark": "#e3a49a"
-        },
-        {
-          "id": 8,
-          "name": "Finom árnyék",
-          "light": "#304b61",
-          "dark": "#304b61"
-        },
-        {
-          "id": 9,
-          "name": "Pasztell",
-          "light": "#294b63",
-          "dark": "#294b63"
-        },
-        {
-          "id": 10,
-          "name": "Köd",
-          "light": "#234649",
-          "dark": "#234649"
-        },
-        {
-          "id": 11,
-          "name": "Kék",
-          "light": "#92bce5",
-          "dark": "#92bce5"
-        },
-        {
-          "id": 12,
-          "name": "Cián",
-          "light": "#90c9db",
-          "dark": "#90c9db"
-        },
-        {
-          "id": 13,
-          "name": "Indigó",
-          "light": "#a9bcea",
-          "dark": "#a9bcea"
-        },
-        {
-          "id": 14,
-          "name": "Türkiz",
-          "light": "#8bc9c4",
-          "dark": "#8bc9c4"
-        },
-        {
-          "id": 15,
-          "name": "Írisz",
-          "light": "#b7b3e3",
-          "dark": "#b7b3e3"
-        }
+        {"id": 1, "name": "Tinta", "light": "#203d53", "dark": "#ecf3f7"},
+        {"id": 2, "name": "Felület", "light": "#1d384e", "dark": "#1d384e"},
+        {"id": 3, "name": "Grafit", "light": "#abc5d5", "dark": "#abc5d5"},
+        {"id": 4, "name": "Jelzőfény", "light": "#96d0ed", "dark": "#96d0ed"},
+        {"id": 5, "name": "Moha", "light": "#89c5b4", "dark": "#89c5b4"},
+        {"id": 6, "name": "Arany", "light": "#d4bc92", "dark": "#d4bc92"},
+        {"id": 7, "name": "Korall", "light": "#e3a49a", "dark": "#e3a49a"},
+        {"id": 8, "name": "Finom árnyék", "light": "#304b61", "dark": "#304b61"},
+        {"id": 9, "name": "Pasztell", "light": "#294b63", "dark": "#294b63"},
+        {"id": 10, "name": "Köd", "light": "#234649", "dark": "#234649"},
+        {"id": 11, "name": "Kék", "light": "#92bce5", "dark": "#92bce5"},
+        {"id": 12, "name": "Cián", "light": "#90c9db", "dark": "#90c9db"},
+        {"id": 13, "name": "Indigó", "light": "#a9bcea", "dark": "#a9bcea"},
+        {"id": 14, "name": "Türkiz", "light": "#8bc9c4", "dark": "#8bc9c4"},
+        {"id": 15, "name": "Írisz", "light": "#b7b3e3", "dark": "#b7b3e3"}
       ]
     }
   ],
@@ -117,12 +40,36 @@
     "line": "straight",
     "junctionSize": 8,
     "lineScale": {
-      "straight": {"plain": 1, "dashed": 1, "dotted": 1},
-      "sCurve": {"plain": 1, "dashed": 1, "dotted": 1},
-      "zigzag": {"plain": 1, "dashed": 1, "dotted": 1},
-      "lightning": {"plain": 1, "dashed": 1, "dotted": 1},
-      "arc": {"plain": 1, "dashed": 1, "dotted": 1},
-      "rope": {"plain": 1, "dashed": 1, "dotted": 1}
+      "straight": {
+        "plain": 1,
+        "dashed": 1,
+        "dotted": 1
+      },
+      "sCurve": {
+        "plain": 1,
+        "dashed": 1,
+        "dotted": 1
+      },
+      "zigzag": {
+        "plain": 1,
+        "dashed": 1,
+        "dotted": 1
+      },
+      "lightning": {
+        "plain": 1,
+        "dashed": 1,
+        "dotted": 1
+      },
+      "arc": {
+        "plain": 1,
+        "dashed": 1,
+        "dotted": 1
+      },
+      "rope": {
+        "plain": 1,
+        "dashed": 1,
+        "dotted": 1
+      }
     },
     "motionSpeed": 0.65,
     "junction": "rectangle",
@@ -131,6 +78,7 @@
       "system-ui, sans-serif",
       "'American Typewriter', 'Courier New', monospace",
       "'Marker Felt', 'Chalkboard SE', 'Comic Sans MS', cursive"
-    ]
+    ],
+    "ink": "tonal"
   }
 }

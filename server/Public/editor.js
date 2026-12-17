@@ -279,25 +279,48 @@ function fontFamily(index) {
   return list[Math.min(Math.max((index ?? 1) - 1, 0), list.length - 1)];
 }
 useWorksheetGeometry(() => graphics.value);
+// A téma vászonszínei (a munkalap háttere ezek egyike): a palettáé, ha van sajátja, különben a témáé (Theme.swift
+// canvases(for:)). A paletta színei ettől függetlenek; a 0. szín mindenhol a munkalap mostani vászonszínét jelenti.
+const themeCanvases = (theme, palette) => palette?.canvases ?? theme?.canvases ?? (palette?.colors ?? []).filter(c => c.id === 0);
+const canvasColors = computed(() => themeCanvases(activeTheme.value, activePalette.value));
 const fallbackColors = ["#f5f8fc","#182335","#dce9ff","#526982","#304ccc","#478666","#f3ae49","#e95c59"];
 // `forced`: a színváltozat a megjelenítési módtól függetlenül (a papír mindkét módban világos: paperColor, paperInk).
 function paint(value, role, forced) {
   if (typeof value === "string") return value;
-  const colors = activePalette.value?.colors ?? [];
-  const color = colors.find(c => c.id === value) ?? colors.find(c => c.id === role);
+  const palette = activePalette.value, colors = palette?.colors ?? [];
+  // A vászon szerepében az azonosító a vászonszíneké (régi lapon a paletta színe is lehet).
+  if (role !== 0 && value === 0) return paint(currentBoard.value?.background, 0, forced);
+  const find = id => colors.find(c => c.id === id);
+  const color = role === 0 ? canvasColors.value.find(c => c.id === value) ?? find(value) ?? canvasColors.value.find(c => c.id === 0)
+    : find(value) ?? find(palette?.aliases?.[value]) ?? find(role);
   return color?.[forced ?? mode.value] ?? color?.light ?? color?.dark ?? fallbackColors[role];
 }
 
 const ColorPicker = {
-  props: {label: String, color: [String, Number], role: Number, disabled: Boolean, compact: Boolean, transparent: Boolean, clear: Function,
+  // `first`: a palettán kívüli első gomb – "canvas": vászonszínű doboz (0. szín, a munkalap mostani vászonszíne);
+  // "auto": automatikus szín (a szerep alapszíne, a rajz a vászonhoz igazítja); nélküle csak a színlista. `colors`: a
+  // színlista a paletta helyett (a munkalap háttere: a téma vászonszínei). `shown`: a látható szín, ha nem a tárolté.
+  props: {label: String, color: [String, Number], role: Number, disabled: Boolean, compact: Boolean, first: String, colors: Array, shown: String,
     // floating: a színlista rögzített helyzetű rétegként nyílik (nem tolja el a többi gombot); gyors eszközök.
     floating: Boolean},
   emits: ["update"],
   setup(props, {emit}) {
     const expanded = ref(false);
+    const visible = () => props.shown ?? paint(props.color, props.role);
     const tile = value => h("span", {class: "palette-tile", style: {backgroundColor: paint(value, props.role)}});
-    const paletteOrder = () => { const colors = activePalette.value?.colors ?? []; return [...colors.filter(c => c.id === 0), ...colors.filter(c => c.id !== 0)]; };
-    const hexValue = () => { const value = paint(props.color, props.role); return /^#[0-9a-f]{6}$/i.test(value) ? value.toLowerCase() : "#000000"; };
+    // Ikonos csempe a vászon mostani színével, ahhoz olvasható ikonnal.
+    const iconTile = symbol => {
+      const back = paint(currentBoard.value?.background, 0);
+      return h("span", {class: "palette-tile icon-tile", style: {backgroundColor: back, color: inkOn(back)}}, [icon(symbol)]);
+    };
+    const sample = () => props.first === "canvas" && props.color === 0 ? iconTile("easel")
+      : h("span", {class: "palette-tile", style: {backgroundColor: visible()}});
+    const firstButton = () => {
+      const canvas = props.first === "canvas", value = canvas ? 0 : props.role;
+      return h("button", {type: "button", key: "first", class: "first-swatch", ...controlName(canvas ? "A vászon színe" : "Automatikus szín"),
+        "aria-pressed": props.color === value, onClick: () => emit("update", value)}, [iconTile(canvas ? "easel" : "color-auto")]);
+    };
+    const hexValue = () => { const value = visible(); return /^#[0-9a-f]{6}$/i.test(value) ? value.toLowerCase() : "#000000"; };
     // #abc, abc, #aabbcc vagy aabbcc → #aabbcc; más bevitelnél a mező visszaáll.
     function acceptHex(field) {
       const match = /^#?([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(field.value.trim());
@@ -312,22 +335,20 @@ const ColorPicker = {
       h("button", {type: "button", class: "color-sample", "aria-label": props.label + " színválasztó",
         disabled: props.disabled, "aria-expanded": expanded.value,
         onClick: () => { expanded.value = !expanded.value; }}, [
-          props.transparent ? h("span", {class: "palette-tile transparent-swatch"}) : tile(props.color),
+          sample(),
         ]),
       expanded.value && !props.disabled ? h("div", {class: ["color-tools color-presets", {floating: props.floating}],
         onVnodeMounted: props.floating ? ({el}) => placePopup(el, el.parentNode?.querySelector?.(".color-sample"), quickDirection(el)) : undefined}, [
-        h("button", {type: "button", ...controlName(props.clear ? "Háttér törlése" : "Alapértelmezett szín"),
-          onClick: () => props.clear ? props.clear() : emit("update", props.role)}, [icon("clear-color")]),
-        // A 0. szín (a téma vászonszíne) mindig elöl: dobozháttérként vászonszínű felület (canvasSurface).
-        ...paletteOrder().map(c => h("button", {type: "button", key: c.id, title: c.id === 0 ? c.name + " – vászonszín" : c.name,
-          "aria-label": c.name, "aria-pressed": !props.transparent && c.id === props.color,
-          class: c.id === 0 ? "canvas-swatch" : undefined,
+        props.first ? firstButton() : null,
+        // A színek a témafájl sorrendjében: öt oszlopban az első gomb és a négy szürke, alattuk a színskála sorai (DESIGN.md).
+        ...(props.colors ?? activePalette.value?.colors ?? []).map(c => h("button", {type: "button", key: c.id, title: c.name,
+          "aria-label": c.name, "aria-pressed": c.id === props.color,
           onClick: () => { emit("update", c.id); }}, [tile(c.id)])),
         // Közvetlen szín: a rendszer színválasztója és a #hex mező. A közvetlen szín (#rrggbb) témaváltáskor is megmarad.
         h("div", {class: "color-direct", key: "custom"}, [
           h("input", {type: "color", ...controlName("Egyéni szín (rendszer színválasztó)"), value: hexValue(),
             onInput: event => emit("update", event.target.value.toLowerCase()), onChange: event => emit("update", event.target.value.toLowerCase())}),
-          h("input", {type: "text", class: "color-hex", ...controlName("Szín #hex kódja"), value: props.transparent ? "" : hexValue(),
+          h("input", {type: "text", class: "color-hex", ...controlName("Szín #hex kódja"), value: hexValue(),
             placeholder: "#rrggbb", maxlength: 7, spellcheck: false, autocomplete: "off",
             onKeydown: event => {
               event.stopPropagation();
@@ -678,7 +699,7 @@ function queueMotionAlign() {
 function backgroundMode(node) {
   return node.backgroundMode === "free" ? "free" : "solid";
 }
-// Vászonszínű felület: a paletta 0. színe (a téma vászonszíne) kitöltésként, kitöltött háttérmóddal. A felület a munkalap háttere, a rács nem látszik át.
+// Vászonszínű felület: a 0. szín (a munkalap mostani vászonszíne) kitöltésként, kitöltött háttérmóddal. A felület a munkalap háttere, a rács nem látszik át.
 // Textúrás / effektes vásznon (texturedCanvas) a felület átlátszó: a vászon textúrája látszik, a rács és a doboz saját
 // árnyéka nem (gridHoles, shadowMask). Szerveroldali pár: Theme.swift painted, Rendering.swift renderWorksheetCanvas.
 function canvasSurface(node) {
@@ -688,7 +709,11 @@ const texturedCanvas = () => graphics.value.effects === "liquid" || !!graphics.v
 const seeThrough = node => !isJunction(node) && canvasSurface(node) && texturedCanvas() && !paperKind(node);
 // A doboz felületének színe: vászonszínű felületnél a munkalap háttere, egyébként a doboz saját színe.
 function surfaceColor(node) {
-  return canvasSurface(node) ? paint(currentBoard.value?.background, 0) : paint(node.fill, 2);
+  return fillColor(node);
+}
+// A kitöltés színe; a 3-as (automatikus) színű csomóponté a vonalaké (automaticWire).
+function fillColor(node) {
+  return isJunction(node) && node.fill === 3 ? automaticWire.value : paint(node.fill, 2);
 }
 // Átlátszó vászonszínű doboz: a saját árnyéka a dobozon belül nem látszik (maszk: a doboz alakja kivágva).
 function shadowMask(node, shadow) {
@@ -926,7 +951,8 @@ function visibleSurface(node, depth = 0) {
   if (canvasSurface(node)) return paint(currentBoard.value?.background, 0);
   const back = surfaceUnder(node, depth);
   if (backgroundMode(node) === "free") return back;
-  return blendedColor(paint(node.fill, 2), back, boxFillOpacity(node)) ?? paint(node.fill, 2);
+  const fill = fillColor(node);
+  return blendedColor(fill, back, boxFillOpacity(node)) ?? fill;
 }
 // A doboz fölött vagy alatt álló szöveg (név, fájlnév, megjegyzés, link felirata) egy sorának színe. A sor nem a dobozon
 // áll, hanem azon, ami mögötte van: a legbelső konténeren, amelybe a sor közepe (`y`, lapkoordináta; vízszintesen a doboz
@@ -965,12 +991,27 @@ function tooltipColors(node) {
 function boxInk(node) {
   const ink = paint(node.textColor, 1);
   if (!activePalette.value || manualInk(node) || !(editsOnBox(node) || (node.file && !isImage(node)) || node.type === "chart")) return ink;
-  // Keret nélkül a szöveg közvetlenül az alatta lévő felületen (konténer vagy vászon) áll – ahhoz olvasható.
+  // Keret nélkül a színválasztó a szöveg színe: a választott szín pontosan úgy látszik; az automatikus az alatta lévő
+  // felülethez (konténer vagy vászon) olvasható.
+  const free = backgroundMode(node) === "free";
+  if (free && !automaticInk(node)) return ink;
   const surface = visibleSurface(node);
+  if (graphics.value.ink === "tonal" && automaticInk(node) && !free && !canvasSurface(node) && !paperKind(node)) return tonalInk(surface) ?? ink;
   const current = contrastRatio(ink, surface);
   if (current == null || current >= (automaticInk(node) ? automaticTextContrast : minimumTextContrast)) return ink;
   const best = [paint(1, 1, "light"), paint(1, 1, "dark")].map(color => [color, contrastRatio(color, surface) ?? 0]).sort((a, b) => b[1] - a[1])[0];
   return best[1] > current ? best[0] : ink;
+}
+// A doboz színével azonos árnyalatú, sötétebb vagy világosabb betűszín (graphics.ink "tonal"; Rendering.swift tonalInk):
+// a felület színe feketével, illetve fehérrel keverve, amíg a kontraszt el nem éri a 6:1-et.
+function tonalInk(surface) {
+  if (colorLuminance(surface) == null) return null;
+  const target = contrastRatio("#000000", surface) >= contrastRatio("#ffffff", surface) ? "#000000" : "#ffffff";
+  for (let step = 10; step < 20; step++) {
+    const ink = blendedColor(target, surface, step / 20);
+    if (contrastRatio(ink, surface) >= 6) return ink;
+  }
+  return target;
 }
 function boxSketch(node) {
   const sketch = graphics.value.sketch;
@@ -1129,7 +1170,7 @@ function selectionStrokes(node) {
 function shape(node, linked, dropTarget = false, selected = false) {
   if (isJunction(node)) {
     const [tag, attrs] = shapeGeometry(graphics.value.junction ?? "ellipse", node.width, node.height);
-    return h(tag, {...attrs, class: "junction-surface", fill: paint(node.fill, 2)});
+    return h(tag, {...attrs, class: "junction-surface", fill: fillColor(node)});
   }
   const [tag, geometry] = boxShapeGeometry(node);
   const image = isImage(node) ? node.file : null;
@@ -1158,7 +1199,7 @@ function shape(node, linked, dropTarget = false, selected = false) {
   // A téma kerete (graphics.frame; Rendering.swift boxSurface): vastagság, a doboz saját színe, felület-átlátszatlanság, fényudvar.
   const themed = graphics.value.frame ?? {};
   // A téma kerete elhagyható (graphics.frame.kind "none"; Rendering.swift boxSurface).
-  const border = node.type === "preview" || themeFrameless() ? "none" : image ? "none" : themed.color === "fill" ? fill : glass ? "url(#glass-rim)" : glazed ? "url(#fx-rim)" : automaticBorder(fill);
+  const border = node.type === "preview" || themeFrameless() ? "none" : image ? "none" : themed.color !== "fill" && glass ? "url(#glass-rim)" : themed.color !== "fill" && glazed ? "url(#fx-rim)" : boxBorder(node, fill, themed);
   const frameWidth = surfaceFrameWidth(node);
   const opacity = themed.fillOpacity == null || canvasTint ? undefined : themed.fillOpacity;
   // Fényudvar: a keret alatt háromszoros vastagságú, áttetsző körvonal (szűrő nélkül); kijelöléskor nem változik.
@@ -1199,7 +1240,21 @@ function shape(node, linked, dropTarget = false, selected = false) {
 }
 
 // The stored endpoints are the tips. Stop the shaft at each triangle's base.
-function resolveWireColor(edge) { return paint(edge.color, 3); }
+function resolveWireColor(edge) { return (edge.color ?? 3) === 3 ? automaticWire.value : paint(edge.color, 3); }
+// A doboz keretszíne: a téma szerint a doboz színe vagy annak sötétebb árnyalata. A vászonszínű doboz kerete, ha beleolvadna
+// a vászonba, az automatikus vonalszín (Theme.swift painted surfaceBorder).
+function boxBorder(node, fill, frame) {
+  const color = frame.color === "fill" ? fill : automaticBorder(fill);
+  return node.fill === 0 && (contrastRatio(color, fill) ?? 21) < 1.5 ? automaticWire.value : color;
+}
+// Az automatikus vonalszín: a téma vonalszíne, ha a vásznon legalább 2:1 a kontrasztja; különben a vonalszín és a tinta
+// nappali / esti változata közül a legjobban látható (Rendering.swift wireInk).
+const automaticWire = computed(() => {
+  const color = paint(3, 3), back = paint(currentBoard.value?.background, 0);
+  if ((contrastRatio(color, back) ?? 21) >= 2) return color;
+  return [paint(3, 3, "light"), paint(3, 3, "dark"), paint(1, 1, "light"), paint(1, 1, "dark")]
+    .map(item => [item, contrastRatio(item, back) ?? 0]).reduce((best, item) => item[1] > best[1] ? item : best)[0];
+});
 
 // `plug`: adatvonal (táblázat ↔ grafikon) – nyíl nélkül rajzolódik, a végjeleit a renderEdge teszi rá.
 // `cut`: közös törzs nem-gazda vonala – a közös végén ("s": forrás, "t": cél) nincs nyílhegy (a gazda rajzolja).
@@ -4055,7 +4110,7 @@ createApp({
     }
     // Új példány a dobozból (helyi menü): az új doboz a doboz mellé kerül, a közös mezőkkel, megjegyzés, címke és vonal nélkül.
     function canInstance(node) {
-      return node?.type === "box" && !node.link && !node.structure && node.list == null && !containerIDs.value.has(node.id);
+      return node?.type === "box" && !node.file && !node.link && !node.structure && node.list == null && !containerIDs.value.has(node.id);
     }
     async function makeInstance(node) {
       menu.value = null;
@@ -5402,9 +5457,20 @@ createApp({
       const last = (lastCreatedBox && nodeMap.value.get(lastCreatedBox)) ?? nodes.findLast(node => node.type === "box" && !node.file && !node.preview && !node.link);
       return last && last.type === "box" ? {fill: last.fill ?? 2} : {};
     }
+    // Egy munkalapon egy fájlnak egyetlen doboza lehet (DESIGN.md „Fájlok a munkalapon”; MCP-párja: Mcp.swift place_file).
+    // Ugyanaz a fájl: azonos mappa, és azonos azonosító vagy fájlnév (ugyanarra a fájlra belső azonosító és név is mutathat).
+    const onceNotice = "Egy munkalapon egy fájl csak egyszer szerepelhet";
+    function placedFile(node, nodes = board.value?.nodes ?? []) {
+      if (!node?.file) return null;
+      const place = file => file.source ?? ownSource, name = item => fileName(item.file, isImage(item));
+      return nodes.find(other => other.file && other.id !== node.id && place(other.file) === place(node.file)
+        && (other.file.asset === node.file.asset || name(other) === name(node))) ?? null;
+    }
     function addNode(position = worldAtCenter(), properties = {}, write = true) {
       if (readOnly) return null;
       if (!board.value || !online.value) return null;
+      const placed = placedFile(properties);
+      if (placed) { warnNotice(onceNotice + ": „" + nodeName(placed) + "” már a lapon van."); showPlaced([placed.id]); return null; }
       finishField();
       const plain = (properties.type ?? "box") === "box" && !properties.file && !properties.preview && !properties.link;
       const node = normalizePreview({...makeNode(position, properties.type), ...(plain ? lastBoxColors() : {}), ...properties});
@@ -5737,7 +5803,7 @@ createApp({
     async function pasteObjects(from, position) {
       const tooMany = () => board.value.nodes.length + from.nodes.length > 2000 || board.value.edges.length + from.edges.length > 4000;
       if (tooMany()) throw Error("A művelettel a munkalap túllépné a dobozok vagy vonalak számának korlátját.");
-      const foreign = from.path.split("/")[0] !== path.split("/")[0], ids = new Map(), nodes = [];
+      const foreign = from.path.split("/")[0] !== path.split("/")[0], ids = new Map(), nodes = [], repeated = [];
       for (const item of from.nodes) {
         // Más projekt weboldala itt nem érhető el.
         if (foreign && item.link?.kind === "web") { warnNotice("Más projekt weboldala nem illeszthető be."); continue; }
@@ -5746,9 +5812,13 @@ createApp({
         if (!await adoptCopiedFile(node, from)) continue;
         delete node.copiedID;
         node.id = id();
+        // A lapon már szereplő fájl nem kerül fel még egyszer (kivágás után és másik lapra igen).
+        const placed = placedFile(node) ?? placedFile(node, nodes);
+        if (placed) { repeated.push(placed); continue; }
         ids.set(item.id, node.id);
         nodes.push(node);
       }
+      if (repeated.length) warnNotice(onceNotice + "; nem illeszthető be újra: " + repeated.map(nodeName).join(", ") + ".");
       for (const node of nodes) node.parent = ids.get(node.parent);
       const edges = from.edges.filter(edge => [edge.source, edge.target.node].every(end => !end || ids.has(end))).map(item => {
         const edge = {...copy(item), id: id()};
@@ -5756,7 +5826,7 @@ createApp({
         if (edge.target.node) edge.target.node = ids.get(edge.target.node);
         return edge;
       });
-      if (!nodes.length && !edges.length) return;
+      if (!nodes.length && !edges.length) { if (repeated.length) await showPlaced(repeated.map(node => node.id)); return; }
       if (!online.value) throw Error(connectionLost);
       if (tooMany()) throw Error("A művelettel a munkalap túllépné a dobozok vagy vonalak számának korlátját.");
       const points = edges.flatMap(edge => [edge.sourcePoint, edge.target.point]).filter(Boolean);
@@ -6359,7 +6429,9 @@ createApp({
     }
 
     function cloneBox(source) {
-      const originals = moveGroup(source).map(member => nodeMap.value.get(member.id));
+      // A konténerben lévő fájldobozok nem másolódnak (placedFile); a másolt doboz vonala az eredeti fájldobozhoz vezet.
+      const members = moveGroup(source).map(member => nodeMap.value.get(member.id)), originals = members.filter(member => !member.file);
+      if (originals.length < members.length) warnNotice(onceNotice + ", ezért a konténer fájldobozai nem másolódnak.");
       const ids = new Map(originals.map(n => [n.id,id()]));
       // A klón sima másolat (példányé is: önálló doboz); Shift-tel elengedve példány lesz (commitInsertion).
       const nodes = originals.map(n => {
@@ -6461,6 +6533,12 @@ createApp({
       }
       if (event.altKey && !event.ctrlKey && event.button === 0 && !isJunction(node)) {
         if (!online.value || reconnect.value) return;
+        if (node.file) {
+          event.preventDefault();
+          event.stopPropagation();
+          warnNotice(onceNotice + ", ezért a fájldoboz nem klónozható.");
+          return;
+        }
         beginDrag(event,"clone",{nodeID: node.id});
         return;
       }
@@ -8289,7 +8367,8 @@ createApp({
           if (element?.classList.contains("occupied")) element = null;
           // Shift + Alt: a másolat példány lesz (commitInsertion) – más kurzor, mint a sima másolásé.
           const id = shift.value && (element?.dataset?.node ?? element?.dataset?.nodePart);
-          cursor = id && canInstance(nodeMap.value.get(id)) ? "alias" : "copy";
+          const over = element?.dataset?.node ?? element?.dataset?.nodePart;
+          cursor = nodeMap.value.get(over)?.file ? "not-allowed" : id && canInstance(nodeMap.value.get(id)) ? "alias" : "copy";
         }
       }
       if (cursorElement && cursorElement !== element) cursorElement.style.removeProperty("cursor");
@@ -15038,7 +15117,7 @@ createApp({
     // Parancsmód (commands.js): a kereső `/`-rel kezdve parancsot vár. A lista első sora mindig kijelölt (a nyilak
     // léptetik), az Enter a kijelölt sort futtatja; a kijelölt sor hiányzó vége szürkén látszik (→ a sor végén
     // elfogadja). A Tab a következő elágazásig egészít ki (a parancsszavak fájában), egyetlen lehetőségnél a teljes szóig.
-    const commandContext = computed(() => ({colors: activePalette.value?.colors ?? [], people: user ? elsewherePeople.value : []}));
+    const commandContext = computed(() => ({colors: [{id: 0, name: "vászon"}, ...(activePalette.value?.colors ?? []).filter(color => color.id !== 0)], people: user ? elsewherePeople.value : []}));
     const commandLine = computed(() => searchQuery.value?.startsWith("/") ? parseCommand(searchQuery.value, commandContext.value) : null);
     const commandIndex = ref(0);
     const commandRows = computed(() => listCommandRows(commandLine.value, commandContext.value));
@@ -15321,8 +15400,10 @@ createApp({
         const lines = text ? [] : targets.edges;
         if (!list.length && !lines.length) { need(text ? "Jelölj ki szöveges dobozt" : "Jelölj ki dobozt vagy vonalat"); return; }
         setOnSelected([...list, ...lines], item => {
-          if (lines.includes(item)) item.color = value;
+          // Vonalon a vászonszín nem látszana: az automatikus szín. Keret nélküli dobozon a szín a szövegé.
+          if (lines.includes(item)) item.color = value === 0 ? 3 : value;
           else if (text) item.textColor = value;
+          else if (!isImage(item) && backgroundMode(item) === "free") item.textColor = value === 0 ? 1 : value;
           else { if (!isImage(item)) item.backgroundMode = undefined; item.fill = value; }
         });
         tell((text ? "Szövegszín" : "Szín") + " beállítva (" + plural(list.length + lines.length, "objektum") + ").");
@@ -15568,7 +15649,13 @@ createApp({
       if (!theme) return null;
       function select(label, value, entries, change) {
         return field(label, h("select", {value, "aria-label": label, disabled: !online.value,
-          onChange: event => updateItem(sheet, "appearance", change(event.target.value))},
+          onChange: event => {
+            const next = change(event.target.value), nextTheme = themes.find(t => t.id === next.theme);
+            // A vászonszín azonosítója a témáé: ha az új témában nincs ilyen, az alap vászonszín jön.
+            if (typeof sheet.background === "number"
+              && !themeCanvases(nextTheme, nextTheme?.palettes.find(p => p.id === next.palette)).some(c => c.id === sheet.background)) sheet.background = undefined;
+            updateItem(sheet, "appearance", next);
+          }},
           entries.map(([id, name]) => h("option", {value: id}, name))));
       }
       return group("Megjelenés", [
@@ -15625,7 +15712,7 @@ createApp({
       return h("div", {class: "inspector-column appearance-popup-column", role: "dialog", "aria-label": "Megjelenés"}, [sidebar("Megjelenés", [
         themeSettings(sheet, [
           colorPicker("Munkalap háttérszíne", sheet.background ?? 0,
-            value => updateItem(sheet, "background", value), "worksheet/background", false, false, 0),
+            value => updateItem(sheet, "background", value), "worksheet/background", false, false, 0, {colors: canvasColors.value}),
           field("Rácsköz", numeric(sheet.gridSpacing ?? 32, value => updateItem(sheet, "gridSpacing", Math.round(value)), 6, 160,
             {...controlName("Rácsköz"), step: 1, clampValue: true})),
         ]),
@@ -15675,26 +15762,35 @@ createApp({
         }
         modified();
       };
-      const color = (label, key, role, compact = true) => colorPicker(label, value(key, role), v => change(key, v),
-        nodes.map(n => n.id).join(",") + "/" + key, false, compact, role);
       const mode = nodes.length && nodes.every(node => backgroundMode(node) === "free") ? "free" : "solid";
-      const setBackground = (next, fill) => {
+      // Keret nélkül: se háttér, se keret. A háttér a korábbi színével jön vissza, rajta a betűszín újra automatikus.
+      const setBackground = next => {
+        for (const node of nodes) {
+          const current = nodeMap.value.get(node.id);
+          if (!current || occupied(current.id) || backgroundMode(current) === next) continue;
+          current.backgroundMode = next === "solid" ? undefined : next;
+          if (next === "solid") current.textColor = 1;
+        }
+        modified();
+      };
+      // A színválasztó a doboz hátteréé, Keret nélküli dobozon a szövegé (vegyes kijelölésnél dobozonként).
+      const setColor = next => {
         for (const node of nodes) {
           const current = nodeMap.value.get(node.id);
           if (!current || occupied(current.id)) continue;
-          current.backgroundMode = next === "solid" ? undefined : next;
-          if (fill !== undefined) current.fill = fill;
+          if (isImage(current) || backgroundMode(current) !== "free") current.fill = next;
+          else if (next !== 0) current.textColor = next;
         }
         modified();
       };
       const backgroundTools = () => [
-        nodes.some(isImage) ? null : tool("fill", colorPicker("Háttér", value("fill", 2),
-          v => setBackground("solid", v), nodes.map(n => n.id).join(",") + "/fill", false, true, 2,
-          {transparent: mode === "free"})),
+        nodes.some(isImage) ? null : tool("fill", mode === "free"
+          ? colorPicker("Szöveg", automaticInk(first) ? 1 : value("textColor", 1), setColor, nodes.map(n => n.id).join(",") + "/ink", false, true, 1,
+            {first: "auto", shown: same("textColor") ? boxInk(first) : undefined})
+          : colorPicker("Háttér", value("fill", 2), setColor, nodes.map(n => n.id).join(",") + "/fill", false, true, 2, {first: "canvas"})),
         // Egyetlen háttérkapcsoló: Keret nélkül (se háttér, se keret; a szöveg szabadon a vásznon). Képnél értelmetlen.
         nodes.some(isImage) ? null : tool("background-free", iconToggle("Keret nélkül", mode === "free", () => setBackground(mode === "free" ? "solid" : "free"), icon("box-free"))),
       ];
-      // A vászonszín nem külön háttérmód: a paletta 0. színe (canvasSurface). A régi "canvas" mód színválasztáskor megszűnik.
       const elevation = () => tool("elevation", single ? elevationButton(single) : iconToggle("Kiemelés", nodes.every(n => n.elevated === true), () => {
         const raise = !nodes.every(n => n.elevated === true);
         change("elevated", node => { if (raise) node.parent = undefined; return raise ? true : undefined; });
@@ -15995,8 +16091,8 @@ createApp({
         ] : [];
         panels.push(group("Megjelenés", [
           h("div", {class: "property-options property-tools box-effect-options"}, [
-            ...(nodes.some(isImage) ? [tool("fill", colorPicker("Szín (keret, súgó; a 0. szín: vászonszínű háttér)", value("fill", 2),
-              v => setBackground(mode, v), nodes.map(n => n.id).join(",") + "/fill", false, true, 2))] : backgroundTools()),
+            ...(nodes.some(isImage) ? [tool("fill", colorPicker("Szín (keret, súgó; vászonszínnel háttér is)", value("fill", 2),
+              setColor, nodes.map(n => n.id).join(",") + "/fill", false, true, 2, {first: "canvas"}))] : backgroundTools()),
             ...frameTools, elevation(), ...imageSizeButtons()]),
         ]));
       }
@@ -16004,7 +16100,8 @@ createApp({
       if (common.has("diameter")) panels.push(group("Megjelenés", [
         optionPicker("Méret", junctionSizes, value("width", null) == null ? null : String(value("width", null)),
           v => change("width", node => { node.height = Number(v); return Number(v); }), junctionSizeSymbol, "junctionSize"),
-        propertyTools(tool("fill", color("Szín", "fill", 2))),
+        propertyTools(tool("fill", colorPicker("Szín", value("fill", 2), v => change("fill", v), nodes.map(n => n.id).join(",") + "/fill", false, true, 3,
+          {first: "auto", shown: fillColor(first)}))),
       ]));
 
       if (single?.link) {
@@ -16104,7 +16201,8 @@ createApp({
               : "Rögzített pont (" + label + "): " + point.at.map(value => Math.round(value * 100) + "%").join(" · ") + " – leválasztás", true,
               () => { setEndpoint(single, end, {node: edgeEndpoint(single, end).node}); modified(); }, icon("unlink")))) : []),
           propertyTools(
-            tool("line-color", colorPicker("Vonal színe", value("color", 3), v => change("color", v), edges.map(e => e.id).join(",") + "/line", false, true, 3)),
+            tool("line-color", colorPicker("Vonal színe", value("color", 3), v => change("color", v), edges.map(e => e.id).join(",") + "/line", false, true, 3,
+              {first: "auto", shown: resolveWireColor(first)})),
             // Vonalméret: három méret, a vastagságukat a téma szorzói adják (geometry.js edgePaint). A régi egyedi
             // vastagság a választáskor törlődik.
             optionPicker("Vonalméret", lineSizes, edges.every(edge => lineSize(edge) === lineSize(first)) ? String(lineSize(first)) : null,

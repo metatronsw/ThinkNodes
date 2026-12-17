@@ -10,103 +10,26 @@
     {
       "id": 1,
       "name": "Tábla",
+      "canvases": [
+        {"id": 0, "name": "Tábla", "light": "#f6f7f4", "dark": "#0f0f10"}
+      ],
+      "aliases": {"16": 13, "17": 5, "18": 6, "19": 11, "20": 13, "21": 6, "22": 10, "23": 15, "24": 11, "25": 13, "26": 3},
       "colors": [
-        {
-          "id": 0,
-          "name": "Tábla",
-          "light": "#f6f7f4",
-          "dark": "#0f0f10"
-        },
-        {
-          "id": 1,
-          "name": "Tinta",
-          "light": "#1f2533",
-          "dark": "#f2f2f0"
-        },
-        {
-          "id": 2,
-          "name": "Fekete / fehér filc",
-          "light": "#2a3142",
-          "dark": "#e4e4e2"
-        },
-        {
-          "id": 3,
-          "name": "Grafit",
-          "light": "#5a6170",
-          "dark": "#a9a9a6"
-        },
-        {
-          "id": 4,
-          "name": "Kék filc",
-          "light": "#1f5fbf",
-          "dark": "#6fb2ff"
-        },
-        {
-          "id": 5,
-          "name": "Zöld filc",
-          "light": "#1d8a4c",
-          "dark": "#6ed69a"
-        },
-        {
-          "id": 6,
-          "name": "Sárga",
-          "light": "#f0bd23",
-          "dark": "#ffd25a"
-        },
-        {
-          "id": 7,
-          "name": "Piros filc",
-          "light": "#d23b3b",
-          "dark": "#ff7468"
-        },
-        {
-          "id": 8,
-          "name": "Szivacs",
-          "light": "#c9ccd2",
-          "dark": "#2a2a2c"
-        },
-        {
-          "id": 9,
-          "name": "Égkék kiemelő",
-          "light": "#4fa8ff",
-          "dark": "#a8d4ff"
-        },
-        {
-          "id": 10,
-          "name": "Mentazöld kiemelő",
-          "light": "#33c27a",
-          "dark": "#b2ecc8"
-        },
-        {
-          "id": 11,
-          "name": "Lila filc",
-          "light": "#7b4bc4",
-          "dark": "#c2a3ff"
-        },
-        {
-          "id": 12,
-          "name": "Narancs filc",
-          "light": "#e8781f",
-          "dark": "#ffab5e"
-        },
-        {
-          "id": 13,
-          "name": "Rózsaszín filc",
-          "light": "#d1428f",
-          "dark": "#ff86c4"
-        },
-        {
-          "id": 14,
-          "name": "Barna filc",
-          "light": "#8a5a2b",
-          "dark": "#d9b083"
-        },
-        {
-          "id": 15,
-          "name": "Türkiz filc",
-          "light": "#148f94",
-          "dark": "#5fd8d0"
-        }
+        {"id": 1, "name": "Tinta", "light": "#1f2533", "dark": "#f2f2f0"},
+        {"id": 2, "name": "Fekete / fehér filc", "light": "#2a3142", "dark": "#e4e4e2"},
+        {"id": 3, "name": "Grafit", "light": "#5a6170", "dark": "#a9a9a6"},
+        {"id": 4, "name": "Kék filc", "light": "#1f5fbf", "dark": "#6fb2ff"},
+        {"id": 5, "name": "Zöld filc", "light": "#1d8a4c", "dark": "#6ed69a"},
+        {"id": 6, "name": "Sárga", "light": "#f0bd23", "dark": "#ffd25a"},
+        {"id": 7, "name": "Piros filc", "light": "#d23b3b", "dark": "#ff7468"},
+        {"id": 8, "name": "Szivacs", "light": "#c9ccd2", "dark": "#2a2a2c"},
+        {"id": 9, "name": "Égkék kiemelő", "light": "#4fa8ff", "dark": "#a8d4ff"},
+        {"id": 10, "name": "Mentazöld kiemelő", "light": "#33c27a", "dark": "#b2ecc8"},
+        {"id": 11, "name": "Lila filc", "light": "#7b4bc4", "dark": "#c2a3ff"},
+        {"id": 12, "name": "Narancs filc", "light": "#e8781f", "dark": "#ffab5e"},
+        {"id": 13, "name": "Rózsaszín filc", "light": "#d1428f", "dark": "#ff86c4"},
+        {"id": 14, "name": "Barna filc", "light": "#8a5a2b", "dark": "#d9b083"},
+        {"id": 15, "name": "Türkiz filc", "light": "#148f94", "dark": "#5fd8d0"}
       ]
     }
   ],
