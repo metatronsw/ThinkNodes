@@ -529,7 +529,8 @@ input[type="color"] { height: 37px; padding: 3px; cursor: pointer; }
    menü (ha a típuson be van kapcsolva); a gombok közös, tömör háttéren állnak (a vászon nem látszik ki közöttük),
    amelynek alakja a sorok körvonala (.menu-shape, menu-shape.js); egy sorban legfeljebb 6 (editor.js menuRows). A vászon
    helyi menüje ugyanez a keret. Az elrendezést a quick-tools.json adja. */
-.quick-tools { position: fixed; z-index: 8; display: flex; flex-direction: column; align-items: flex-start; gap: 10px; width: max-content; }
+/* A befoglaló téglalap nem fogja el a kattintást: csak a gombok és a körülöttük álló keret. */
+.quick-tools { position: fixed; z-index: 8; display: flex; flex-direction: column; align-items: flex-start; gap: 10px; width: max-content; pointer-events: none; }
 .quick-tools-above, .quick-tools-opposite { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; width: max-content; }
 .quick-tools > :is(.quick-tools-above, .quick-tools-opposite) { padding: 5px; pointer-events: none; }
 .quick-tools > .quick-tools-above { position: relative; }
@@ -545,7 +546,7 @@ input[type="color"] { height: 37px; padding: 3px; cursor: pointer; }
 .quick-tools[data-x="left"], .quick-tools[data-x="left"] > .quick-tools-above, .quick-tools-opposite[data-x="left"] { align-items: flex-end; }
 .quick-tools[data-x="left"] > .quick-tools-above .quick-tools-row, .quick-tools-opposite[data-x="left"] .quick-tools-row { flex-direction: row-reverse; }
 .quick-tools[data-y="up"], .quick-tools[data-y="up"] > .quick-tools-above, .quick-tools-opposite[data-y="up"] { flex-direction: column-reverse; }
-.quick-tools > .context-menu { position: static; }
+.quick-tools > .context-menu { position: static; pointer-events: auto; }
 .quick-tools-row { gap: 4px; }
 .quick-tools-row > .button:not(.option-icon) { min-height: 32px; padding: 0 10px; }
 .quick-tools .option-icon { display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; min-height: 0; padding: 0; }
@@ -1423,9 +1424,10 @@ img.avatar-photo { border-radius: 50%; object-fit: cover; box-sizing: border-box
 .node-note.own-scroll.bar-x { border-bottom: 11px solid transparent; }
 .node-file:has(.note-bars) { position: relative; }
 .note-bars { position: absolute; left: 0; top: 0; width: 0; height: 0; }
-.note-bars i { position: absolute; border-radius: 4px; background: currentColor; opacity: .45; cursor: default; }
-.note-bars i:hover { opacity: .65; }
-.node-file:has(.node-rest-handover) .note-bars { opacity: 0; }
+/* Áttetsző szín, nem `opacity`: két áttetsző elem (mindkét sáv) alatt a Chrome más betűélekkel rajzolta a doboz képét. */
+.note-bars i { position: absolute; border-radius: 4px; background: color-mix(in srgb, currentColor 45%, transparent); cursor: default; }
+.note-bars i:hover { background: color-mix(in srgb, currentColor 65%, transparent); }
+.node-file:has(.node-rest-handover) .note-bars i { background: transparent; }
 /* Érintőképernyőn csak a saját kijelölt doboz jegyzete görgethető (görgetni amúgy is csak kijelölt dobozban lehet). A
    görgethető elem Androidon saját grafikus réteget kap, és minden utána festett, vele átfedő vászonelem is külön réteget
    kapott (a tableten ~40 réteg, köztük végtelen méretű): ettől villogott és esett szét a kép. */
@@ -1628,6 +1630,13 @@ img.avatar-photo { border-radius: 50%; object-fit: cover; box-sizing: border-box
 .node-code-input, .node-code-input * { -webkit-user-select: text; user-select: text; }
 .node-plain { white-space: pre-wrap; overflow-wrap: anywhere; }
 .node-note .node-code { overflow: visible; }
+/* A tabulátor négy oszlop, mint a nyugalmi képen (StaticBoxes.swift tabsExpanded). */
+.node-code, .node-plain { tab-size: 4; }
+/* „Disable Wrap” (`noWrap`): a hosszú sorok nem törnek, a szöveg a leghosszabb soráig ér. A jobb margó a szövegé: így mindkét
+   böngészőben beleszámít a görgethető szélességbe (StaticBoxes.swift monoScrolled). */
+.node-file .node-note.no-wrap { padding-right: 0; }
+.node-note.no-wrap > pre { box-sizing: border-box; width: max-content; min-width: 100%; padding-right: 20px; white-space: pre; overflow-wrap: normal; }
+.paper-notebook .node-note.no-wrap > pre { padding-right: 14px; }
 /* Doboz szövegének szerkesztése a dobozon (editor.js renderBoxEditor): a szöveg helyén, a megjelenítéssel azonos
    sorokban (soronként egy blokk; a tördelést a geometry.js editLabelLayout adja). */
 /* A sima doboz soha nem görgethető: ami szerkesztés közben nem fér ki, a doboz alatt látszik, a doboz színén (editor.js
@@ -1886,7 +1895,7 @@ svg text { text-rendering: geometricPrecision; }
 .file-browser-dialog .button { min-height: var(--tool-button-size); height: var(--tool-button-size); padding: 4px 9px; gap: 5px; }
 .file-browser-dialog :is(input, select) { height: var(--tool-button-size); padding: 4px 9px; }
 .file-browser-bar, .file-browser-fields, .file-browser-footer, .file-browser-tabs { display: flex; align-items: center; gap: var(--tool-button-gap); min-width: 0; }
-.file-browser-bar > input { flex: 0 1 150px; width: 150px; }
+.file-browser-bar > input { flex: 1 1 120px; min-width: 0; width: 120px; }
 .file-browser-bar > .button { flex: none; }
 .file-browser-path { display: flex; flex: 1; flex-wrap: wrap; align-items: center; min-width: 0; gap: 2px 4px; font-size: .88rem; }
 .file-browser-path > span { color: var(--muted); }
@@ -1899,7 +1908,7 @@ svg text { text-rendering: geometricPrecision; }
   background: none; color: inherit; font: inherit; font-size: .9rem; text-align: start; cursor: pointer; }
 .file-browser-row > span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .file-browser-row > .ui-icon:first-child { color: var(--muted); }
-.file-browser-here { flex: none; padding: 1px 7px; border-radius: 999px; background: color-mix(in srgb, var(--accent) 18%, transparent); font-size: .75rem; }
+.file-browser-row > .file-browser-missing { flex: none; font-size: 1rem; line-height: 1; color: var(--muted); }
 .file-browser-row:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 12%, transparent); }
 .file-browser-row[aria-pressed="true"] { background: color-mix(in srgb, var(--accent) 28%, transparent); }
 .file-browser-row:disabled { opacity: .45; cursor: default; }
@@ -1934,6 +1943,7 @@ svg text { text-rendering: geometricPrecision; }
 @media (prefers-reduced-motion: reduce) { .canvas-tooltip { transition: none; } }
 /* NAGYBETŰS Text (HTML-ben: doboz alatti Text, szövegfájl, buboréksúgó); a vásznon a tördelés előtt alakul. */
 .is-uppercase .node-note, .canvas-tooltip .is-uppercase, .canvas-tooltip.is-uppercase { text-transform: uppercase; }
+.canvas-tooltip-text.is-uppercase { font-weight: 700; }
 /* Nagyítás értéke a vászon alján, középen (csak nagyítás közben). */
 .canvas-area > .zoom-level { position: absolute; left: 50%; bottom: 8px; transform: translateX(-50%); z-index: 2; min-width: 74px; padding: 3px 10px; border-radius: 5px; background: #fffffff0; font-size: 12px; font-variant-numeric: tabular-nums; text-align: center; white-space: nowrap; color: var(--ink); pointer-events: none; }
 
@@ -2162,9 +2172,16 @@ tr.tn-spacer { padding: 0; border: 0; }
 @property --note-em { syntax: "<length>"; inherits: true; initial-value: 13px; }
 @property --pitch { syntax: "<length>"; inherits: true; initial-value: 20.8px; }
 .paper-notebook .node-note { padding: 10px 14px 10px 46px; --pitch: calc(1.6 * 1em);
-  background-image: repeating-linear-gradient(to bottom, transparent 0 calc(var(--pitch) - 1px), var(--paper-rule, #9cc3e6) calc(var(--pitch) - 1px) var(--pitch));
-  background-origin: content-box; background-position: 0 calc(2.5px + .36em - var(--pitch) / 2); background-attachment: local; }
+  /* A vonalak közvetlenül em-ből (= --pitch): a Safari nagyított rétegében (font-zoom.js, zoom: 2) a regisztrált --pitch a
+     háttérben kétszeres lett; lásd lejjebb a [data-font-zoom] szabályt is. */
+  background-image: repeating-linear-gradient(to bottom, transparent 0 calc(1.6em - 1px), var(--paper-rule, #9cc3e6) calc(1.6em - 1px) 1.6em);
+  background-origin: content-box; background-position: 0 calc(2.5px - .44em); background-attachment: local; }
 .paper-notebook :is(.node-note, .formatted-text) { --note-em: 1em; }
+/* Safari nagyított réteg: a színátmenet calc()-os határát a zoom nélküli egységben (felezve) veszi, a vonal sávvá hízott.
+   Itt a vonal egy 1,6 em magas, ismétlődő mintában áll, calc() nélkül: a minta −0,44 em-nél kezdődik, a vonal 1,5 px-lel
+   lejjebb (együtt ugyanott, mint fent a 2,5 px − 0,44 em eltolás és a sor utolsó képpontja). Chrome-ban nincs nagyított réteg. */
+.paper-notebook .node-note:is([data-font-zoom] *) { background-image: linear-gradient(to bottom, transparent 1.5px, var(--paper-rule, #9cc3e6) 1.5px 2.5px, transparent 2.5px);
+  background-size: 100% 1.6em; background-position: 0 -.44em; }
 .paper-notebook .node-note, .paper-notebook .node-note * { line-height: 1.6; }
 .paper-notebook .node-note :is(.node-code, .node-plain) { font-size: 1em; }
 .paper-notebook .formatted-text :is(h1, h2, h3, h4, h5, h6, p, ul, ol, li, pre, blockquote, table, hr) { margin-block: 0; }
@@ -2259,6 +2276,11 @@ tr.tn-spacer { padding: 0; border: 0; }
 .paper-notebook :is(.md-github, .node-file .md-github) pre { padding: 0 8px; border-radius: 0; }
 .paper-notebook .md-github code { padding-block: 0; }
 .paper-notebook .md-github :is(th, td) { padding: 0 13px; line-height: calc(var(--pitch) - 1px); }
+/* „Disable Wrap” a formázott nézeten: a sorok nem törnek, a tartalom a leghosszabb soráig ér (a jobb margó a tartalomé). */
+.node-file .node-note.no-wrap { padding-right: 0; }
+.node-note.no-wrap > .md-github { box-sizing: border-box; width: max-content; min-width: 100%; padding-right: 20px; white-space: nowrap; overflow-wrap: normal; }
+.node-note.no-wrap > .md-github :is(pre, .md-sp, .md-fresh) { white-space: pre; overflow-wrap: normal; }
+.paper-notebook .node-note.no-wrap > .md-github { padding-right: 14px; }
 /* Füzetlapon a táblázat sorai egy-egy sorköznyiek (a sor alsó kerete a vonalon), az első sor felső kerete nem tolja el a
    következő blokkot; a kép a sorköz többszörösén áll: a szélesség 16:9-es, legfeljebb 400 px magas helyén, arányosan
    beleillesztve (StaticBoxes.swift githubMarkdownSVG ugyanígy). */

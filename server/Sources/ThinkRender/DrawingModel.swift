@@ -338,6 +338,9 @@ package struct Idea: Codable, Equatable, Sendable {
     package var showName: Bool?
     /// .md fájldoboz: true = a formázott nézet helyett a Markdown-forrás látszik (színezve, egyenközűen; „Nyers nézet”).
     package var rawText: Bool?
+    /// Szöveg- és kódfájl doboza: true = a hosszú sorok nem törnek, a doboz vízszintesen is görgethető („Disable Wrap”). A formázott
+    /// .md nézetre nem hat, csak a nyers nézetére (`unwrapped`).
+    package var noWrap: Bool?
     /// Munkalap- és külső link: true = nincs előnézet, a doboz szövege látszik. .web dobozon nincs (olvasáskor eldobva).
     package var staticPreview: Bool?
     /// .web doboz: a mappa publikus (pillangó ikon a doboz felett); az igazság a .web mappa .settings.json-ja.
@@ -457,7 +460,7 @@ package struct Idea: Codable, Equatable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
         case id, type, text, file, fitText, shape, fill, backgroundMode, animation, bold, italic, underline, font, justified, link
-        case angle, labelAuto, parent, container, textFlow, elevated, showName, rawText, staticPreview, webPublic, webScripts, webView, webScale, webShared, webSnapshot, webManual, webPlain, webPage, webScroll, uppercase, frame, frameWidth, scroll, chart, contentFit
+        case angle, labelAuto, parent, container, textFlow, elevated, showName, rawText, noWrap, staticPreview, webPublic, webScripts, webView, webScale, webShared, webSnapshot, webManual, webPlain, webPage, webScroll, uppercase, frame, frameWidth, scroll, chart, contentFit
         case structure, list, nameNote, computed, hint, layoutWidth, layoutHeight, collapsed, bundle, tags, comment, instance
         case instanceNo = "no"
         case boxName = "name"
@@ -1109,6 +1112,7 @@ extension Idea {
         elevated = try? fields.decode(Bool.self, forKey: .elevated)
         showName = try? fields.decode(Bool.self, forKey: .showName)
         rawText = try? fields.decode(Bool.self, forKey: .rawText)
+        noWrap = try? fields.decode(Bool.self, forKey: .noWrap)
         // .web dobozon nincs előnézet-kapcsoló (a képet a böngésző készíti): a régi érték eldobva.
         staticPreview = (try? fields.decodeIfPresent(NodeLink.self, forKey: .link))?.kind == .web ? nil
             : try? fields.decode(Bool.self, forKey: .staticPreview)

@@ -1,7 +1,7 @@
 // Szöveg helyett vonalak (Public/text-lines.js): soronként egy sáv, a szöveg helyén és a dobozon belül.
 // Futtatás a server/ mappából, Node 22+.
 import {assert, passed} from "./soft-assert.mjs";
-const {labelLayout} = await import("../../Public/geometry.js?v=80");
+const {labelLayout} = await import("../../Public/geometry.js?v=81");
 const {textLinesPath} = await import("../../Public/text-lines.js?v=2");
 
 const bars = path => [...path.matchAll(/M(-?[\d.]+) (-?[\d.]+)h([\d.]+)v([\d.]+)h-[\d.]+z/g)].map(m => m.slice(1).map(Number));

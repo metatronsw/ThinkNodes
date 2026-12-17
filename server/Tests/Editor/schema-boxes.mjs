@@ -662,7 +662,7 @@ passed("schema-boxes: rendben");
 // ---- Érvényesítés élő adaton (schema-validate.js, structure-boxes.js dataProblems) ---------------------------------
 {
   const {validate} = await import("../../Public/schema-validate.js?v=1");
-  const {dataProblems, generateBoxes} = await import("../../Public/structure-boxes.js?v=30");
+  const {dataProblems, generateBoxes} = await import("../../Public/structure-boxes.js?v=31");
   const rules = {type: "object", required: ["name", "price"], additionalProperties: false, properties: {
     name: {type: "string", minLength: 2}, price: {type: "number", minimum: 0}, kind: {enum: ["a", "b"]},
     tags: {type: "array", items: {$ref: "#/$defs/tag"}, uniqueItems: true, maxItems: 3},

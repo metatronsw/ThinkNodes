@@ -142,6 +142,12 @@ public struct HeaderInfo: Codable, Equatable, Sendable {
     public var rows: Int
     public var cols: Int
     public init(rows: Int = 0, cols: Int = 0) { self.rows = rows; self.cols = cols }
+    /// Bármelyik mező hiányozhat (a szerkesztő is így olvassa).
+    public init(from decoder: any Decoder) throws {
+        let fields = try decoder.container(keyedBy: CodingKeys.self)
+        rows = try fields.decodeIfPresent(Int.self, forKey: .rows) ?? 0
+        cols = try fields.decodeIfPresent(Int.self, forKey: .cols) ?? 0
+    }
 }
 
 public struct TableDocument: Codable, Equatable, Sendable {

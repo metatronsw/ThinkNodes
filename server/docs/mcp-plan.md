@@ -203,6 +203,7 @@ betűmérettel arányosan, szándékosan bő becsléssel), a helyet az elrendez�
 | `highlight` | kiemelés árnyékkal (konténerben lévő dobozon nincs) |
 | `show_name` | fájldoboz: a fájlnév a doboz fölött (képnél és hangnál alapból nem látszik, más fájlnál igen) |
 | `raw_markdown` | .md fájldoboz: a formázott nézet helyett a Markdown-forrás látszik |
+| `no_wrap` | szöveg-, Markdown- és kódfájl doboza: a hosszú sorok nem törnek, vízszintesen görgethető |
 | `frame`, `frame_width` | kép és előnézetes doboz: keret be / ki, és a vastagsága (1–32; alap: képen 3,2, előnézeten 1,6) |
 | `locked`, `tags` | zárolás; egyszavas címkék (a Log `#címke` hivatkozásaihoz) |
 | `sheet`, `preview` | link a projekt egy lapjára; `preview: true`: a hivatkozott lap / oldal előnézete a szöveg helyett |

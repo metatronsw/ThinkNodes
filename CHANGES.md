@@ -1,5 +1,19 @@
 # Változások
 
+## 2026-12-17 – Disable Wrap kapcsoló, helyi menük, fájlböngésző
+
+- **Disable Wrap:** a .txt, a .md és a kódfájlok dobozán (a .md-n formázott és Nyers nézetben is) kikapcsolható a sortördelés, alapból tördel. Bekapcsolva a hosszú sorok egy sorban maradnak, a doboz vízszintes görgetősávot is kap; a kurzor és a kijelölés oldalra is görget. Helyi menü (a sorkizárás mellett), Tulajdonságok, `/tördelésnélkül` parancs, MCP: `no_wrap`.
+- **Ceruza gomb = szerkesztés külön ablakban:** a .txt, .md, kód- és CSV-doboz helyi menüjében a ceruza a külön szerkesztőablakot nyitja.
+- **Konténer: „Szöveg háttérbe”:** a konténer szövege alapból körbefolyja a benne lévő dobozokat; a gomb (alapból kikapcsolva) a szöveget a dobozok mögé teszi.
+- **Sima doboz:** a Példány gomb a legalsó sor második gombja; a NAGYBETŰS kapcsoló félkövérré is teszi a szöveget.
+- **A helyi menü bezárul,** ha a gombokon kívül kattintasz, a menü gombjai közti üres helyen is.
+- **Lapok közti léptetés a fejlécben nem körbefutó:** a főlap az első, onnan csak előre, az utolsó lapról csak vissza lehet lépni; egy lapnál nincs nyíl.
+- **Fájlböngésző:** a sor végén ☒ jelzi, ha a fájl nincs a megnyitott munkalapon; a kijelölt fájl neve nem ismétlődik az alsó sorban; a Törlés gomb balra került; a Projekt / Közös könyvtár, a szűrő és az Új mappa egy sorban áll, alatta az útvonal. Beillesztéskor másik munkalap is választható: link doboz lesz belőle.
+- **Nagy CSV:** a doboz a táblázat méretéhez igazodik (nem marad üres sáv), a nyugalmi kép oszlopai az élő nézetéivel egyeznek.
+- **Füzetlap Safariban:** szerkesztés közben a vonalak nem vastagodnak sávvá.
+- **Szöveg- és kódfájlok szerkesztése:** a sorok a 13-astól eltérő betűméreteken (pl. az új dobozok 20-as betűjén) sem mozdulnak el szerkesztéskor.
+- **A tabulátor négy oszlop** a szöveg- és kódfájlok dobozában, minden állapotban.
+
 ## 2026-12-17 – Helyi menük egységes rendje, főlap a fejlécben
 
 - **A helyi menük sorai minden dobozon ugyanazt a rendet követik:** 1. megjegyzés, név, ShowName; 2. a tartalom formázása; 3. szín, keret, forma, animáció, kiemelés; 4. az adott doboz saját műveletei; 5. Tulajdonságok és Törlés. A sima doboz ceruza gombja megszűnt (szerkesztés: dupla kattintás).

@@ -35,7 +35,16 @@ export function syncScroll(note) {
   if (!note?.classList?.contains("own-scroll")) return;
   const marks = note.classList, table = !!note.querySelector(":scope > [data-table-editor], .tn-table-editor");
   if (table) { marks.remove("bar-x", "bar-y"); placeBars(note); return; }
-  if (!(marks.contains("bar-y") && !marks.contains("bar-x") && note.scrollHeight > note.clientHeight * 1.5 && note.scrollWidth <= note.clientWidth)) {
+  if (marks.contains("no-wrap") && note.querySelector(":scope > pre")) {
+    // Tördelés nélkül a sáv nem rendezi át a tartalmat: a méretekből egyszerre megvan, melyik sáv kell (leütésenként is gyors).
+    const size = (total, room, bar) => ({total: total > room ? total : 0, room: room + (marks.contains(bar) ? track : 0)});
+    const wide = size(note.scrollWidth, note.clientWidth, "bar-y"), tall = size(note.scrollHeight, note.clientHeight, "bar-x");
+    let y = tall.total > tall.room;
+    const x = wide.total > wide.room - (y ? track : 0);
+    if (x && !y) y = tall.total > tall.room - track;
+    marks.toggle("bar-x", x);
+    marks.toggle("bar-y", y);
+  } else if (!(marks.contains("bar-y") && !marks.contains("bar-x") && note.scrollHeight > note.clientHeight * 1.5 && note.scrollWidth <= note.clientWidth)) {
     const top = note.scrollTop, left = note.scrollLeft, tall = () => note.scrollHeight > note.clientHeight, wide = () => note.scrollWidth > note.clientWidth;
     marks.remove("bar-x", "bar-y");
     marks.toggle("bar-y", tall());

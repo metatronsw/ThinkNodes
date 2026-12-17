@@ -95,8 +95,8 @@ def node(i, kind, x, y, w, h, **extra):
     return made
 
 
-def save(name, title, nodes):
-    data = {"schemaVersion": 3, "revision": 1, "title": title, "nodes": nodes, "edges": [], "appearance": {"theme": 1, "palette": 1}, "gridStep": 32}
+def save(name, title, nodes, theme=1):
+    data = {"schemaVersion": 3, "revision": 1, "title": title, "nodes": nodes, "edges": [], "appearance": {"theme": theme, "palette": 1}, "gridStep": 32}
     with open(os.path.join(ROOT, name + ".thnode"), "w", encoding="utf8") as f: json.dump(data, f, ensure_ascii=False, indent=1, sort_keys=True)
     print("%s: %d doboz" % (name, len(nodes)))
 
@@ -128,6 +128,44 @@ def main():
     ]
     save("ritkabb", "Ritkább fájldobozok", [node(i, kind, (n % 4) * 560, (n // 4) * 560 + (240 if n > 3 else 0), w, h, file=asset(name, text), **extra)
          for n, (i, kind, name, text, w, h, extra) in enumerate(more)])
+    # „Disable Wrap” (`noWrap`): hosszú sorok egy sorban, vízszintes sávval; mentett görgetéssel (a jobb szélen is), sáv nélkül, tabulátorral.
+    wide = "\n".join("%d. sor: %s" % (i, "tördelés nélküli, ékezetes hosszú sor – " * (1 + i % 5) + "vége") for i in range(1, 41)) + "\n"
+    tabs = "oszlop\tkettő\thárom\n\tbehúzva\n\t\tkétszer behúzva, hosszabb sorral, amely tördelve több sorba kerül a dobozban\nab\tcd\tef\n"
+    free = [
+        ("nw-txt", "text", "nw.txt", wide, 360, 260, {}), ("nw-txt-xy", "text", "nw-xy.txt", wide, 360, 260, {"scroll": {"x": 150, "y": 200}}),
+        ("nw-txt-jobb", "text", "nw-jobb.txt", wide, 360, 260, {"scroll": {"x": 1400, "y": 0}}), ("nw-kicsi", "text", "nw-kicsi.txt", TXT_SHORT, 320, 120, {}),
+        ("nw-csak-x", "text", "nw-csak-x.txt", wide.split("\n")[3] + "\n" + wide.split("\n")[0] + "\n", 360, 120, {"scroll": {"x": 90, "y": 0}}),
+        ("nw-csak-y", "text", "nw-csak-y.txt", "rövid sor\n" * 40, 360, 200, {"scroll": {"x": 0, "y": 120}}),
+        ("nw-json", "code", "nw.json", JSON_LONG, 360, 260, {"scroll": {"x": 120, "y": 300}}), ("nw-swift", "code", "nw.swift", SWIFT, 260, 260, {"fontSz": 15, "scroll": {"x": 40, "y": 60}}),
+        ("nw-md", "text", "nw-nyers.md", MD, 360, 260, {"rawText": True, "scroll": {"x": 100, "y": 80}}), ("nw-md-form", "text", "nw-form.md", MD, 360, 260, {}),
+        ("nw-20", "text", "nw-20.txt", wide, 420, 300, {"fontSz": 20, "scroll": {"x": 333, "y": 111}}), ("nw-11", "text", "nw-11.txt", wide, 360, 220, {"fontSz": 11, "scroll": {"x": 500, "y": 50}}),
+        ("nw-tab", "text", "nw-tab.txt", tabs, 360, 160, {}), ("tab-tordelt", "text", "tab.txt", tabs, 360, 160, {"noWrap": False}),
+    ]
+    save("tordeles", "Tördelés nélkül", [node(i, kind, (n % 4) * 560, (n // 4) * 420, w, h, file=asset(name, text), **{"noWrap": True, **extra})
+         for n, (i, kind, name, text, w, h, extra) in enumerate(free)])
+    # Formázott .md tördelés nélkül, és ugyanez füzetlapon (6-os téma: WhiteBoard) a tördelt és az egyenközű szöveggel együtt.
+    wide_md = MD + "\nHosszú bekezdés " + "szavakkal, **kiemeléssel** és `kóddal` " * 6 + "vége.\n\n- " + "hosszú listaelem " * 8 + "\n\n```\n" + "hosszú kódsor " * 10 + "\n```\n"
+    flat = [
+        ("mdnw", "text", "mdnw.md", wide_md, 360, 260, {}), ("mdnw-y", "text", "mdnw-y.md", wide_md, 360, 260, {"scroll": {"x": 0, "y": 180}}),
+        ("mdnw-xy", "text", "mdnw-xy.md", wide_md, 360, 260, {"scroll": {"x": 150, "y": 420}}), ("mdnw-x", "text", "mdnw-x.md", wide_md, 360, 260, {"scroll": {"x": 220, "y": 0}}),
+        ("mdnw-jobb", "text", "mdnw-jobb.md", wide_md, 360, 260, {"scroll": {"x": 5000, "y": 5000}}), ("mdnw-20", "text", "mdnw-20.md", wide_md, 420, 300, {"fontSz": 20, "scroll": {"x": 90, "y": 300}}),
+        ("mdnw-rovid", "text", "mdnw-rovid.md", MD_SHORT, 320, 200, {}), ("mdnw-gazdag", "text", "mdnw-gazdag.md", MD_RICH, 420, 760, {}),
+    ]
+    place = lambda rows, **all: [node(i, kind, (n % 4) * 560, (n // 4) * 560, w, h, file=asset(name, text), **{**all, **extra}) for n, (i, kind, name, text, w, h, extra) in enumerate(rows)]
+    save("tordeles_md", "Formázott .md tördelés nélkül", place(flat, noWrap=True))
+    save("fuzet", "Füzetlap", place([
+        ("f-txt", "text", "f.txt", TXT_LONG, 360, 260, {}), ("f-txt-y", "text", "f-y.txt", TXT_LONG, 360, 260, {"scroll": {"x": 0, "y": 200}}), ("f-json", "code", "f.json", JSON_LONG, 360, 260, {}),
+        ("f-md", "text", "f.md", MD, 360, 260, {}), ("f-txt-20", "text", "f-20.txt", TXT_SHORT, 360, 160, {"fontSz": 20}), ("f-nw", "text", "f-nw.txt", wide, 360, 260, {"noWrap": True}),
+        ("f-nw-xy", "text", "f-nw-xy.txt", wide, 360, 260, {"noWrap": True, "scroll": {"x": 150, "y": 200}}), ("f-mdnw", "text", "f-mdnw.md", wide_md, 360, 260, {"noWrap": True}),
+        ("f-mdnw-xy", "text", "f-mdnw-xy.md", wide_md, 360, 260, {"noWrap": True, "scroll": {"x": 120, "y": 150}}),
+    ]), theme=6)
+    upper = "Nagybetűs félkövér szöveg, amely a doboz szélességében több sorba tördelődik.\n\nÁrvíztűrő tükörfúrógép."
+    save("nagybetus", "Nagybetűs dobozok", [node("u-%d" % n, "box", (n % 4) * 400, (n // 4) * 320, w, h, text=upper, uppercase=True, **extra) for n, (w, h, extra) in enumerate((
+        (300, 200, {}), (300, 200, {"align": "left"}), (300, 200, {"align": "right", "fontSz": 13}), (300, 240, {"align": "left", "justified": True}),
+        (300, 200, {"fitText": True}), (300, 240, {"fontSz": 20}), (260, 240, {"font": 2}), (300, 240, {"font": 3})))])
+    # Betűméretek: az alapvonal minden méretnél ugyanott legyen a nyugalmi képen és az élő szövegben.
+    save("meretek", "Betűméretek", [node("m-%d" % size, "text", (n % 5) * 460, (n // 5) * 260, 320, 160, file=asset("m-%d.txt" % size, TXT_SHORT), fontSz=size)
+         for n, size in enumerate((10, 11, 12, 13, 14, 15, 16, 17, 18, 20, 22, 24, 28, 32, 40))])
     # Gépelési próba (safari-md-gepeles.py, chrome-md-gepeles.mjs): minden feladat a saját dobozában, saját fájllal.
     typed = [("g-ures", ""), ("g-bekezdes", "Első bekezdés.\n\nMásodik **félkövér** bekezdés.\n\nHarmadik bekezdés.\n"), ("g-szokoz", "Első bekezdés.\n\nalma körte\n\nUtolsó bekezdés.\n"),
              ("g-lista", "Előtte.\n\n- első\n- második\n\nUtána.\n"), ("g-torles", "# Cím\n\nElső **félkövér** szó.\n\nMásodik bekezdés.\n"), ("g-hosszu", MD)]

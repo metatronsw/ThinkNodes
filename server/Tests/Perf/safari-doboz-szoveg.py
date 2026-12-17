@@ -49,20 +49,25 @@ def main():
                     # A teljes ablak képe; a doboz területét az értékelő vágja ki (a kép képpontsűrűségével).
                     with open(os.path.join(shots, "%s-%s.png" % (node, name)), "wb") as f: f.write(base64.b64decode(s.call("GET", "/screenshot")))
                 away = [move(20, 500, 0)]
-                shot("1-passziv")
-                s.js("return __box.watch(arguments[0])", node)
-                s.pointer([move(full["x"], full["y"], 0), DOWN, pause(40), UP] + away); time.sleep(1.2)
-                frames = s.js("return __box.stop()"); shot("2-kijelolt"); chosen = s.js("return __box.state(arguments[0])", node)
-                # A Safari WebDriver nem küld `dblclick` eseményt: a már kijelölt dobozon szkriptből megy.
-                s.js("const [x, y] = arguments; document.elementFromPoint(x, y).dispatchEvent(new MouseEvent('dblclick', {bubbles: true, clientX: x, clientY: y, detail: 2})); return 1", full["x"], full["y"])
-                time.sleep(.9)
-                shot("3-szerkesztett"); editing = s.js("return __box.state(arguments[0])", node)
-                for _ in range(2):
-                    s.call("POST", "/actions", {"actions": [{"type": "key", "id": "keys", "actions": [{"type": "keyDown", "value": "\uE00C"}, {"type": "keyUp", "value": "\uE00C"}]}]}); time.sleep(.4)
-                s.js("return __box.watch(arguments[0])", node)
-                s.pointer([move(full["l"] - 60, max(110, full["t"] - 60), 0), DOWN, pause(40), UP] + away); time.sleep(.9)
-                leaving = s.js("return __box.stop()"); shot("4-ujra-passziv")
-                results.append({"id": node, "rect": r, "inner": s.js("return innerWidth"), "frames": frames, "chosen": chosen, "editing": editing, "leaving": leaving})
+                # A vezérelt Safari kattintása időnként elvész (más ablak van elöl): ilyenkor előtérbe hozva újra, legfeljebb háromszor.
+                for attempt in range(3):
+                    if attempt: subprocess.run(["open", "-a", "Safari"]); time.sleep(1.2)
+                    shot("1-passziv")
+                    s.js("return __box.watch(arguments[0])", node)
+                    s.pointer([move(full["x"], full["y"], 0), DOWN, pause(40), UP] + away); time.sleep(1.2)
+                    frames = s.js("return __box.stop()"); shot("2-kijelolt"); chosen = s.js("return __box.state(arguments[0])", node)
+                    # A Safari WebDriver nem küld `dblclick` eseményt: a már kijelölt dobozon szkriptből megy.
+                    s.js("const [x, y] = arguments; document.elementFromPoint(x, y).dispatchEvent(new MouseEvent('dblclick', {bubbles: true, clientX: x, clientY: y, detail: 2})); return 1", full["x"], full["y"])
+                    time.sleep(.9)
+                    shot("3-szerkesztett"); editing = s.js("return __box.state(arguments[0])", node)
+                    for _ in range(2):
+                        s.call("POST", "/actions", {"actions": [{"type": "key", "id": "keys", "actions": [{"type": "keyDown", "value": "\uE00C"}, {"type": "keyUp", "value": "\uE00C"}]}]}); time.sleep(.4)
+                    s.js("return __box.watch(arguments[0])", node)
+                    s.pointer([move(full["l"] - 60, max(110, full["t"] - 60), 0), DOWN, pause(40), UP] + away); time.sleep(.9)
+                    leaving = s.js("return __box.stop()"); shot("4-ujra-passziv")
+                    record = {"id": node, "rect": r, "inner": s.js("return innerWidth"), "frames": frames, "chosen": chosen, "editing": editing, "leaving": leaving}
+                    if chosen["selected"] and editing["editing"]: break
+                results.append(record)
     finally: s.close()
     with open(os.path.join(shots, "meres.json"), "w", encoding="utf8") as f: json.dump(results, f, ensure_ascii=False)
     sys.exit(subprocess.run([NODE, os.path.join(HERE, "box-judge.mjs"), shots]).returncode)

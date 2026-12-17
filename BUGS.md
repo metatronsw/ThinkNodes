@@ -10,6 +10,10 @@ Jelölés – minden tétel ezzel kezdődik:
 
 - A sima doboz szövege a szerkesztés megkezdésekor 1–2 képponttal vízszintesen elcsúszik, a végén visszaugrik.
 - A .md doboz három állapotának egyezése (nyugalmi, kijelölt, szerkesztett) csak 100%-os nagyításon mért; más nagyításon és a többi fájltípuson Chrome-ban megismétlendő.
+- Füzetlap Safariban: a szerkesztett .txt vonalazásának javítása (nagyított réteg, `app.css` `[data-font-zoom]`) után a Safari-próba megszakadt; a `fuzet` lap újramérendő. Az előző futásban a .txt szerkesztéskor 3 px-lel, a .md / tördelés nélküli .md 1–3 px-lel tért el, az `f-mdnw-xy` a kilépés után más képet mutatott.
+- Safariban ebben a körben nem futott: `nagybetus`, `tordeles`, `meretek`, `fajlok` (a Chrome mind egyezik).
+- Chrome: a `csv-wide` szerkesztéskor 1,9% [-10,6] eltérés (a kijelölt cella kerete; az értékelő elfogadja, de megnézendő, hogy csak a keret-e).
+- A sima doboz NAGYBETŰS félkövérsége a `chrome-new-file.mjs`-ben bukik: a doboz `<text>` elemének számolt vastagsága 400 (lehet, hogy a próba rossz elemet néz, vagy a nyugalmi kép nem frissül).
 - Nincs böngészőben kipróbálva: új fájl azonnali írása, a fájlböngésző „Törlés” gombja, törölt fájl visszahelyezése, az új fájl-, táblázat- és grafikondoboz 20-as betűmérettel.
 - A húzás indulási késése (`chrome-dragdelay.mjs`) a kijelölés és a nyugalmi kép átadásának változása után nincs újramérve.
 
@@ -48,7 +52,7 @@ Jelölés – minden tétel ezzel kezdődik:
 - Közös használatnál a követő oldala eltérhet, ha az oldal `confirm` / `prompt` válaszától vagy elküldött űrlaptól függ (a követőnél ezek nem futnak); az Újratöltés hozza egyformára.
 
 ### Teljes tesztkör (2026-12-15)
-- `arrange-core.mjs` 6 és `gestures.mjs` 27 (2026-12-17 előtt 31) ellenőrzése hibás; a legutóbbi commiton (7c3a93c) pontosan ugyanezek, tehát nem a `.web`-engedélyek okozzák. A Swift-tesztekből egy bukik (`mcpJunctionsDistributeSplitAndCarryLabels`, szintén korábbi).
+- `arrange-core.mjs` 6 és `gestures.mjs` 27 (2026-12-17 előtt 31) ellenőrzése hibás; a legutóbbi commiton (7c3a93c) pontosan ugyanezek, tehát nem a `.web`-engedélyek okozzák.
 
 ### Biztonsági hibák (2026-12-15; részletek, helyek, javaslatok: `SECURITY.md` 3.)
 - K1–K9: ZIP- és csomagkorlátok, jelszópróba-keret, MCP `tasks` idegen szövege, élő jelzések olvasótól, korlátlan névtelen munkamenet, lassú leírásfeldolgozás.
@@ -119,7 +123,6 @@ Jelölés – minden tétel ezzel kezdődik:
 
 ### Időzítésfüggő tesztek terhelés alatt (2026-12-12)
 - A `shutdownReleasesLongPolls` (1 mp-es korlát) és az `idleHoldsCanBeTakenAndDisconnectedPeersLeave` (1,5 mp-es foglalási idő) a teljes készlet párhuzamos futásakor néha elbukik (a lépések között több idő telik el, mint a korlát), önállóan átmegy. Bővebb időkeret vagy közvetlenül indított szál kell (mint az `agentSeesAndRequestsSelections`-ben).
-- Az `mcpJunctionsDistributeSplitAndCarryLabels` teszt elbukik (2026-12-15): 5 egység széles csomópontot vár, miközben a csomópont mérete már 10, 20 vagy 30 (a teszt két elvárása elavult; `McpTests.swift` 1038. és 1056. sor).
 
 ### MCP: kijelölés átvétele az AI ügynöktől (2026-12-12)
 - Böngészőben nincs kipróbálva: a három üzenet a szerkesztő alján (saját AI átvette; más AI-ja el akarta venni – 10 mp-ig; tétlenség utáni átvétel AI-tól), és hogy átvételkor a fogás, a szövegszerkesztés és a kijelölés rendben megszűnik, a félbehagyott gépelés pedig elvész (szövegdobozon és szövegfájl-dobozon is). Szerveroldalon egységteszt ellenőrzi.

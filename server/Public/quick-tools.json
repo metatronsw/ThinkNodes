@@ -1,5 +1,5 @@
 {
- "about": "Gyors eszközök leírója (jobb kattintás objektumon: gombok a kattintás pontjától terjeszkedve; editor.js quickRows / renderFlyout). Kézzel szerkeszthető; a változás a lap újratöltése után él. 'noMenu': true = a hagyományos (szöveges) helyi menü minden objektumon ki van kapcsolva (a vászon üres részén megmarad); megadható típusnevek listája is (vonalnál 'edge'), vagy false. 'groups': lenyíló csoportok – label: felirat; open: 'row' (sor), 'column' (oszlop) vagy 'grid' (rács, 'columns' oszloppal); items: a csoport gombjai; icon (nem kötelező): állandó ikon neve az icons.svg-ből, nélküle az aktuális érték ikonja látszik. 'layouts': objektumtípusonként (node-types.json típusnév, vonalnál 'edge', .web doboznál 'web', csoportos kijelölésnél 'batch'; '*' = minden más típus) az elrendezés: 'rows' – a sorok, soronként gomb- vagy csoportnevek (ha nincs megadva, a tulajdonságpanel csoportjai, csoportonként egy sor); 'before' / 'after' – a sorok előtt, illetve után álló további sorok (az itt megnevezett gombok a panel automatikus soraiból kimaradnak); 'opposite' – a kattintás túloldalán megjelenő sorok; 'more': true – a meg nem nevezett, de az objektumon érvényes gombok a „Továbbiak” lenyíló csoportba kerülnek (az utolsó előtti sor végén). A sorok általános rendje minden dobozon: 1. ami a dobozon kívül látszik (megjegyzés, név, ShowName); 2. a tartalom formázása (automatikus / kézi méret, betűtípus, sorkizárás, nagybetű, igazítás); 3. a szín, majd a doboz megjelenése (keret, forma, animáció, kiemelés); 4. az adott típus saját műveletei (példány, szerkesztés, nyers nézet, grafikon, struktúra); 5. elöl a Tulajdonságok, a végén a Törlés. Egy sorban legfeljebb 6 gomb áll: a hosszabb sor (és a 6-nál több gombos 'row' csoport) magától új sorba törik. Ami egy objektumon éppen nem érvényes (pl. link-open link nélkül), kimarad. 'tools': a használható gombazonosítók jegyzéke (csak tájékoztató, a program nem olvassa).",
+ "about": "Gyors eszközök leírója (jobb kattintás objektumon: gombok a kattintás pontjától terjeszkedve; editor.js quickRows / renderFlyout). Kézzel szerkeszthető; a változás a lap újratöltése után él. 'noMenu': true = a hagyományos (szöveges) helyi menü minden objektumon ki van kapcsolva (a vászon üres részén megmarad); megadható típusnevek listája is (vonalnál 'edge'), vagy false. 'groups': lenyíló csoportok – label: felirat; open: 'row' (sor), 'column' (oszlop) vagy 'grid' (rács, 'columns' oszloppal); items: a csoport gombjai; icon (nem kötelező): állandó ikon neve az icons.svg-ből, nélküle az aktuális érték ikonja látszik. 'layouts': objektumtípusonként (node-types.json típusnév, vonalnál 'edge', .web doboznál 'web', csoportos kijelölésnél 'batch'; '*' = minden más típus) az elrendezés: 'rows' – a sorok, soronként gomb- vagy csoportnevek (ha nincs megadva, a tulajdonságpanel csoportjai, csoportonként egy sor); 'before' / 'after' – a sorok előtt, illetve után álló további sorok (az itt megnevezett gombok a panel automatikus soraiból kimaradnak); 'opposite' – a kattintás túloldalán megjelenő sorok; 'more': true – a meg nem nevezett, de az objektumon érvényes gombok a „Továbbiak” lenyíló csoportba kerülnek (az utolsó előtti sor végén). A sorok általános rendje minden dobozon: 1. ami a dobozon kívül látszik (megjegyzés, név, ShowName); 2. a tartalom formázása (automatikus / kézi méret, betűtípus, sorkizárás, nagybetű, igazítás); 3. a szín, majd a doboz megjelenése (keret, forma, animáció, kiemelés); 4. az adott típus saját műveletei (szerkesztés, nyers nézet, grafikon, struktúra); 5. elöl a Tulajdonságok, utána (sima dobozon) a példánymásolat, a végén a Törlés. Egy sorban legfeljebb 6 gomb áll: a hosszabb sor (és a 6-nál több gombos 'row' csoport) magától új sorba törik. Ami egy objektumon éppen nem érvényes (pl. link-open link nélkül), kimarad. 'tools': a használható gombazonosítók jegyzéke (csak tájékoztató, a program nem olvassa).",
  "noMenu": true,
  "groups": {
   "font": {
@@ -159,7 +159,6 @@
      "elevation"
     ],
     [
-     "instance-add",
      "instance-detach",
      "text-flow",
      "layout",
@@ -176,6 +175,7 @@
     ],
     [
      "properties",
+     "instance-add",
      "delete"
     ]
    ],
@@ -273,7 +273,8 @@
     [
      "font-size",
      "fit-content",
-     "file-justify"
+     "file-justify",
+     "no-wrap"
     ],
     [
      "fill",
@@ -308,7 +309,8 @@
     [
      "font-size",
      "fit-content",
-     "file-justify"
+     "file-justify",
+     "no-wrap"
     ],
     [
      "fill",
@@ -388,7 +390,7 @@
      "elevation"
     ],
     [
-     "edit-cells",
+     "edit-text",
      "new-chart",
      "table-csv"
     ],
@@ -611,7 +613,7 @@
   "animation-<none|pulse|blink|rock|hop>": "Animáció",
   "fill": "Háttérszín (színválasztó; a 0. szín a vászonszín: a rács nem látszik át, textúrás vásznon átlátszó)",
   "elevation": "Kiemelés",
-  "text-flow": "Szöveg körbefuttatása (csak konténeren)",
+  "text-flow": "Szöveg háttérbe: a szöveg a tartalom mögött áll, nem fut körbe (csak konténeren)",
   "link-preview, link-open": "Link: előnézet (munkalap- és külső linknél), megnyitás",
   "web-scripts": ".web doboz JavaScriptje és külső elérése: engedélyezve / a projekt beállítása nem mindent enged (adminisztrátornak: a projektengedélyek megnyitása); csak ilyet használó oldalnál",
   "web-scale, web-reload, web-resync, web-shared, web-snapshot, web-snapshot-remove": ".web doboz: oldalnagyítás; aktív módban újratöltés (a böngészők ikonjával; az oldal a kezdőlapjáról újra betöltődik), újraszinkronizálás a többieknél (web-resync), közös használat be / ki (web-shared); mód váltása (web-snapshot, a cél módot mutatja): élő dobozon kép ikon – passzív módra (az oldal görgethető képe), passzív dobozon lejátszás ikon – Live módra; pillanatkép törlése (ha van; áthúzott fényképezőgép)",
@@ -645,6 +647,6 @@
   "background-free": "Keret nélkül (háttér és keret nélkül, a szöveg szabadon a vásznon)",
   "image-ratio, image-size": "Kép: Eredeti arány, Eredeti méret",
   "frame": "Kép és előnézetes doboz: keret ki / be",
-  "fit-content, file-justify, edit-text": "Szövegfájl: doboz a tartalom méretéhez, sorkizárás (.txt), szerkesztés a dobozon"
+  "fit-content, file-justify, no-wrap, edit-text": "Szövegfájl: doboz a tartalom méretéhez, sorkizárás (.txt), sortördelés kikapcsolása (Disable Wrap), külön ablakos szerkesztés (ceruza)"
  }
 }

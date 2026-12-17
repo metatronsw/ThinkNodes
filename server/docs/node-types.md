@@ -118,7 +118,7 @@ Alap doboz; ha belehúznak valamit, konténer lesz (`has-children`).
   oda, ahol a fájl már szerepel (`editor.js` `placedFile`, MCP `place_file`).
 - Mozgatás húzással, klónozás Alt+húzással, összekötés Ctrl+húzással, méretezés Alt+sarokhúzással.
 - Cím és szöveg igazítása Ctrl+Alt+húzással a kilenc hely egyikére.
-- Konténer: az a doboz, amiben éppen van másik objektum; a belehúzott doboz a gyereke lesz, együtt mozognak. A kiürült konténer újra sima doboz. „Tartalom rögzítése” zárja a tartalmát. „Szöveg körbefuttatása a tartalom körül” (`textFlow`; alapból be, `false` kapcsolja ki): a konténer saját szövege kikerüli a benne lévő dobozokat.
+- Konténer: az a doboz, amiben éppen van másik objektum; a belehúzott doboz a gyereke lesz, együtt mozognak. A kiürült konténer újra sima doboz. „Tartalom rögzítése” zárja a tartalmát. A konténer saját szövege alapból kikerüli a benne lévő dobozokat (`textFlow`); a „Szöveg háttérbe” gomb (`textFlow: false`) a szöveget a dobozok mögé teszi. A NAGYBETŰS (`uppercase`) szöveg félkövér is.
   Kiemelt (`elevation`) doboz nem lehet gyerek. Csak `box` lehet konténer.
 - Beillesztett szöveg: új `box`, a szöveg a Text részbe kerül. Kijelölt `box` esetén hozzáfűződik a szövegéhez.
 
@@ -202,7 +202,11 @@ Importált szöveges fájl: minden nem bináris fájl (UTF-8, NUL bájt nélkül
 - Panel: Cím (+ elrejtés), Fájlnév, Megjelenés (háttér, kiemelés, fájlnév mutatása), Szöveg (szerkesztő, sorkizárás, mentés, újratöltés).
 
 **Kódszínezés és dobozon szerkesztés (2026-11-25):**
-- A `code` doboz sorai tördelődnek. A `.json`, `.css`, `.js` / `.mjs` / `.cjs`, `.swift`, `.html` / `.htm`, `.xml` (és `.plist`, `.xsd`, `.xsl`, `.rss`, `.atom`, `.xhtml`) színezve jelenik meg; a színezést a szerver készíti
+- A szöveg- és kódfájl doboza alapból tördeli a hosszú sorokat. „Disable Wrap” (`noWrap: true`): nem törnek, a doboz vízszintesen is
+  görgethető; a .md dobozon formázott és Nyers nézetben is. Élőben a `.no-wrap` osztály (app.css), a sávok: `own-scroll.js`; a nyugalmi képen
+  `StaticBoxes.swift` `monoScrolled`. Az egyenközű sorok alapvonala böngészőnként más (`monoBaseline`: a kép kérésében `fz` a képpontsűrűség,
+  `wk=1` a Safari); a tabulátor négy oszlop. Próbalap: `make-dobozszoveg.py` `tordeles` és `meretek`.
+- A `.json`, `.css`, `.js` / `.mjs` / `.cjs`, `.swift`, `.html` / `.htm`, `.xml` (és `.plist`, `.xsd`, `.xsl`, `.rss`, `.atom`, `.xhtml`) színezve jelenik meg; a színezést a szerver készíti
   (`Sources/ThinkHighlight`, saját könnyű elemző, nyelvenként egy fájl), a kliens a kész HTML-t mutatja
   (`<span class="hl-…">`, színek: `app.css`). A szerkesztő a `GET /api/attachment/…&highlight=<kiterjesztés>` címről kéri.
 - Dobozon szerkesztés: a szövegfájl (`.txt`, `.md`, kód) a vásznon szerkeszthető, a panelen nincs szövegmező.

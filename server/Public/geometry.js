@@ -1582,7 +1582,8 @@ export function labelLayout(node, obstacles = []) {
   const text = String(node.text ?? "");
   const paragraphs = (node.uppercase ? text.toLocaleUpperCase("hu") : text).slice(0, labelTextLimit).split("\n");
   const monospace = usesMonospace(node);
-  const measureFor = line => letterMeasure(line.size, false, monospace);
+  const bold = node.uppercase === true;   // a NAGYBETŰS szöveg félkövér is
+  const measureFor = line => letterMeasure(line.size, bold, monospace);
   // Körbefuttatás: az akadályok a címketerület bal felső sarkához mérve, térközzel (fent és lent 8, két oldalt 18 képpont).
   const flow = obstacles.length > 0;
   const margin = 8, sideMargin = 18;
@@ -1594,7 +1595,7 @@ export function labelLayout(node, obstacles = []) {
 
   // `start`: körbefuttatásnál a szöveg kezdete a címketerület tetejétől (függőleges igazítás).
   function makeLines(base, start = 0) {
-    const size = node.fitText ? base : Math.round(base), step = size * 1.25, measure = letterMeasure(size, false, monospace);
+    const size = node.fitText ? base : Math.round(base), step = size * 1.25, measure = letterMeasure(size, node.uppercase === true, monospace);
     const lines = [];
     let cursor = start, blank = 0;
     const limit = !flow ? labelWidth : () => {
@@ -1714,7 +1715,7 @@ export function editLabelLayout(node, text = "", obstacles = []) {
 
   function makeRows(base, start = 0) {
     const rows = [];
-    const size = base, step = size * 1.25, measure = letterMeasure(size, false, monospace), space = measure(" ");
+    const size = base, step = size * 1.25, measure = letterMeasure(size, node.uppercase === true, monospace), space = measure(" ");
     let cursor = start, fits = true, from = 0;
     for (const source of text.split("\n")) {
       const end = from + source.length, last = end >= text.length;

@@ -17,7 +17,7 @@ function layout(note) {
   const pre = textPre(note);
   if (!pre) return null;
   const text = pre.textContent, size = getComputedStyle(pre).fontSize;
-  const key = text.length + "|" + note.clientWidth + "|" + size + "|" + note.style.fontSize;
+  const key = text.length + "|" + (note.classList.contains("no-wrap") ? "-" : note.clientWidth) + "|" + size + "|" + note.style.fontSize;
   const known = layouts.get(note);
   if (known?.key === key && known.text === text) return known;
   const starts = [0];

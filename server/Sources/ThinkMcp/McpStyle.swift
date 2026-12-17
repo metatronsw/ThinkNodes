@@ -77,6 +77,7 @@ struct BoxStyle: Equatable {
     var showName: Bool?
     /// .md fájldoboz: a formázott nézet helyett a Markdown-forrás.
     var rawText: Bool?
+    var noWrap: Bool?
     /// Kép és előnézetes doboz kerete és a vastagsága.
     var frame: Bool?
     var frameWidth: Double?
@@ -116,6 +117,7 @@ struct BoxStyle: Equatable {
         highlight = try flag(item, "highlight", at: place)
         showName = try flag(item, "show_name", at: place)
         rawText = try flag(item, "raw_markdown", at: place)
+        noWrap = try flag(item, "no_wrap", at: place)
         frame = try flag(item, "frame", at: place)
         frameWidth = try number(item, "frame_width", 1...32, at: place)
         if let raw = item["tags"], !(raw is NSNull) {
@@ -169,6 +171,10 @@ struct BoxStyle: Equatable {
             let name = (node.file?.filename ?? node.file?.asset ?? "").lowercased()
             guard name.hasSuffix(".md") || name.hasSuffix(".markdown") else { throw OutlineError("\(place): `raw_markdown` applies to .md file boxes only.") }
             node.rawText = rawText ? true : nil
+        }
+        if let noWrap {
+            guard node.file != nil, node.type == "text" || node.type == "code" else { throw OutlineError("\(place): `no_wrap` applies to text and code file boxes only.") }
+            node.noWrap = noWrap ? true : nil
         }
         if let tags {
             let clean = Idea.normalizedTags(tags)
@@ -259,6 +265,7 @@ struct BoxStyle: Equatable {
         if node.elevated == true { item["highlight"] = true }
         if node.file != nil, node.showsName != node.defaultShowName { item["show_name"] = node.showsName }
         if node.rawText == true { item["raw_markdown"] = true }
+        if node.noWrap == true { item["no_wrap"] = true }
         if node.isImage || node.type == "preview" {
             if node.hasFrame != !node.isImage { item["frame"] = node.hasFrame }
             if node.hasFrame, let width = node.frameWidth { item["frame_width"] = width }

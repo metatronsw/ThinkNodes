@@ -847,7 +847,9 @@ private func ideaDrawing(_ idea: Idea, graphics: VisualTheme.Graphics? = nil, ob
     let previewSpace: Double = 0  // előnézet csak teljes kitöltéssel (fillsWithPreview)
     let labelHeight = area.height - iconSpace - previewSpace
     let monospace = isMonospaceFont((graphics ?? VisualTheme.Graphics()).fontFamily(node.font))
-    func measure(for line: IdeaLabelLine) -> (Character) -> Double { letterMeasure(size: line.size, bold: false, monospace: monospace) }
+    // A NAGYBETŰS szöveg félkövér is.
+    let bold = node.uppercase == true
+    func measure(for line: IdeaLabelLine) -> (Character) -> Double { letterMeasure(size: line.size, bold: bold, monospace: monospace) }
     // Körbefuttatás: az akadályok a címketerület bal felső sarkához mérve, térközzel: fent és lent 8, két oldalt 18 képpont (geometry.js labelLayout).
     let flow = !obstacles.isEmpty
     let margin = 8.0, sideMargin = 18.0
@@ -859,7 +861,7 @@ private func ideaDrawing(_ idea: Idea, graphics: VisualTheme.Graphics? = nil, ob
 
     func makeLines(base: Double, start: Double = 0) -> [IdeaLabelLine] {
         let size = fitText ? base : base.rounded(), step = size * 1.25
-        let measure = letterMeasure(size: size, bold: false, monospace: monospace)
+        let measure = letterMeasure(size: size, bold: bold, monospace: monospace)
         var lines: [IdeaLabelLine] = []
         var cursor = start, blank = 0.0
         for paragraph in paragraphs {
@@ -1485,7 +1487,7 @@ private func nodeSVG(_ drawing: IdeaDrawing, siteHost: String?, graphics: Visual
         let baseline = top + line.gap + line.size * (1.25 / 2 + 0.33)
         offset += line.step
         return """
-            <tspan text-anchor="\(anchor)"\(style) x="\(number(textX))" y="\(number(baseline))" fill="\(escaped(line.color))" font-size="\(number(line.size))" font-weight="400">\(escaped(line.text))</tspan>
+            <tspan text-anchor="\(anchor)"\(style) x="\(number(textX))" y="\(number(baseline))" fill="\(escaped(line.color))" font-size="\(number(line.size))" font-weight="\(node.uppercase == true ? 700 : 400)">\(escaped(line.text))</tspan>
             """
     }.joined()
     let inset = node.shape.labelRatios.link

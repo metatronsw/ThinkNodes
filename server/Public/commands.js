@@ -10,7 +10,7 @@
 // A vonalgráf a szerver LineGraph.swift párja (MCP: find_lines, find_path): ugyanazok a szabályok – a csomópont nem
 // doboz, a rajta átmenő vonal egy kapcsolat, csak dobozra kötött mindkét végű vonal számít.
 
-import {lineAppearances, lineTypes, shapes} from "./geometry.js?v=80";
+import {lineAppearances, lineTypes, shapes} from "./geometry.js?v=81";
 
 /// Kisbetűs, ékezet nélküli alak: a parancsszavak így ékezet nélkül is beírhatók („ut” → „út”). A hossz nem változik
 /// (az ékezetes betű egy betű marad), így az ékezet nélküli egyezés hossza az eredeti szövegre is érvényes.
@@ -142,6 +142,7 @@ export const commands = [
   {name: "keretvastagság", symbol: "box-empty", edits: true, mcp: ["edit_sheet"], argRequired: true, summary: "A kijelölt képek és előnézetes dobozok keretének vastagsága",
     args: [{word: "alap", value: "auto", summary: "az alapvastagság"}], param: {kind: "number", min: .5, max: 32, hint: "0,5–32"}},
   {name: "nyersnézet", symbol: "code", edits: true, mcp: ["edit_sheet"], summary: "A kijelölt .md dobozok a formázott nézet helyett a Markdown-forrást mutatják (be / ki; szó nélkül vált)", args: onOff},
+  {name: "tördelésnélkül", symbol: "no-wrap", edits: true, mcp: ["edit_sheet"], summary: "Disable Wrap: a kijelölt szöveg- és kódfájlok hosszú sorai nem törnek, vízszintesen görgethetők (be / ki; szó nélkül vált)", args: onOff},
   {name: "fájlnév", symbol: "wire-label-above", edits: true, mcp: ["edit_sheet"], summary: "A fájlnév a kijelölt fájldobozok fölött (be / ki; szó nélkül vált)", args: onOff},
   {name: "közöshasználat", symbol: "users", edits: true, mcp: ["edit_sheet"], summary: "Élő .web dobozon a műveleteid és a begépelt szöveg a többieknél is megjelenik (szó nélkül vált)",
     args: [{word: "be", value: true, summary: "közös: mindenki ugyanazt látja"}, {word: "ki", value: false, summary: "saját állapot: csak az aloldal és a görgetés követ"},

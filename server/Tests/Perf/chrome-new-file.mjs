@@ -43,6 +43,12 @@ try {
   check(opposite.length === 1 && opposite[0] === "Ping" && !main.includes("Ping"), "a Ping külön áll", {main, opposite});
   check(main.includes("Új fájl létrehozása") && !main.some(label => /Új munkalap|Új mappa|mappa fájljai/.test(label)), "a vászonmenü gombjai", main);
   await shot("vaszonmenu");
+  // A menü láthatatlan befoglaló négyzetén belül, de gombon kívül kattintva is bezárul.
+  const gap = await js(`(() => { const q = document.querySelector(".quick-tools"); if (!q) return null; const all = [...q.querySelectorAll("button")].map(b => b.getBoundingClientRect()).filter(r => r.width);
+    const l = Math.min(...all.map(r => r.left)), t = Math.min(...all.map(r => r.top)), R = Math.max(...all.map(r => r.right)), B = Math.max(...all.map(r => r.bottom));
+    for (let y = t + 4; y < B; y += 4) for (let x = l + 4; x < R; x += 4) { const e = document.elementFromPoint(x, y); if (e && !e.closest(".quick-tools, .context-menu")) return [x, y]; } return null; })()`);
+  check(!!gap, "a menü gombjai közti hely a vászoné", gap);
+  if (gap) { await io.click(...gap); await sleep(500); check(await js(`!document.querySelector(".quick-tools")`), "a gombok közé kattintva a menü bezárul"); await menu(...await free()); }
   await press("Új fájl létrehozása"); await sleep(600);
   check(await js(`document.activeElement?.getAttribute("aria-label") === "Fájlnév kiterjesztés nélkül"`), "a név mezője aktív");
   const formats = await js(`[...${named("Formátum")}.options].map(o => o.value)`);
@@ -126,11 +132,14 @@ try {
   check(await js(`${named("Beillesztés")}.disabled`), "kijelölés nélkül nem illeszthető be");
   await io.click(...await center(rowOf("jegyzet.md"))); await sleep(200);
   check(await js(`!!document.querySelector("dialog[open]") && ${rowOf("jegyzet.md")}.getAttribute("aria-pressed") === "true" && !${named("Beillesztés")}.disabled`), "egy kattintás csak kijelöl");
-  check(await js(`${rowOf("jegyzet.md")}.querySelector(".file-browser-here")?.textContent`) === "a lapon", "a lapon lévő fájl jelölve");
+  check(!await js(`!!${rowOf("jegyzet.md")}.querySelector(".file-browser-missing")`), "a lapon lévő fájl sorában nincs jel");
+  check(!(await status()).includes("jegyzet"), "a kijelölt fájl neve nem ismétlődik az alsó sorban", await status());
+  const order = await js(`(() => { const texts = s => [...document.querySelectorAll("dialog[open] " + s)].map(e => e.getAttribute("aria-label") || e.textContent.trim()); return [texts(".file-browser-bar > *"), texts(".file-browser-footer > button")]; })()`);
+  check(order[0].join() === "Projekt,Közös könyvtár,Szűrés ebben a mappában,Új mappa" && order[1].join() === "Törlés,Mégse,Beillesztés", "felső sor és alsó gombok rendje", order);
   await shot("beillesztes");
   await io.key("Backspace"); await sleep(700);
   check((await js(`document.querySelector("dialog[open] .file-browser-path").textContent`)).endsWith(homeName), "Backspace: egy szinttel feljebb");
-  check(await js(`[...document.querySelectorAll("dialog[open] .file-browser-row")].filter(r => r.disabled).map(r => r.textContent.trim()).includes("${homeName}")`), "a munkalap látszik, de nem választható");
+  check(await js(`[...document.querySelectorAll("dialog[open] .file-browser-row")].filter(r => r.disabled).map(r => r.textContent.trim()).includes("${homeName}")`), "a megnyitott munkalap látszik, de nem választható");
   await js(`${named("Szűrés ebben a mappában")}.focus()`); await type("proba_" + stamp); await sleep(200);
   check(await js(`document.querySelectorAll("dialog[open] .file-browser-row").length`) === 1, "szűrés a mappában");
   await io.key("Enter"); await sleep(700);
@@ -145,15 +154,24 @@ try {
   // Publikus jog a jobb gombos menüből (a lepke a sor végén), be és ki.
   await js(`(async () => { const csrf = document.querySelector("[data-csrf]").dataset.csrf;
     await fetch("/api/attachment/${home}?name=adat.csv", {method: "POST", headers: {"Content-Type": "application/octet-stream", "X-CSRF-Token": csrf}, body: "név;érték\\nalma;3\\n"}); })()`);
+  // Egy másik munkalap beillesztve link doboz lesz.
+  const other = await js(`(async () => (await (await fetch("/api/create/${home}", {method: "POST", headers: {"Content-Type": "application/json", "X-CSRF-Token": document.querySelector("[data-csrf]").dataset.csrf}, body: JSON.stringify({kind: "sheet", name: "Masik lap"})})).json()).path)()`);
   await press("Tallózás"); await sleep(700);
   const crumb = `[...document.querySelectorAll("dialog[open] .file-browser-path button")].find(b => b.textContent === "${homeName}")`;
   if (await js(`!!${crumb}`)) { await io.click(...await center(crumb)); await sleep(700); }
+  check(await js(`${rowOf("adat.csv")}.querySelector(".file-browser-missing")?.textContent`) === "☒", "a lapon nem szereplő fájl jele ☒");
+  check(await js(`(() => { const r = ${rowOf("adat.csv")}, m = r.querySelector(".file-browser-missing").getBoundingClientRect(); return r.getBoundingClientRect().right - m.right < 12; })()`), "a ☒ a sor végén áll");
   const open = () => js(`!!${rowOf("adat.csv")}?.querySelector('use[href$="#butterfly"]')`);
   for (const [label, expected] of [["Publikus jog hozzáadása", true], ["Publikus jog elvétele", false]]) {
     await menu(...await center(rowOf("adat.csv"))); await press(label); await sleep(700);
     check(await open() === expected, label);
   }
-  await press("Mégse");
+  await shot("beillesztes-hianyzo");
+  const sheetName = decodeURIComponent(other.split("/").filter(Boolean).at(-1));
+  await io.click(...await center(rowOf(sheetName))); await press("Beillesztés"); await sleep(2000);
+  const linkBox = await added();
+  check(linkBox.length === 1 && linkBox[0].link?.kind === "sheet" && linkBox[0].link.target.endsWith(sheetName), "a másik munkalapból link doboz lesz", linkBox);
+  await shot("munkalap-link");
   // Táblázat forrása (`pick`): csak a CSV / TSV választható.
   await io.key("Enter"); await sleep(400); await type("/táblázat"); await io.key("Enter"); await sleep(700);
   await press("Önálló másolat egy projektfájlból (CSV, TSV)…"); await sleep(700);
@@ -170,6 +188,17 @@ try {
   await io.click(...empty); await sleep(300);
   await io.click(...empty, {count: 2}); await sleep(900); await type("Linkes"); await io.key("Escape"); await sleep(900);
   const plain = (await added())[0].id;
+  // Sima doboz: a példány a legalsó sor második gombja; a nagybetűs szöveg félkövér.
+  const plainAt = `document.querySelector('.editor-canvas [data-node="${plain}"]')`;
+  await io.key("Escape"); await sleep(300); await menu(...await center(plainAt));
+  const bottom = await js(`(() => { const all = [...document.querySelectorAll(".quick-tools-above button")].map(b => [b.getBoundingClientRect(), b.getAttribute("aria-label")]).filter(([r]) => r.width), y = Math.max(...all.map(([r]) => r.y)); return all.filter(([r]) => Math.abs(r.y - y) < 2).sort((a, b) => a[0].x - b[0].x).map(([, l]) => l); })()`);
+  check(bottom[0] === "Tulajdonságok" && /[Pp]éldány/.test(bottom[1]), "a példány a legalsó sor 2. gombja", bottom);
+  const upper = await js(`[...document.querySelectorAll(".quick-tools-above button")].map(b => b.getAttribute("aria-label")).find(l => /nagybet/i.test(l))`);
+  await press(upper); await sleep(1200); await io.key("Escape"); await sleep(400);
+  const weight = await js(`(() => { const t = ${plainAt}.querySelector("text"); return t && [getComputedStyle(t).fontWeight, t.textContent]; })()`);
+  check((await nodes()).find(n => n.id === plain).uppercase === true && weight?.[0] === "700", "a nagybetűs szöveg félkövér", weight);
+  await shot("nagybetus");
+  await io.click(...await free()); await sleep(400);
   await menu(...await center(`document.querySelector('.editor-canvas [data-node="${plain}"]')`));
   await press("Tulajdonságok"); await press("+ link"); await sleep(700);
   check(/A mappa főlapja/.test(await status()) && !await js(`${named("Link")}.disabled`), "link: alapból a mappa főlapja", await status());
@@ -179,6 +208,11 @@ try {
   await js(`${named("Külső webcím")}.select()`); await type("https://example.org/"); await press("Link"); await sleep(1200);
   const linked = (await nodes()).find(n => n.id === plain)?.link;
   check(linked?.kind === "url" && linked.target === "https://example.org/", "a külső link elmentve", linked);
+  // A ceruza a külső szerkesztőt nyitja (.md).
+  await io.click(...await free()); await sleep(400);
+  await menu(...await center(`document.querySelector('.editor-canvas [data-node="${id}"]')`)); await press("Szerkesztés külön ablakban"); await sleep(2500);
+  check((await js("location.search")).includes("md=" + encodeURIComponent(id)), "a ceruza külön ablakban nyit", await js("location.href"));
+  await shot("kulso-szerkeszto");
 } catch (error) { failed++; console.log("✘ " + error.message); await shot("hiba"); }
 finally { await chrome.close(); }
 console.log(failed ? failed + " hibás" : "chrome-new-file.mjs: rendben");

@@ -1,3 +1,12 @@
+- 2026-12-17 · Az `mcpJunctionsDistributeSplitAndCarryLabels` Swift-teszt elvárásai a 10 egységes csomóponthoz igazítva, újra átmegy.
+- 2026-12-17 · Nagy (virtuális) CSV: a doboz nem nyúlik a görgetősáv miatt szélesebbre; a nyugalmi kép oszlopszélessége az élő nézetével egyezik.
+- 2026-12-17 · A táblázatfájl hiányos `header` mezővel is olvasható (korábban „A táblázat nem olvasható”).
+- 2026-12-17 · Füzetlap: a nyugalmi kép vonalai csak a görgetősávon belül futnak; Safari nagyított rétegében a vonal nem hízik sávvá (calc nélküli háttér).
+- 2026-12-17 · Fájlböngésző: a ☒ jel a sor végén áll.
+- 2026-12-17 · Lapléptető nyilak a főlappal kezdődő sorrendben, körbefutás nélkül.
+- 2026-12-17 · Disable Wrap kapcsoló a szöveg- és kódfájlokon (`noWrap`), vízszintes görgetősávval, a három állapot képpontos egyezésével.
+- 2026-12-17 · Egyenközű szöveg fél–egy képpontos függőleges ugrása szerkesztéskor (10–40 px-es betűn, mindkét böngészőben) megszűnt.
+- 2026-12-17 · A tabulátor a nyugalmi képen és az élő szövegben ugyanolyan széles (négy oszlop).
 - 2026-12-17 · Helyi menük egységes sorrendje minden dobozon (`quick-tools.json`, a szabály a `DESIGN.md`-ben); azonos sorkizárás-kapcsoló.
 - 2026-12-17 · Főlap neve ⦿ jellel a szerkesztő fejlécében; „a lapon” jelzés a fájlböngészőben; vászonpanel Esc-re zárul; Chat a Log előtt; távolabbi kicsinyítés.
 - 2026-12-17 · A `test/dobozszoveg/dobozok` próbalap újra megnyílik (36 magas doboz volt rajta, a legkisebb 40); a próbalapkészítő is javítva.

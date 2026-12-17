@@ -611,6 +611,32 @@ import VaporTesting
     #expect(try JSONDecoder().decode(Idea.self, from: JSONEncoder().encode(node)).rawText == true)
 }
 
+/// „Disable Wrap”: a hosszú sor egyetlen sorban marad, a kép vízszintes sávot is mutat, és a vízszintes görgetés eltolja a szöveget; alapból
+/// (kikapcsolva) a sor törik. A tabulátor négy oszlopig tart.
+@Test func noWrapKeepsLongLines() throws {
+    let long = (0..<60).map { "szó\($0)" }.joined(separator: "_"), text = "rövid\n" + long + "\n\ta\nab\tc"
+    var node = Idea(id: "fajl", type: "text", text: "", position: Point(x: 0, y: 0), width: 300, height: 200)
+    node.file = CanvasFile(asset: "file-1", filename: "jegyzet.txt")
+    func draw() -> String {
+        StaticRest.$scrollbars.withValue(true) { StaticRest.$contentOnly.withValue(true) {
+            staticFileBox(node, file: node.file!, url: "/a", download: "/a", text: text, chrome: "", framed: "", publicMark: "", graphics: nil, darkPage: false)
+        } }
+    }
+    let wrapped = draw()
+    #expect(!wrapped.contains("text-area-") && wrapped.components(separatedBy: "<text ").count > 5)
+    node.noWrap = true
+    let free = draw()
+    #expect(free.components(separatedBy: "<text ").count == 5)
+    #expect(free.contains("szó0_szó1_szó2_") && free.contains("text-area-fajl"))
+    #expect(free.contains(">\u{00A0}\u{00A0}\u{00A0}\u{00A0}a<") && free.contains(">ab \u{00A0}c<"))
+    // Egyetlen (vízszintes) sáv; a magasság elfér.
+    let bars = try #require(free.components(separatedBy: "rest-scrollbars").last)
+    #expect(bars.components(separatedBy: "<rect").count == 2 && bars.contains("height=\"7\""))
+    node.scroll = Point(x: 120, y: 0)
+    #expect(draw().contains("translate(-252 -84)"))
+    #expect(try JSONDecoder().decode(Idea.self, from: JSONEncoder().encode(node)).noWrap == true)
+}
+
 /// A doboz megjegyzése (fájl-, előnézetes, grafikondoboz) sima szöveg, nem markdown: a jelek változatlanul, a sortörések megmaradnak.
 @Test func boxCommentIsPlainText() throws {
     var node = Idea(id: "fajl", type: "text", text: "**nem félkövér**\n# nem cím <b>", position: Point(x: 0, y: 0))

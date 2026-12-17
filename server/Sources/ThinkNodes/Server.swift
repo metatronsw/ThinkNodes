@@ -877,25 +877,26 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
             (try store.access(path, sheet: worksheet, user: user, unlocks: identity.unlocks),
              [assets + "vendor/vue.js", assets + "lib/d3-zoom.js"].allSatisfy { FileManager.default.fileExists(atPath: $0) },
              try user.flatMap { try store.settings().preferences?[$0.name] },
-             // A mappa látható lapjai ábécérendben (a fejléc lapléptető nyilaihoz).
-             ((try? store.folderListing(path.folderMain, user: user, unlocks: identity.unlocks))?.sheets ?? [])
-                .sorted { ($0.path.sheet ?? "").localizedStandardCompare($1.path.sheet ?? "") == .orderedAscending })
+             // A mappa látható lapjai (a fejléc lapléptető nyilaihoz).
+             ((try? store.folderListing(path.folderMain, user: user, unlocks: identity.unlocks))?.sheets ?? []))
         }
-        // Lapléptető a fejléc bal oldalán, az útvonal után: a mappa előző / következő lapja ábécérendben, körbe. Két lapnál csak a jobbra nyíl
-        // (a másik lapra), egy lapnál nincs. A súgóban a lap címe.
+        // Lapléptető a fejléc bal oldalán, az útvonal után: a mappa előző / következő lapja ábécérendben, elöl a főlap. Nem ér körbe: az első
+        // lapról csak jobbra, az utolsóról csak balra lehet lépni; egy lapnál nincs nyíl. A súgóban a lap címe.
         let sheetNav: String = {
             // A megnyitott lap akkor is a sorban van, ha a listában nem látszik (rejtett főlap a mappa címén).
             var pages = siblings.map { (path: $0.path, title: $0.worksheet.title) }
             if !pages.contains(where: { $0.path.url == path.url }) {
                 pages.append((path, worksheet.title))
-                pages.sort { ($0.path.sheet ?? "").localizedStandardCompare($1.path.sheet ?? "") == .orderedAscending }
             }
+            pages.sort { $0.path.isMain != $1.path.isMain ? $0.path.isMain
+                : ($0.path.sheet ?? "").localizedStandardCompare($1.path.sheet ?? "") == .orderedAscending }
             guard pages.count > 1, let index = pages.firstIndex(where: { $0.path.url == path.url }) else { return "" }
             func arrow(_ offset: Int, _ symbol: String, _ label: String) -> String {
-                let item = pages[(index + offset + pages.count) % pages.count]
+                guard pages.indices.contains(index + offset) else { return "" }
+                let item = pages[index + offset]
                 return "<a class=\"\(headerButtonClass) sheet-step\" data-sheet-nav href=\"\(item.path.address)\" title=\"\(label): \(escaped(item.title))\" aria-label=\"\(label): \(escaped(item.title))\">\(uiIcon(symbol))</a>"
             }
-            return "<nav class=\"sheet-nav\" aria-label=\"Lapok a mappában\">" + (pages.count > 2 ? arrow(-1, "left", "Előző lap") : "") + arrow(1, "right", "Következő lap") + "</nav>"
+            return "<nav class=\"sheet-nav\" aria-label=\"Lapok a mappában\">" + arrow(-1, "left", "Előző lap") + arrow(1, "right", "Következő lap") + "</nav>"
         }()
         // A lap oldaltérképes nézete: ide mutat a bezárás.
         let viewAddress = path.mapAddress
@@ -1883,8 +1884,9 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
         guard let id = req.query[String.self, at: "id"], validSlug(id) else { throw Abort(.badRequest) }
         let mode = siteMode(req)
         let raw = req.query[String.self, at: "raw"] == "1", fontZoom = min(4, max(-4, req.query[Int.self, at: "fz"] ?? 1))
+        let webkit = req.query[String.self, at: "wk"] == "1"
         let (svg, tag) = try await req.application.threadPool.runIfActive {
-            try store.boxDrawing(path, node: id, user: identity.user, unlocks: identity.unlocks, mode: mode, raw: raw, fontZoom: fontZoom)
+            try store.boxDrawing(path, node: id, user: identity.user, unlocks: identity.unlocks, mode: mode, raw: raw, fontZoom: fontZoom, webkit: webkit)
         }
         let etag = "\"" + tag + "\""
         let result = req.headers.first(name: .ifNoneMatch) == etag ? Response(status: .notModified) : response(svg, type: "image/svg+xml; charset=utf-8")

@@ -2,7 +2,7 @@
 // a labelLayout sorai – azonos szöveg, betűméret, vízszintes hely és függőleges távolságok. Futtatás a server/ mappából,
 // Node 22+.
 import {assert, passed} from "./soft-assert.mjs";
-const {labelLayout, editLabelLayout, labelArea} = await import("../../Public/geometry.js?v=80");
+const {labelLayout, editLabelLayout, labelArea} = await import("../../Public/geometry.js?v=81");
 const {decodeWorksheet} = await import("../../Public/worksheet-json.js");
 
 const note = "# Nem címsor **csillagokkal**\n\nEgy hosszabb bekezdés, amely több sorba tördelődik, `jelekkel` és [zárójelekkel](a).\n\n- első\n  - behúzott sor\n\nvége";

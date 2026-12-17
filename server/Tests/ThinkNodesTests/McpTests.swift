@@ -442,7 +442,7 @@ private struct McpWorld {
     verify(linked.link?.kind == .sheet && linked.type == "preview" && linked.staticPreview == true)
     verify(linked.textColor == "@1" && linked.frameWidth == 4 && linked.hasFrame)
     // Fájldoboz nélkül nincs fájlnév, kép vagy előnézet nélkül nincs állítható keret.
-    for (field, value) in [("show_name", true as Any), ("frame", true), ("frame_width", 4)] {
+    for (field, value) in [("show_name", true as Any), ("no_wrap", true), ("frame", true), ("frame_width", 4)] {
         let refused = try await tool(browser, project: key, token: write, "edit_sheet", ["path": sheetPath, "update": [["id": anchor, field: value]]])
         verify((refused["error"] as? String)?.contains("`" + field + "`") == true)
     }
@@ -1072,7 +1072,7 @@ private struct McpShop {
     var done = try SheetEdit(arguments: ["add_junctions": [["id": "eloszt", "label": "busz", "label_angle": -90]],
         "add_links": [["from": id["a"]!, "to": "eloszt"], ["from": "eloszt", "to": id["b"]!], ["from": "eloszt", "to": id["c"]!]]]).apply(to: &sheet)
     let hub = try #require(done.junctions["eloszt"])
-    #expect(node(hub).isJunction && node(hub).text == "busz" && node(hub).angle == -90 && node(hub).width == 5 && ((try? sheet.validate()) != nil))
+    #expect(node(hub).isJunction && node(hub).text == "busz" && node(hub).angle == -90 && node(hub).width == 10 && ((try? sheet.validate()) != nil))
     let a = node(id["a"]!).position, b = node(id["b"]!).position, c = node(id["c"]!).position
     #expect(node(hub).position == Point(x: ((a.x + (b.x + c.x) / 2) / 2).rounded(), y: ((a.y + (b.y + c.y) / 2) / 2).rounded()))
     #expect(sheet.edges.first { $0.target.node == hub }?.hasEndArrow == false && sheet.edges.filter { $0.source == hub }.allSatisfy(\.hasEndArrow))
@@ -1090,7 +1090,7 @@ private struct McpShop {
     let shown = try #require(read.first { $0["id"] as? String == hub })
     #expect(shown["type"] as? String == "junction" && shown["label"] as? String == "busz" && shown["lines"] as? Int == 3 && shown["text"] == nil)
     let detailed = (outlineSummary(sheet, detail: true)["nodes"] as? [[String: Any]] ?? []).first { $0["id"] as? String == hub }
-    #expect(detailed?["label_angle"] as? Double == -90 && detailed?["size"] as? Double == 5 && detailed?["x"] != nil)
+    #expect(detailed?["label_angle"] as? Double == -90 && detailed?["size"] as? Double == 10 && detailed?["x"] != nil)
 
     // Szerkesztés: címke, forgatás, hely, szín, átmérő; dobozmező csomóponton nincs, csomópontmező dobozon hiba.
     done = try SheetEdit(arguments: ["update": [["id": hub, "label": "sín", "label_angle": 45, "x": 10, "y": 20, "color": "green", "size": 20]]]).apply(to: &sheet)
