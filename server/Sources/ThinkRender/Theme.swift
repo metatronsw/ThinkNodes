@@ -393,7 +393,9 @@ extension Worksheet {
             .paintResolver(paletteID: appearance.palette, mode: mode)?(background, 0) ?? backgroundColor
     }
 
-    package func painted(mode: String?, catalog: [VisualTheme] = Themes.catalog) -> Worksheet {
+    /// `manualInks`: a kézzel megadott #rrggbb betűszín változatlan marad; hamisnál ez is olvashatóra cserélődik (az MCP
+    /// ellenőrzése így találja meg a rosszul olvasható választást).
+    package func painted(mode: String?, manualInks: Bool = true, catalog: [VisualTheme] = Themes.catalog) -> Worksheet {
         let appearance = self.appearance ?? Appearance()
         guard let theme = catalog.first(where: { $0.id == appearance.theme }),
               let resolve = theme.paintResolver(paletteID: appearance.palette, mode: mode) else { return self }
@@ -458,7 +460,7 @@ extension Worksheet {
             }
             if !hosts.isEmpty { sheet.nodes[i].inkHosts = hosts }
         }
-        let readable = sheet.nodes.map { labelInk($0, background: canvasColor, under: under($0, 0), graphics: theme.graphics, candidates: inks) }
+        let readable = sheet.nodes.indices.map { i in labelInk(sheet.nodes[i], stored: manualInks || nodes[i].textColor == "@1" ? nodes[i].textColor : nil, background: canvasColor, under: under(sheet.nodes[i], 0), graphics: theme.graphics, candidates: inks) }
         for i in sheet.nodes.indices { sheet.nodes[i].labelInk = readable[i] }
         for i in sheet.edges.indices {
             sheet.edges[i].color = resolve(edges[i].color, 3)

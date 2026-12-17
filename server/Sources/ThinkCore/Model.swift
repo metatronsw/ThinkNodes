@@ -1568,7 +1568,11 @@ package final class WorksheetStore: @unchecked Sendable {
             var piece = sheet
             // Grafikon: az adatforrás a hozzá kötött doboz (a vonal jelöli ki), ezért a vonalai és a túlsó végük is kell.
             piece.edges = node.type == "chart" ? sheet.edges.filter { $0.origin.node == id || $0.target.node == id } : []
-            let kept = Set(piece.edges.flatMap { [$0.origin.node, $0.target.node].compactMap { $0 } } + [id])
+            var kept = Set(piece.edges.flatMap { [$0.origin.node, $0.target.node].compactMap { $0 } } + [id])
+            // A befoglaló konténerek is kellenek: a betűszín a doboz alatt látszó felülethez igazodik (Rendering.swift labelInk).
+            let parents = Dictionary(sheet.nodes.compactMap { item in item.parent.map { (item.id, $0) } }, uniquingKeysWith: { first, _ in first })
+            var host = parents[id]
+            while let current = host, kept.insert(current).inserted { host = parents[current] }
             piece.nodes = sheet.nodes.filter { kept.contains($0.id) }
             piece.text = nil
             let texts = textContents(piece, url: url, metadata: ctx.local, project: path)

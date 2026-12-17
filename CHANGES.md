@@ -1,5 +1,17 @@
 # Változások
 
+## 2026-12-17 – Szerkesztő: Tulajdonságok panel, új fájl, automatikus betűszín
+
+- **Tulajdonságok panel minden objektumhoz,** a helyi menü legalsó sorának első gombjával: azonosító, fájlnév, hely, méret és a többi adat. Ide kerültek a címkék, a link létrehozása és törlése, a Publikus kapcsoló, a link és a Log-hivatkozás másolása, a betűszín és a keret vastagsága; a helyi menüből ezek eltűntek.
+- **Automatikus betűszín:** a szöveg a dobozhoz illő, jól olvasható színnel jelenik meg, a fájldobozokon és grafikonokon is. A Tulajdonságok panelen beírt #hexa kód felülírja, és pontosan úgy látszik, ahogy megadtad. Új doboz már nem örökli az előző betűszínét.
+- **Új fájl létrehozása a vászon helyi menüjéből** (vagy `/újfájl`): mappa választása a projektben, név és formátum (txt, md, csv, xml, json, js, mjs, swift, html, css, sh); a doboza a vásznon jelenik meg.
+- **A fájlnév alapból nem látszik a képek, dokumentumok és más fájlok doboza fölött;** a helyi menü ShowName gombja kapcsolja.
+- **A kép- és fájldobozok kerete kétszer vastagabb** (alapból továbbra is ki van kapcsolva).
+- **Helyi menü:** elöl a szerkesztés, a megjegyzés, a név és a fájlnév mutatása; a színválasztó a sora első gombja; a szövegfájloknál a „keret nélkül” és a „kiemelés” is közvetlenül elérhető.
+- **A vászon helyi menüje:** a Ping külön áll; az Új munkalap és az Új mappa a vászonpanelre került; „A mappa fájljai a vászonra” gomb megszűnt (a `/fájlok` parancs megmaradt).
+- **Új parancsok a keresőben:** `/tulajdonságok`, `/újfájl`, `/fájlnév`, `/keretvastagság`, és `/szövegszín auto`.
+- **MCP:** `show_name`, `frame`, `frame_width` mező, és `text_color: "auto"`.
+
 ## 2026-12-16 – Szerkesztő: vágólap, egységes feliratszerkesztés, ping
 
 - **Másolás, kivágás, beillesztés a szokásos billentyűkkel** (macOS: Command, máshol: Ctrl + C / X / V) kijelölt dobozra, képre, önálló (sehova nem kötött) vonalra és csoportra; másik munkalapra is beilleszthető. Szöveg írása közben a szövegre vonatkozik.

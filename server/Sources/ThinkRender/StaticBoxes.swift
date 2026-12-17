@@ -1044,13 +1044,13 @@ package func staticFileBox(_ node: Idea, file: CanvasFile, url: String, download
     let left = node.position.x - node.width / 2, top = node.position.y - node.height / 2
     let width = node.width, height = node.height
     let paper = paperKind(node, graphics)
-    let ink = paper != nil ? (node.paperInk ?? node.textColor) : node.textColor
+    let ink = paper != nil ? (node.paperInk ?? node.textColor) : node.labelInk ?? node.textColor
     let surface = hexColor(node.fill)
     let id = escaped(node.id)
     let bare = StaticRest.contentOnly
     var output = bare ? "" : chrome + publicMark
-    // Fájlnév a doboz felett (a letöltés linkje), mindig (a `showFilename` régi kapcsoló, már nem számít).
-    if !bare {
+    // Fájlnév a doboz felett (a letöltés linkje), csak bekapcsolva (`showName`; a fájl régi `showFilename` mezője nem számít).
+    if !bare, node.showName == true {
         let name = file.displayName(image: node.isImage)
         let shown = fitted(name, size: 13, available: max(10, width - 8 - 14.3 - 5))
         let total = 14.3 + 5 + measured(shown, size: 13)
@@ -1597,7 +1597,7 @@ private func chartSVG(_ rows: [[ChartValue]]?, _ chart: ChartSettings, width raw
 /// Grafikon doboz önálló SVG-ben (chartBox párja): a rajz a doboz tartalomterületén (8 px belső margó), alatta a megjegyzés.
 package func staticChartBox(_ node: Idea, source: Idea?, sourceText: String?, chrome: String) -> String {
     let left = node.position.x - node.width / 2, top = node.position.y - node.height / 2
-    let ink = node.textColor
+    let ink = node.labelInk ?? node.textColor
     let surface = node.resolvedBackgroundMode == .free ? nil : hexColor(node.fill)
     let dark = surface.map { isDarkColor($0) } ?? (hexColor(ink) != nil && !isDarkColor(ink))
     var content: String

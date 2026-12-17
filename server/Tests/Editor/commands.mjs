@@ -61,6 +61,11 @@ assert.equal(rows("/szín kék")[0].value, 2, "a palettaszín sorszáma");
 assert.equal(rows("/szín #FF8800")[0].value, "#ff8800", "közvetlen szín");
 assert.equal(rows("/szín 4")[0].value, 4, "palettaszín sorszámmal");
 assert.ok(rows("/szín zöldes")[0].error, "ismeretlen szín");
+assert.equal(rows("/szövegszín auto")[0].value, 1, "automatikus betűszín");
+assert.equal(rows("/keretvastagság 4,5")[0].value, 4.5, "keret vastagsága, tizedesvesszővel");
+assert.equal(rows("/keretvastagság alap")[0].value, "auto", "keret: alapvastagság");
+assert.match(rows("/keretvastagság 40")[0].error, /0,5–32/, "keret: tartományon kívül");
+assert.deepEqual(titles("/újf"), ["/újfájl"], "új fájl létrehozása");
 assert.ok(rows("/törlés most")[0].error, "értéket nem váró parancs");
 // Minden parancsnév egy szó, és egyedi (ékezet nélkül is).
 assert.ok(commands.every(command => !/\s/.test(command.name)), "a parancsnevek egy szavasak");
@@ -74,6 +79,21 @@ const covered = new Set(commands.flatMap(command => command.mcp ?? []));
 for (const tool of tools) assert.ok(covered.has(tool) || mcpSkipped[tool], "MCP-eszköz parancs vagy indoklás nélkül: " + tool);
 for (const tool of [...covered, ...Object.keys(mcpSkipped)]) assert.ok(tools.includes(tool), "nem létező MCP-eszköz: " + tool);
 for (const tool of covered) assert.ok(!mcpSkipped[tool], "parancs is és kihagyott is: " + tool);
+
+// A helyi menü sorai (quick-tools.json): a Tulajdonságok a legalsó sor első gombja, a színválasztó a sora elején áll, a
+// Tulajdonságok panelre került gombok nincsenek benne.
+{
+  const {layouts} = JSON.parse(readFileSync(new URL("../../Public/quick-tools.json", import.meta.url), "utf8"));
+  for (const [type, layout] of Object.entries(layouts)) {
+    if (type === "batch") continue;
+    const list = layout.rows ?? layout.after;
+    assert.equal(list.at(-1)[0], "properties", type + ": Tulajdonságok a legalsó sor elején");
+    for (const row of list) for (const color of ["fill", "line-color"]) assert.ok(!row.includes(color) || row[0] === color, type + ": a színválasztó elöl");
+    for (const id of [...list, ...(layout.before ?? [])].flat())
+      assert.ok(!["text-color", "frame-width", "tags", "copy-link", "log-link", "link-add", "link-remove", "link-public", "file-public"].includes(id), type + ": panelre került gomb: " + id);
+  }
+  for (const type of ["text", "code", "table", "csv"]) assert.ok(["background-free", "elevation"].every(id => layouts[type].rows.flat().includes(id)), type + ": keret nélkül, kiemelés a menüben");
+}
 
 // Ismétlődő és magányos dobozok.
 const plain = (id, text, extra = {}) => ({id, type: "box", text, position: {x: 0, y: 0}, ...extra});

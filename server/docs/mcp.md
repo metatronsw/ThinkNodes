@@ -436,7 +436,7 @@ Amit az AI az MCP-n át megtehet, és az embernek is értelmes, az a szerkesztő
   végpontdobozt is (`label_on_box`), és a lomtárba került fájl dobozát (`missing_file`); a `read_sheet` ezeket a dobozokat
   `file_missing: true`-val jelöli, a `manage_file trash` válasza felsorolja a lapokat, ahol a doboz megmaradt.
 - `warnings` (a mentést nem akadályozza, 2026-12-10): nem létező lapra mutató link (`missing_sheet`), a weboldalban nem
-  található elem (`element_not_found`), olvashatóra cserélt szövegszín (`text_color_overridden`). Az `add_file` és az
+  található elem (`element_not_found`), nem olvasható szövegszín (`text_color_overridden`: a `#rrggbb` így is megjelenik, a palettaszín olvashatóra cserélődik). Az `add_file` és az
   `add_structure` jelzi a hibás JSON-t, a `write_web` a külső erőforrást (`external_resources`: megjelenítéskor tiltott).
 - **`view_sheet`**: alapból 800 képpont széles (a kép drága; nagyobbat csak részlethez). `if_revision`: ha a lap az
   utolsó kép óta nem változott, `unchanged: true` jön kép nélkül. `highlight: "changed"`: az AI ugyanerről a lapról

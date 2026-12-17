@@ -90,6 +90,8 @@ Jelölés – minden tétel ezzel kezdődik:
 A vonal helye a teszt.json dobozban (`test/gorgetes/weblap`, `2bb3d71719d36fb034086ad7924d34dc`) a két böngészőben már pixelpontosan egyezik – ez rendben van.
 
 # FILE KEZELÉS
+* A fájlböngésző ablakok egységesítése: terv és három eldöntendő kérdés a `server/docs/fajlbongeszo-egysegesites-plan.md` fájlban (2026-12-17).
+* A használaton kívüli `server/Public/tag-dialog.js` és a stílusai (`app.css`) törölhetők; engedély kell hozzá.
 Több lap egy mappában, vászontól független fájlok (files ág, minden szakasz kész 2026-11-29):
 
 Közös fájlok / .web / lomtár – hátralévő (2026-11-23):

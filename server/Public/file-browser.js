@@ -1,6 +1,8 @@
 // Tallózó: a projekt mappáiban lévő fájlok és .web oldalak beillesztése.
 // Saját, böngészőn belüli ablak (nem az operációs rendszer fájlválasztója): a lista a szervertől jön
 // (/api/browse), amely csak a projekt fáján belül enged mozogni, így helyi szerverrel sem látszik más.
+import {storeAttachment} from "./canvas-files.js";
+import {askName} from "./name-dialog.js";
 
 function element(tag, text, attrs = {}) {
   const item = document.createElement(tag);
@@ -18,6 +20,21 @@ function icon(name) {
   use.setAttribute("href", "/icons.svg#" + name);
   svg.append(use);
   return svg;
+}
+
+// A lista egy sora: ikon, név és az esetleges jelek.
+function row(label, symbol, onClick, extra = []) {
+  const button = element("button", "", {type: "button", className: "button file-browser-row"});
+  button.append(icon(symbol), element("span", label), ...extra);
+  button.addEventListener("click", onClick);
+  return button;
+}
+
+// A szerver válasza JSON-ként; hibánál a szerver indoklása (vagy `problem`) a kivétel szövege.
+async function answer(response, problem) {
+  const body = await response.json().catch(() => ({}));
+  if (!response.ok) throw Error(body.reason || problem);
+  return body;
 }
 
 const kindIcon = {folder: "folder", web: "website", file: "file"};
@@ -57,13 +74,6 @@ export function openFileBrowser(path, csrf, {link = false} = {}) {
     dialog.addEventListener("close", () => { dialog.remove(); resolve(chosen); }, {once: true});
     document.body.append(dialog);
     dialog.showModal();
-
-    function row(label, symbol, onClick, extra = []) {
-      const button = element("button", "", {type: "button", className: "button file-browser-row"});
-      button.append(icon(symbol), element("span", label), ...extra);
-      button.addEventListener("click", onClick);
-      return button;
-    }
 
     // Jobb gombos menü: publikus jog ki/be (fájl: a mappa .settings.json-jában; .web: a .web mappában).
     let menu = null;
@@ -192,6 +202,108 @@ export function openFileBrowser(path, csrf, {link = false} = {}) {
         status.hidden = false;
       }
     }
+    show(path);
+  });
+}
+
+// Új szöveges fájl: mappa választása a projektben (új mappa is készíthető), név és formátum. A név kiterjesztés nélküli,
+// a formátum a listából jön (`extensions`). A létrejött fájl: {name, asset, source} – `source` a mappa útvonala a
+// projekt után ("" = projekt gyökere). Mégse esetén null.
+export function createFileDialog(path, csrf, extensions) {
+  return new Promise(resolve => {
+    let created = null, folder = null, taken = new Set(), busy = false, turn = 0;
+    const dialog = element("dialog", "", {className: "panel name-dialog file-browser-dialog"});
+    dialog.setAttribute("aria-label", "Új fájl létrehozása");
+    const form = element("form", "", {method: "dialog", className: "stack"});
+    const location = element("p", "", {className: "muted file-browser-path"});
+    const newFolder = element("button", "", {type: "button", className: "button"});
+    newFolder.append(icon("folder"), element("span", "Új mappa"));
+    const place = element("div", "", {className: "file-create-place"});
+    place.append(location, newFolder);
+    const list = element("div", "", {className: "file-browser-list stack"});
+    const name = element("input", "", {type: "text", maxLength: 120, autocomplete: "off", spellcheck: false, placeholder: "Fájlnév"});
+    name.setAttribute("aria-label", "Fájlnév kiterjesztés nélkül");
+    const format = element("select");
+    format.setAttribute("aria-label", "Formátum");
+    for (const extension of extensions) format.append(element("option", "." + extension, {value: extension}));
+    const fields = element("div", "", {className: "file-create-name"});
+    fields.append(name, format);
+    const status = element("p", "", {className: "name-dialog-status muted"});
+    status.setAttribute("role", "status");
+    const cancel = element("button", "Mégse", {type: "button", className: "button"});
+    const ok = element("button", "Létrehozás", {type: "submit", className: "button primary", disabled: true});
+    const actions = element("div", "", {className: "name-dialog-actions"});
+    actions.append(cancel, ok);
+    form.append(element("h3", "Új fájl létrehozása"), place, list, fields, status, actions);
+    dialog.append(form);
+
+    const say = (text, error = false) => { status.textContent = text; status.classList.toggle("is-error", error); };
+    const filename = () => name.value.trim().normalize("NFC") + "." + format.value;
+    // Csak név írható be: se pont (kiterjesztés), se a fájlnévben tiltott jel.
+    function check() {
+      const value = name.value.trim();
+      const problem = !folder ? "" : !folder.manageable ? "Ebbe a mappába nincs jogod fájlt létrehozni."
+        : /[.\/\\:\u0000-\u001f\u007f-\u009f]/u.test(value) ? "Csak nevet adj meg, pont és / \\ : nélkül; a formátum a listából választható."
+        : value && taken.has(filename().toLowerCase()) ? "Ilyen nevű fájl már van ebben a mappában." : "";
+      say(problem || (folder && value ? filename() : ""), !!problem);
+      newFolder.disabled = busy || !folder?.manageable;
+      ok.disabled = busy || !folder || !value || !!problem;
+      cancel.disabled = busy;
+    }
+    async function show(address) {
+      const mine = ++turn;
+      folder = null;
+      check();
+      try {
+        const listing = await answer(await fetch("/api/browse/" + address, {cache: "no-store"}), "A mappa nem nyitható meg.");
+        if (mine !== turn) return;
+        folder = listing;
+        taken = new Set(listing.entries.filter(entry => entry.kind === "file").map(entry => entry.name.normalize("NFC").toLowerCase()));
+        location.textContent = "/" + listing.path.split("/").map(decodeURIComponent).join("/");
+        const rows = listing.parent ? [row("..", "parent-up", () => show(listing.parent))] : [];
+        for (const entry of listing.entries) {
+          if (entry.kind === "folder") rows.push(row(entry.name, "folder", () => show(listing.path + "/" + encodeURIComponent(entry.name))));
+          // A mappa meglévő fájljai csak tájékoztatásul látszanak.
+          else if (entry.kind === "file") rows.push(Object.assign(row(entry.name, "file", () => {}), {disabled: true}));
+        }
+        list.replaceChildren(...(rows.length ? rows : [element("p", "Üres mappa.", {className: "muted"})]));
+        check();
+      } catch (error) { if (mine === turn) say(error.message, true); }
+    }
+    newFolder.addEventListener("click", async () => {
+      const parent = folder?.path;
+      if (!parent) return;
+      const title = await askName({heading: "Új mappa", label: "Név", kind: "folder", parent, confirm: "Létrehozás"});
+      if (!title) return;
+      try {
+        const result = await answer(await fetch("/api/folder/" + parent, {method: "POST",
+          headers: {"Content-Type": "application/json", "X-CSRF-Token": csrf}, body: JSON.stringify({action: "new-folder", name: title})}), "A mappa létrehozása sikertelen.");
+        await show(result.path);
+        name.focus();
+      } catch (error) { say(error.message, true); }
+    });
+    name.addEventListener("input", check);
+    format.addEventListener("change", check);
+    cancel.addEventListener("click", () => dialog.close());
+    // Létrehozás közben az Esc sem zárja be: a kész fájl doboza különben elmaradna.
+    dialog.addEventListener("cancel", event => { if (busy) event.preventDefault(); });
+    form.addEventListener("submit", async event => {
+      event.preventDefault();
+      if (ok.disabled) return;
+      const target = folder, full = filename();
+      busy = true;
+      check();
+      try {
+        // Az üres JSON-fájl is érvényes dokumentum legyen.
+        const asset = await storeAttachment(new Blob([format.value === "json" ? "{}\n" : ""]), target.path, csrf, full);
+        created = {name: full, asset, source: target.path.split("/").slice(1).map(decodeURIComponent).join("/")};
+        dialog.close();
+      } catch (error) { busy = false; check(); say(error.message, true); }
+    });
+    dialog.addEventListener("close", () => { dialog.remove(); resolve(created); }, {once: true});
+    document.body.append(dialog);
+    dialog.showModal();
+    name.focus();
     show(path);
   });
 }

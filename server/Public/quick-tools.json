@@ -141,21 +141,20 @@
    "rows": [
     [
      "edit-name",
-     "box-name",
      "edit-comment",
+     "box-name",
      "autosize",
      "font-size",
      "font",
-     "text-color",
      "justify",
      "uppercase",
      "github",
      "align"
     ],
     [
+     "fill",
      "shape",
      "animation",
-     "fill",
      "background-free",
      "elevation",
      "lock",
@@ -169,8 +168,7 @@
      "link-preview",
      "web-scripts",
      "web-update",
-     "link-open",
-     "link-remove"
+     "link-open"
     ],
     [
      "web-scale",
@@ -189,10 +187,7 @@
      "structure-save"
     ],
     [
-     "link-add",
-     "tags",
-     "log-link",
-     "link-public",
+     "properties",
      "instance-add",
      "instance-detach",
      "delete"
@@ -207,7 +202,9 @@
   "web": {
    "rows": [
     [
-     "edit-comment"
+     "edit-comment",
+     "box-name",
+     "web-name"
     ],
     [
      "web-reload",
@@ -217,17 +214,14 @@
      "web-update",
      "web-scale",
      "web-snapshot",
-     "web-scripts",
-     "web-name"
+     "web-scripts"
     ],
     [
      "fill",
      "elevation"
     ],
     [
-     "tags",
-     "log-link",
-     "link-public",
+     "properties",
      "delete"
     ]
    ],
@@ -241,8 +235,16 @@
    "rows": [
     [
      "edit-name",
+     "label-above",
+     "label-flat"
+    ],
+    [
      "line-color",
-     "lineSize"
+     "lineSize",
+     "lineAppearance-plain",
+     "lineAppearance-dashed",
+     "lineAppearance-dotted",
+     "line-animation"
     ],
     [
      "lineType-straight",
@@ -255,14 +257,6 @@
      "lineType-circuit"
     ],
     [
-     "lineAppearance-plain",
-     "lineAppearance-dashed",
-     "lineAppearance-dotted",
-     "label-above",
-     "label-flat",
-     "line-animation"
-    ],
-    [
      "arrow-start",
      "arrow-end",
      "endpoint-source",
@@ -271,8 +265,7 @@
      "anchor-target"
     ],
     [
-     "tags",
-     "log-link",
+     "properties",
      "delete"
     ]
    ],
@@ -285,24 +278,25 @@
   "text": {
    "rows": [
     [
-     "edit-name",
+     "edit-text",
      "edit-comment",
-     "edit-text"
+     "edit-name",
+     "show-name"
+    ],
+    [
+     "fill",
+     "background-free",
+     "elevation"
     ],
     [
      "font-size",
      "uppercase",
      "fit-content",
-     "file-justify",
-     "text-color",
-     "fill"
+     "file-justify"
     ],
     [
+     "properties",
      "new-structure",
-     "copy-link",
-     "tags",
-     "log-link",
-     "file-public",
      "delete"
     ]
    ],
@@ -316,24 +310,25 @@
   "code": {
    "rows": [
     [
-     "edit-name",
+     "edit-text",
      "edit-comment",
-     "edit-text"
+     "edit-name",
+     "show-name"
+    ],
+    [
+     "fill",
+     "background-free",
+     "elevation"
     ],
     [
      "font-size",
      "uppercase",
      "fit-content",
-     "file-justify",
-     "text-color",
-     "fill"
+     "file-justify"
     ],
     [
+     "properties",
      "new-structure",
-     "copy-link",
-     "tags",
-     "log-link",
-     "file-public",
      "delete"
     ]
    ],
@@ -347,24 +342,27 @@
   "table": {
    "rows": [
     [
-     "edit-name",
-     "edit-comment",
      "edit-cells",
+     "edit-comment",
+     "edit-name",
+     "show-name",
      "table-name",
      "new-chart"
     ],
     [
-     "content-fit",
-     "font-size",
-     "text-color",
-     "fill"
+     "fill",
+     "background-free",
+     "elevation"
     ],
     [
+     "font-size",
+     "uppercase",
+     "content-fit",
+     "fit-content"
+    ],
+    [
+     "properties",
      "table-csv",
-     "copy-link",
-     "tags",
-     "log-link",
-     "file-public",
      "delete"
     ]
    ],
@@ -378,24 +376,27 @@
   "csv": {
    "rows": [
     [
-     "edit-name",
-     "edit-comment",
      "edit-cells",
+     "edit-comment",
+     "edit-name",
+     "show-name",
      "table-name",
      "new-chart"
     ],
     [
-     "content-fit",
-     "font-size",
-     "text-color",
-     "fill"
+     "fill",
+     "background-free",
+     "elevation"
     ],
     [
+     "font-size",
+     "uppercase",
+     "content-fit",
+     "fit-content"
+    ],
+    [
+     "properties",
      "table-csv",
-     "copy-link",
-     "tags",
-     "log-link",
-     "file-public",
      "delete"
     ]
    ],
@@ -409,24 +410,21 @@
   "image": {
    "rows": [
     [
+     "edit-comment",
      "edit-name",
-     "edit-comment"
+     "show-name"
     ],
     [
-     "image-ratio",
-     "image-size",
+     "fill",
+     "frame",
      "elevation"
     ],
     [
-     "frame",
-     "frame-width",
-     "fill"
+     "image-ratio",
+     "image-size"
     ],
     [
-     "copy-link",
-     "tags",
-     "log-link",
-     "file-public",
+     "properties",
      "delete"
     ]
    ],
@@ -440,16 +438,17 @@
   "audio": {
    "rows": [
     [
-     "edit-name",
      "edit-comment",
+     "edit-name",
+     "show-name"
+    ],
+    [
      "fill",
+     "background-free",
      "elevation"
     ],
     [
-     "copy-link",
-     "tags",
-     "log-link",
-     "file-public",
+     "properties",
      "delete"
     ]
    ],
@@ -463,16 +462,17 @@
   "document": {
    "rows": [
     [
-     "edit-name",
      "edit-comment",
+     "edit-name",
+     "show-name"
+    ],
+    [
      "fill",
+     "background-free",
      "elevation"
     ],
     [
-     "copy-link",
-     "tags",
-     "log-link",
-     "file-public",
+     "properties",
      "delete"
     ]
    ],
@@ -488,21 +488,19 @@
     [
      "edit-name",
      "edit-comment",
+     "box-name",
      "link-target",
      "link-open",
-     "link-preview",
-     "link-remove"
+     "link-preview"
     ],
     [
-     "frame",
-     "frame-width",
      "fill",
+     "frame",
+     "background-free",
      "elevation"
     ],
     [
-     "tags",
-     "log-link",
-     "link-public",
+     "properties",
      "delete"
     ]
    ],
@@ -516,7 +514,6 @@
   "chart": {
    "rows": [
     [
-     "edit-name",
      "edit-comment",
      "chart-type",
      "chart-labels",
@@ -525,11 +522,11 @@
     ],
     [
      "fill",
+     "background-free",
      "elevation"
     ],
     [
-     "tags",
-     "log-link",
+     "properties",
      "delete"
     ]
    ],
@@ -545,17 +542,16 @@
     [
      "edit-name",
      "label-auto",
-     "rotation",
-     "fill"
+     "rotation"
     ],
     [
+     "fill",
      "junctionSize-10",
      "junctionSize-20",
      "junctionSize-30"
     ],
     [
-     "tags",
-     "log-link",
+     "properties",
      "delete"
     ]
    ],
@@ -569,22 +565,20 @@
   "*": {
    "before": [
     [
+     "edit-text",
+     "edit-cells",
+     "edit-comment",
      "edit-name",
-     "edit-comment"
+     "show-name"
     ]
    ],
    "after": [
     [
-     "edit-cells",
      "new-chart",
      "new-structure"
     ],
     [
-     "copy-link",
-     "tags",
-     "log-link",
-     "link-public",
-     "file-public",
+     "properties",
      "delete"
     ]
    ],
@@ -607,9 +601,9 @@
  "tools": {
   "autosize": "AutoSize (a betűméret a dobozhoz igazodik)",
   "font-1 … font-3": "Betűtípus (alap, második, harmadik)",
-  "text-color": "Szövegszín (színválasztó)",
   "justify": "Sorkizárás",
   "uppercase": "NAGYBETŰS",
+  "show-name": "ShowName: a fájlnév a doboz fölött (be / ki)",
   "align-<top|middle|bottom>-<left|center|right>": "Szöveg igazítása (9 hely)",
   "shape-<forma>": "Forma (rounded, chamfered, cutCorner, rectangle, capsule, capsuleLeft, capsuleRight, ellipse, trapezoid, invertedTrapezoid, parallelogram, diamond, triangle, invertedTriangle, pentagon, hexagon)",
   "animation-<none|pulse|blink|rock|hop>": "Animáció",
@@ -617,9 +611,7 @@
   "elevation": "Kiemelés",
   "lock": "Tartalom rögzítése (csak konténeren)",
   "text-flow": "Szöveg körbefuttatása (csak konténeren)",
-  "link-add": "Link hozzáadása (ha még nincs link)",
-  "link-preview, link-open, link-remove": "Link: előnézet (munkalap- és külső linknél), megnyitás, linktörlés (.web dobozon nincs: ott a Törlés kérdezi meg, menjen-e a weboldal mappája is)",
-  "link-public, file-public": "Publikus jog (.web doboz, fájldoboz): a Törlés mellett",
+  "link-preview, link-open": "Link: előnézet (munkalap- és külső linknél), megnyitás",
   "web-scripts": ".web doboz JavaScriptje és külső elérése: engedélyezve / a projekt beállítása nem mindent enged (adminisztrátornak: a projektengedélyek megnyitása); csak ilyet használó oldalnál",
   "web-scale, web-reload, web-resync, web-shared, web-snapshot, web-snapshot-remove": ".web doboz: oldalnagyítás; aktív módban újratöltés (a böngészők ikonjával; az oldal a kezdőlapjáról újra betöltődik), újraszinkronizálás a többieknél (web-resync), közös használat be / ki (web-shared); mód váltása (web-snapshot, a cél módot mutatja): élő dobozon kép ikon – passzív módra (az oldal görgethető képe), passzív dobozon lejátszás ikon – Live módra; pillanatkép törlése (ha van; áthúzott fényképezőgép)",
   "anchor-source, anchor-target": "Vonal: az élő weboldal egy eleméhez kötött vég (horgony) leválasztása – a vég a doboz egészéhez kötődik (ha van horgony)",
@@ -637,16 +629,15 @@
   "distribute-<x|y>": "Csoportos kijelölés: egyenlő elosztás vízszintesen / függőlegesen a két legszélső doboz között; legalább három doboznál",
   "content-fit": "Táblázat és CSV: a tartalom a dobozhoz igazítva (arányos nagyítás, torzítás nélkül)",
   "font-size": "Betűméret (mezőgomb: a gombon az érték, kattintásra számmező)",
-  "frame-width": "Kép: keret vastagsága (mezőgomb)",
   "label-auto, rotation, junctionSize-<10|20|30>": "Csomópont: címke helye automatikus / kézi (kapcsoló), elforgatás (fok, kézi módban), méret (10, 20, 30); a szín a `fill` gomb",
   "chart-type, chart-labels, chart-values, chart-header": "Grafikon: típus, kategóriák / X tengely / szeletek neve, értékoszlopok (mezőgombok), az első sor fejléc (kapcsoló)",
   "link-target, web-name": "Link célja, illetve weboldal neve (mezőgomb, szövegmező)",
   "table-name, table-csv": "Táblázat neve (mezőgomb), letöltés CSV-ként",
   "structure-regenerate, structure-detach": "Doboz-konténer: újragenerálás a forrásból, leválasztás a forrásról, automatikus elrendezés (structure-auto: a kézi szélességek törlése)",
-  "copy-link, edit-cells, new-chart, new-structure": "Fájldoboz: link másolása; táblázat: cellák szerkesztése, grafikon létrehozása; .json fájl: doboz-konténer létrehozása",
+  "edit-cells, new-chart, new-structure": "Táblázat: cellák szerkesztése, grafikon létrehozása; .json fájl: doboz-konténer létrehozása",
   "instance-add, instance-detach": "Példánymásolat a doboz mellé (Shift + Alt + húzás is; bármelyiket módosítva mind változik, a név után [összes/sorszám] áll), leválasztás (önálló doboz lesz)",
   "box-name": "Doboz neve (a doboz fölött; Shift + dupla kattintás)",
-  "tags, log-link": "Címkék (#címke, a Logból is kereshető), Log-hivatkozás másolása (@/lap#doboz)",
+  "properties": "Tulajdonságok panel: azonosító, fájlnév, hely, méret; betűszín, keret vastagsága, címkék, link létrehozása / törlése, Publikus, link és Log-hivatkozás másolása (minden objektumon a legalsó sor első gombja)",
   "structure-list, structure-save": "Struktúra: konténer tömb ([]) / objektum ({}); konténerből .json fájl (kétirányú kapcsolattal)",
   "structure-collapse": "Struktúra: konténer összecsukása / kibontása (csak a név és az összegzés látszik)",
   "web-update": ".web doboz: Weboldal frissítése – ZIP vagy mappa: teljes csere (a régi a lomtárba), fájlok: összefésülés (azonos nevű cseréje, új felvétele); kezelési joggal",

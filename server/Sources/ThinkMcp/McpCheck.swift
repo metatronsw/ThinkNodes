@@ -369,7 +369,7 @@ extension McpServer {
         return warnings
     }
 
-    /// Megadott szövegszín, amelyet a rajz olvashatóra cserél (kevés a kontraszt a doboz hátterével; világos és sötét módban
+    /// Megadott szövegszín, amely nem olvasható, vagy amelyet a rajz olvashatóra cserél (kevés a kontraszt a doboz hátterével; világos és sötét módban
     /// is megnézve): a doboz azonosítói.
     static func overriddenTextColors(_ sheet: Worksheet, from current: Worksheet) -> [String] {
         let was = Dictionary(current.nodes.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
@@ -379,7 +379,7 @@ extension McpServer {
         guard !changed.isEmpty else { return [] }
         var found = Set<String>()
         for mode in ["light", "dark"] {
-            for node in sheet.painted(mode: mode).nodes where changed.contains(node.id) && node.labelInk != nil { found.insert(node.id) }
+            for node in sheet.painted(mode: mode, manualInks: false).nodes where changed.contains(node.id) && node.labelInk != nil { found.insert(node.id) }
         }
         return found.sorted()
     }

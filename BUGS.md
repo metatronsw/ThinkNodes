@@ -6,6 +6,13 @@ Jelölés – minden tétel ezzel kezdődik:
 
 ## Nyitott
 
+### Szerkesztő: Tulajdonságok panel, új fájl, automatikus betűszín (2026-12-17)
+
++ Az új panel, a helyi menü új sorrendje és az „Új fájl létrehozása” ablak Safariban és világos témában szemmel nincs ellenőrizve (Chrome, sötét téma: rendben, `Tests/Perf/chrome-new-file.mjs`).
+- A keret vastagsága, a címkék, a link létrehozása és a Publikus kapcsoló a panelen csak egységteszttel van próbálva, böngészőben nem.
+- Az automatikus betűszín grafikonon és táblázaton böngészőben nincs megnézve (a szerveroldali rajz tesztelve).
+- Az `agentSeesAndRequestsSelections` és a `liveSheetFlushTriggers` Swift-teszt a teljes körben egyszer elbukott, előtte a teljes körben, utána a `collab` témában kétszer is átment: valószínűleg időzítésfüggő.
+
 ### Szerkesztő: helyi menü, sarokfogók, vonalvég (2026-12-16)
 
 + A sarokfogók és a példány kurzora böngészőben szemmel még nincs ellenőrizve.

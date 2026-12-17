@@ -220,8 +220,9 @@ import VaporTesting
     #expect(!boardSVG(sheet, mode: "dark").contains("tui-"))
 }
 
-/// Olvasható szöveg (Rendering.swift labelInk, editor.js boxInk): ha a beállított szövegszín a doboz felületén (a
-/// kitöltés a vászon fölött, a téma átlátszatlanságával) nem elég kontrasztos, a téma tintájának jobb változata jön.
+/// Olvasható szöveg (Rendering.swift labelInk, editor.js boxInk): ha az automatikus vagy a palettából választott szövegszín
+/// a doboz felületén (a kitöltés a vászon fölött, a téma átlátszatlanságával) nem elég kontrasztos, a téma tintájának
+/// jobb változata jön; a kézzel megadott #rrggbb változatlan.
 @Test func unreadableBoxTextGetsThemeInk() throws {
     let theme = try #require(Themes.catalog.first { $0.name == "Liquid Glass" })
     let palette = try #require(theme.palettes.first)
@@ -229,23 +230,33 @@ import VaporTesting
     sheet.background = "@0"
     sheet.appearance = Appearance(theme: theme.id, palette: palette.id)
     let ink = { (id: Int, mode: String) in palette.colors.first { $0.id == id }.flatMap { mode == "dark" ? $0.dark : $0.light } }
-    // Világos módban fehér szöveg a zöld (64%-os üveg) kitöltésen: a téma sötét tintája.
-    sheet.nodes = [Idea(id: "green", text: "Zöld", position: Point(x: 0, y: 0), fill: "@13", textColor: "#ffffff"),
+    // Világos módban világos (paletta 2) szöveg a zöld (64%-os üveg) kitöltésen: a téma sötét tintája.
+    sheet.nodes = [Idea(id: "green", text: "Zöld", position: Point(x: 0, y: 0), fill: "@13", textColor: "@2"),
                    Idea(id: "plain", text: "Alap", position: Point(x: 300, y: 0), fill: "@2", textColor: "@1"),
-                   Idea(id: "free", text: "Szabad", position: Point(x: 600, y: 0), fill: "@13", backgroundMode: .free, textColor: "#ffffff")]
+                   Idea(id: "free", text: "Szabad", position: Point(x: 600, y: 0), fill: "@13", backgroundMode: .free, textColor: "@2")]
     let light = sheet.painted(mode: "light")
     #expect(light.nodes[0].labelInk == ink(1, "light"))
-    // A Keret nélküli doboz felülete a vászon: rajta a fehér sem olvasható, a sötét tinta jön.
+    // A Keret nélküli doboz felülete a vászon: rajta a világos szín sem olvasható, a sötét tinta jön.
     #expect(light.nodes[1].labelInk == nil && light.nodes[2].labelInk == ink(1, "light"))
     #expect(boardSVG(sheet, mode: "light").contains(##"fill="\##(ink(1, "light") ?? "")""##))
+    // Kézi szín: rosszul olvashatóan is az marad, ami meg van adva; az MCP ellenőrzése (manualInks: false) megtalálja.
+    sheet.nodes[0].textColor = "#ffffff"
+    #expect(sheet.painted(mode: "light").nodes[0].labelInk == nil && sheet.painted(mode: "light").nodes[0].textColor == "#ffffff")
+    #expect(sheet.painted(mode: "light", manualInks: false).nodes[0].labelInk == ink(1, "light"))
+    // Fájldoboz és grafikon: az automatikus szín sötét dobozon világos tinta; a kép felirata nem változik.
+    sheet.nodes = [Idea(id: "file", type: "text", file: CanvasFile(asset: "a.txt"), position: Point(x: 0, y: 0), fill: "#101820", textColor: "@1"),
+                   Idea(id: "chart", type: "chart", text: "", position: Point(x: 600, y: 0), fill: "#101820", textColor: "@1"),
+                   Idea(id: "image", type: "image", file: CanvasFile(asset: "a.png"), position: Point(x: 1200, y: 0), fill: "#101820", textColor: "@1")]
+    let files = sheet.painted(mode: "light").nodes
+    #expect(files[0].labelInk == ink(1, "dark") && files[1].labelInk == ink(1, "dark") && files[2].labelInk == nil)
     // Sötét módban sötét szöveg a sötét kitöltésen: a téma világos tintája.
-    sheet.nodes = [Idea(id: "dark", text: "Sötét", position: Point(x: 0, y: 0), fill: "@2", textColor: "#15202d")]
+    sheet.nodes = [Idea(id: "dark", text: "Sötét", position: Point(x: 0, y: 0), fill: "@2", textColor: "@2")]
     #expect(sheet.painted(mode: "dark").nodes[0].labelInk == ink(1, "dark"))
     #expect(contrastRatio("#ffffff", "#000000").map { abs($0 - 21) < 0.001 } == true)
     // Konténerbe tett Keret nélküli doboz: alatta a (sötét) konténer látszik, nem a világos vászon – a világos tinta jön.
     sheet.nodes = [Idea(id: "outer", text: "", position: Point(x: 0, y: 0), width: 600, height: 400, fill: "#101820", container: true),
-                   Idea(id: "inner", text: "Benne", position: Point(x: 0, y: 0), fill: "@2", backgroundMode: .free, textColor: "#15202d", parent: "outer"),
-                   Idea(id: "outside", text: "Kint", position: Point(x: 900, y: 0), fill: "@2", backgroundMode: .free, textColor: "#15202d")]
+                   Idea(id: "inner", text: "Benne", position: Point(x: 0, y: 0), fill: "@2", backgroundMode: .free, textColor: "@1", parent: "outer"),
+                   Idea(id: "outside", text: "Kint", position: Point(x: 900, y: 0), fill: "@2", backgroundMode: .free, textColor: "@1")]
     let nested = sheet.painted(mode: "light")
     #expect(nested.nodes[1].labelInk == ink(1, "dark"))
     #expect(nested.nodes[2].labelInk == nil)

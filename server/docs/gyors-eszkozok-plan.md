@@ -2,6 +2,11 @@
 
 Döntés (2026-12-06): javaslat készül, utána megbeszéljük; addig a `Public/quick-tools.json` nem változik.
 
+**Azóta (2026-12-17, megvalósítva):** a Tulajdonságok gomb minden objektumnál a legalsó sor első gombja; a színválasztó a
+sora elején áll; az első sor: szerkesztés, megjegyzés, név, fájlnév mutatása. A link, a címkék, a publikus jog, a
+hivatkozások másolása, a betűszín és a keret vastagsága a Tulajdonságok panelre került (`Public/properties-panel.js`).
+A lenti táblázatok a korábbi javaslatot őrzik, az érvényes elrendezés a `Public/quick-tools.json`.
+
 ## Mi van most
 
 A `quick-tools.json` `layouts` része csak három típusnak ad saját elrendezést: a doboznak (`box`), a .web doboznak (`web`),

@@ -72,6 +72,11 @@ struct BoxStyle: Equatable {
     var animation: BoxAnimation?
     /// Kiemelés (árnyékkal a vászon fölé emelve); konténerben lévő dobozon nincs.
     var highlight: Bool?
+    /// Fájldoboz: a fájlnév látszik-e a doboz fölött (alapból nem).
+    var showName: Bool?
+    /// Kép és előnézetes doboz kerete és a vastagsága.
+    var frame: Bool?
+    var frameWidth: Double?
     var tags: [String]?
     /// Link egy lapra a projekten belül (`mappa/lap`); üres szöveg: a link törlése.
     var sheet: String?
@@ -94,7 +99,7 @@ struct BoxStyle: Equatable {
     init() {}
 
     init(_ item: [String: Any], at place: String) throws {
-        if let raw = item["text_color"] as? String { textColor = try Outline.paint(raw, at: place) }
+        if let raw = item["text_color"] as? String { textColor = raw.lowercased() == "auto" ? "@1" : try Outline.paint(raw, at: place) }
         fontSize = try number(item, "font_size", 8...200, at: place)?.rounded()
         bold = try flag(item, "bold", at: place)
         italic = try flag(item, "italic", at: place)
@@ -106,6 +111,9 @@ struct BoxStyle: Equatable {
         background = try choice(item, "background", Self.backgrounds, at: place)
         animation = try choice(item, "animation", Self.animations, at: place).flatMap(BoxAnimation.init(rawValue:))
         highlight = try flag(item, "highlight", at: place)
+        showName = try flag(item, "show_name", at: place)
+        frame = try flag(item, "frame", at: place)
+        frameWidth = try number(item, "frame_width", 1...32, at: place)
         if let raw = item["tags"], !(raw is NSNull) {
             guard let list = raw as? [String], list.count <= 32 else { throw OutlineError("\(place).tags must be an array of at most 32 words.") }
             tags = list
@@ -149,6 +157,10 @@ struct BoxStyle: Equatable {
             guard !highlight || (node.parent == nil && !node.isJunction) else { throw OutlineError("\(place): `highlight` is not available for boxes inside a container.") }
             node.elevated = highlight ? true : nil
         }
+        if let showName {
+            guard node.file != nil else { throw OutlineError("\(place): `show_name` applies to file boxes only.") }
+            node.showName = showName ? true : nil
+        }
         if let tags {
             let clean = Idea.normalizedTags(tags)
             let wanted = Set(tags.map { $0.trimmingCharacters(in: .whitespaces).lowercased() }.map { $0.hasPrefix("#") ? String($0.dropFirst()) : $0 })
@@ -174,6 +186,13 @@ struct BoxStyle: Equatable {
         }
         if let preview, let link = node.link, link.kind != .web { node.staticPreview = preview ? nil : true }
         if Outline.isCaption(node), !node.text.isEmpty, preview != nil || sheet != nil { try Outline.checkCaption(node.text, at: place) }
+        // A link után: az ugyanebben a hívásban linkelt doboz is előnézetes lesz (a típusa csak mentéskor vált).
+        if frame != nil || frameWidth != nil {
+            guard node.isImage || node.type == "preview" || node.link != nil else { throw OutlineError("\(place): `frame` and `frame_width` apply to images and boxes with a preview only.") }
+            let shown = frame ?? true
+            node.frame = node.isImage ? (shown ? true : nil) : (shown ? nil : false)
+            if let frameWidth { node.frameWidth = frameWidth == node.defaultFrameWidth ? nil : frameWidth }
+        }
         if webMode != nil || webZoom != nil || webSharing != nil {
             guard node.link?.kind == .web else { throw OutlineError("\(place): `web_mode`, `web_zoom` and `web_sharing` apply to web page boxes only (made with place_web).") }
             if let webMode { node.webView = webMode == "passive" ? "plain" : "live" }
@@ -229,6 +248,11 @@ struct BoxStyle: Equatable {
             if let animation = node.animation, animation != BoxAnimation.none { item["animation"] = animation.rawValue }
         }
         if node.elevated == true { item["highlight"] = true }
+        if node.showName == true { item["show_name"] = true }
+        if node.isImage || node.type == "preview" {
+            if node.hasFrame != !node.isImage { item["frame"] = node.hasFrame }
+            if node.hasFrame, let width = node.frameWidth { item["frame_width"] = width }
+        }
         if let tags = node.tags { item["tags"] = tags }
         if let link = node.link, link.kind == .sheet {
             item["sheet"] = WorksheetLink.resolve(link.target, from: [project]).joined(separator: "/")

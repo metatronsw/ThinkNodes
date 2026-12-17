@@ -47,6 +47,9 @@ import VaporTesting
     #expect(try Data(contentsOf: directory.appendingPathComponent("Foglalt.png")) == png)
     #expect(FileManager.default.fileExists(atPath: renamed.path))
     #expect(sheet.nodes[1].file?.filename == "Új név")
+    // A fájlnév alapból nem látszik (a régi `showFilename` sem mutatja), csak a ShowName kapcsolóval.
+    #expect(!boardSVG(sheet, assetBase: "/image").contains(">Új név.png<"))
+    sheet.nodes[0].showName = true
     let svg = boardSVG(sheet, assetBase: "/image")
     #expect(svg.contains(">Új név.png<"))
     #expect(svg.contains("node-below") && svg.contains("Csak mutatáskor"))

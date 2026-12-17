@@ -1317,7 +1317,7 @@ private func liquidAurora(originX: Double, originY: Double, width: Double, heigh
 /// Kép és előnézetes doboz kerete (editor.js frameOutline): a doboz színével, a beállított vastagsággal, a tartalom felett.
 private func frameOutline(_ node: Idea) -> String {
     guard node.hasFrame else { return "" }
-    return "<rect class=\"node-frame-outline\" x=\"\(number(-node.width / 2))\" y=\"\(number(-node.height / 2))\" width=\"\(number(node.width))\" height=\"\(number(node.height))\" rx=\"5\" fill=\"none\" stroke=\"\(escaped(node.fill))\" stroke-width=\"\(number(node.frameWidth ?? 1.6))\" pointer-events=\"none\"/>"
+    return "<rect class=\"node-frame-outline\" x=\"\(number(-node.width / 2))\" y=\"\(number(-node.height / 2))\" width=\"\(number(node.width))\" height=\"\(number(node.height))\" rx=\"5\" fill=\"none\" stroke=\"\(escaped(node.fill))\" stroke-width=\"\(number(node.frameWidth ?? node.defaultFrameWidth))\" pointer-events=\"none\"/>"
 }
 
 /// Szabadkézi rajz a dobozhoz (sketch.js; editor.js boxSketch). A sokszög a téma alakjából, a többi a doboz méretéből.
@@ -1344,6 +1344,8 @@ private func sketchedBox(_ node: Idea, _ graphics: VisualTheme.Graphics?) -> Boo
 /// A legkisebb elfogadott kontraszt (WCAG-arány) a doboz szövege és a felülete között; alatta a szöveg a téma
 /// tintájának jobban olvasható változatát kapja (editor.js boxInk).
 package let minimumTextContrast = 3.0
+/// Az automatikus betűszín határa: ennél kisebb kontrasztnál a téma tintájának jobban olvasható változata.
+package let automaticTextContrast = 4.5
 
 /// `#rrggbb` relatív fénysűrűsége (WCAG); más alakú színnél nil.
 package func relativeLuminance(_ color: String) -> Double? {
@@ -1384,10 +1386,14 @@ package func boxFillOpacity(_ node: Idea, _ graphics: VisualTheme.Graphics?) -> 
 /// és esti változata) közül a jobban olvasható. Csak a dobozon álló szövegre: sima doboz, előnézeti kép nélkül,
 /// kitöltött háttérrel. `background`: a vászon színe; `under`: ami a doboz alatt látszik (konténerbe tett doboznál a
 /// konténer látott színe, Worksheet.painted), nélküle a vászon. nil: nem kell változtatni.
-package func labelInk(_ node: Idea, background: String, under: String? = nil, graphics: VisualTheme.Graphics?, candidates: [String]) -> String? {
-    guard node.type == "box", !node.fillsWithPreview else { return nil }
+/// `stored`: a tárolt szín – az automatikus (a téma tintája, `@1`) szigorúbb határral igazodik a dobozhoz, a kézzel
+/// megadott #rrggbb pontosan úgy jelenik meg, ahogy megadták. A fájldobozokra (kép nélkül) és a grafikonra is érvényes.
+package func labelInk(_ node: Idea, stored: String? = nil, background: String, under: String? = nil, graphics: VisualTheme.Graphics?, candidates: [String]) -> String? {
+    guard (node.type == "box" && !node.fillsWithPreview) || (node.file != nil && !node.isImage) || node.type == "chart" else { return nil }
+    let automatic = stored == "@1" || stored?.lowercased() == "#182335"
+    if !automatic, stored?.hasPrefix("#") == true { return nil }
     let surface = visibleBoxSurface(node, background: background, under: under ?? background, graphics: graphics)
-    guard let current = contrastRatio(node.textColor, surface), current < minimumTextContrast else { return nil }
+    guard let current = contrastRatio(node.textColor, surface), current < (automatic ? automaticTextContrast : minimumTextContrast) else { return nil }
     let best = candidates.compactMap { color in contrastRatio(color, surface).map { (color, $0) } }.max { $0.1 < $1.1 }
     return best.flatMap { $0.1 > current ? $0.0 : nil }
 }
@@ -1462,7 +1468,7 @@ private func paperSurface(_ node: Idea, kind: String, graphics: VisualTheme.Grap
 private func sketchSurface(_ node: Idea, geometry: String, sketch: (fill: String, strokes: [String]), graphics: VisualTheme.Graphics?,
                            stroke: String) -> String {
     let quiet = " pointer-events=\"none\" aria-hidden=\"true\""
-    let width = graphics?.frame?.width ?? 1.6, tint = graphics?.frame?.fillOpacity ?? 0.18
+    let width = (graphics?.frame?.width ?? 1.6) * (node.file != nil ? 2 : 1), tint = graphics?.frame?.fillOpacity ?? 0.18
     let opacity = node.resolvedBackgroundMode == .canvas ? 1 : tint
     let hit = "<\(geometry) class=\"node-surface\" fill=\"\(escaped(node.fill))\" fill-opacity=\"0\" stroke=\"none\"/>"
     let base = node.sketchBase.map { "<path class=\"sketch-base\" d=\"\(sketch.fill)\" fill=\"\(escaped($0))\"\(quiet)/>" } ?? ""
@@ -1541,13 +1547,13 @@ private func boxSurface(_ node: Idea, geometry: String, graphics: VisualTheme.Gr
     // A téma kerete (editor.js shape): vastagság, a doboz saját színe, a felület átlátszatlansága, fényudvar.
     let frame = graphics?.frame
     let themed = frame?.color == "fill"
-    let frameWidth = frame?.width ?? 1.6
+    // Fájldoboz kerete kétszer olyan vastag, mint a sima dobozé (editor.js surfaceFrameWidth).
+    let frameWidth = (frame?.width ?? 1.6) * (node.file != nil ? 2 : 1)
     // Szövegfájl- és táblázatdoboz kerete kikapcsolható (frame: false).
     // A téma kerete is elhagyható (graphics.frame.kind "none").
     let frameless = node.type == "preview" || frame?.hidden == true
     let stroke = frameless ? "none" : image ? "none" : themed ? escaped(node.fill) : glass ? "url(#glass-rim)" : liquid ? "url(#fx-rim)" : escaped(node.border)
-    // Minden doboz kerete sima és egyforma vastag.
-    let width = frame?.width.map(number) ?? "1.6"
+    let width = frameWidth == 1.6 ? "1.6" : number(frameWidth)
     // Számított érték (Swift-forrás, `computed`): szaggatott keret (editor.js boxShape).
     let dash = node.computed == true ? " stroke-dasharray=\"7 5\"" : ""
     let opacity = frame?.fillOpacity.flatMap { mode == .solid ? $0 : nil }

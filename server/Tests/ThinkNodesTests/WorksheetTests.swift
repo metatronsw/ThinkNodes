@@ -206,12 +206,13 @@ private func roundTripSubsheet(_ browser: some TestingApplicationTester, path: S
     try withArchive.validate()
     let archiveSVG = boardSVG(withArchive, assetBase: "/" + path + "/terv")
     verify(archiveSVG.contains("/api/box-file/" + path + "/terv?id=archive"))
-    verify(archiveSVG.contains(">Ötletek.zip</text>"))
-    // A fájlnév mindig látszik: a régi `showFilename: false` sem rejti el.
-    withArchive.nodes[0].file?.showFilename = false
-    let iconOnly = boardSVG(withArchive, assetBase: "/" + path + "/terv")
-    verify(iconOnly.contains("/api/box-file/" + path + "/terv?id=archive"))
-    verify(iconOnly.contains(">Ötletek.zip</text>"))
+    // A fájlnév alapból nem látszik; a ShowName kapcsoló (`showName`) mutatja.
+    verify(!archiveSVG.contains(">Ötletek.zip</text>"))
+    withArchive.nodes[0].showName = true
+    try withArchive.validate()
+    let named = boardSVG(withArchive, assetBase: "/" + path + "/terv")
+    verify(named.contains("/api/box-file/" + path + "/terv?id=archive"))
+    verify(named.contains(">Ötletek.zip</text>"))
     withArchive.nodes[0].file?.asset = "../Ötletek.zip"
     #expect(throws: RenderError.self) { try withArchive.validate() }
     let preview = try await get(browser, "/api/preview/" + path + "/terv")

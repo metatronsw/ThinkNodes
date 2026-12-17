@@ -217,7 +217,7 @@ struct McpServer: @unchecked Sendable {
     /// A doboz további megjelenése (BoxStyle); `placed`: a hely is megadható (szerkesztésnél).
     private static func styleProperties(placed: Bool) -> [String: Any] {
         var all: [String: Any] = [
-            "text_color": ["type": "string", "description": "Text colour: a colour name or #rrggbb."],
+            "text_color": ["type": "string", "description": "Text colour: \"auto\" (default: contrasts with the box by itself), a colour name or #rrggbb (drawn exactly as given). Set it only when a specific colour is wanted."],
             "font_size": ["type": "number", "description": "Text size in pixels (default 16; headings 24–40)."],
             "bold": ["type": "boolean"], "italic": ["type": "boolean"], "underline": ["type": "boolean"],
             "uppercase": ["type": "boolean"], "justified": ["type": "boolean"],
@@ -226,6 +226,9 @@ struct McpServer: @unchecked Sendable {
             "background": ["type": "string", "enum": BoxStyle.backgrounds, "description": "none: no fill and no border, only the text on the canvas (titles, notes)."],
             "animation": ["type": "string", "enum": BoxStyle.animations, "description": "pulse: focus; blink: warning; rock: uncertain; hop: next action. Use rarely."],
             "highlight": ["type": "boolean", "description": "Lifts the box with a shadow (not inside containers)."],
+            "show_name": ["type": "boolean", "description": "File boxes only (images, documents, tables, text files): shows the file name above the box (default false)."],
+            "frame": ["type": "boolean", "description": "Images and boxes with a preview only: border on or off (images: default off; previews: default on)."],
+            "frame_width": ["type": "number", "description": "Images and boxes with a preview only: border thickness 1–32 (default 3.2 on images, 1.6 on previews); turns the border on unless `frame` is false."],
             "tags": ["type": "array", "items": ["type": "string"], "description": "One-word tags (not drawn); log entries can refer to them as #tag."] as [String: Any],
             "sheet": ["type": "string", "description": "Path of another sheet of the same project, starting with the project (\"project/folder/sheet\"): the box opens it (\"\" removes the link). A box with a link (sheet or url) is always a plain rectangle without animation."],
             "preview": ["type": "boolean", "description": "On a box with a link: true shows a live preview of the linked sheet or page instead of the box text (default false)."],
@@ -967,7 +970,7 @@ struct McpServer: @unchecked Sendable {
                     var all = referenceWarnings(sheet, from: current, project: caller.project, user: user)
                     for id in Self.overriddenTextColors(sheet, from: current) {
                         all.append(["problem": "text_color_overridden", "box": id,
-                                    "note": "The text colour has too little contrast with the box in this theme, so the picture uses a readable colour instead; change the box colour or pick a contrasting text colour."])
+                                    "note": "The text colour has too little contrast with the box in this theme. A #rrggbb colour is drawn as given and is hard to read; a palette colour is replaced by a readable one in the picture. Leave text_color out (automatic contrast), change the box colour or pick a contrasting text colour."])
                     }
                     if !all.isEmpty { result["warnings"] = Array(all.prefix(20)) }
                 }

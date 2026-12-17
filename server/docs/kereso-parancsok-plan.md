@@ -66,16 +66,19 @@ legbiztosabban); a felhasználóval az AI a felhasználó nyelvén beszél.
 | `/leválasztás` | kötelező: kezdőpont · végpont | A kijelölt vonal végének leválasztása a dobozról |  |
 | `/forma` | kötelező: lekerekített · letört sarkú · levágott sarkú · téglalap · kapszula · csak bal oldalt kerek · … | A kijelölt dobozok formája | edit_sheet |
 | `/szín` | kötelező: ‹palettaszín neve› · ‹paletta neve, sorszáma vagy #rrggbb› | A kijelölt dobozok háttérszíne, vonalaké a színe | edit_sheet |
-| `/szövegszín` | kötelező: ‹palettaszín neve› · ‹paletta neve, sorszáma vagy #rrggbb› | A kijelölt dobozok szövegszíne | edit_sheet |
+| `/szövegszín` | kötelező: auto · ‹palettaszín neve› · ‹paletta neve, sorszáma vagy #rrggbb› | A kijelölt dobozok betűszíne (magától a dobozhoz illő) | edit_sheet |
 | `/betűméret` | kötelező: auto · ‹10–10000› | A kijelölt dobozok betűmérete | edit_sheet |
 | `/nagybetűs` | be · ki | NAGYBETŰS szöveg a kijelölt dobozokon (be / ki; szó nélkül vált) | edit_sheet |
 | `/kiemelés` | be · ki | A kijelölt dobozok kiemelése (be / ki; szó nélkül vált) | edit_sheet |
+| `/keretvastagság` | kötelező: alap · ‹0,5–32› | A kijelölt képek és előnézetes dobozok keretének vastagsága | edit_sheet |
+| `/fájlnév` | be · ki | A fájlnév a kijelölt fájldobozok fölött (be / ki; szó nélkül vált) | edit_sheet |
 | `/animáció` | kötelező: nincs · pulzálás · villogás · ringatózás · ugrálás | A kijelölt dobozok animációja | edit_sheet |
 | `/nyíl` | kötelező: vége · eleje · mindkettő · nincs | A kijelölt vonalak nyilai | edit_sheet |
 | `/nagyítás` | kötelező: illesztés · ‹százalék, pl. 100› | A nézet nagyítása százalékban, vagy a teljes kompozíció |  |
 | `/origó` | – | A nézet a vászon közepére (Középre állítás; a dobozok nem mozdulnak) |  |
 | `/ping` | – | Jelzés a többieknek: a kijelölt objektumon, vagy a nézet közepén |  |
 | `/szerkesztés` | – | A kijelölt objektum tulajdonságai |  |
+| `/tulajdonságok` | – | A kijelölt objektum adatai, címkéi, linkje, hivatkozásai |  |
 | `/munkalap` | ‹név› | Új munkalap ebben a mappában (a megadott névvel) | create_sheet |
 | `/mappa` | ‹név› | Új mappa ebben a mappában (a megadott névvel) | create_folder |
 | `/táblázat` | – | Új táblázat a nézet közepén |  |
@@ -83,6 +86,7 @@ legbiztosabban); a felhasználóval az AI a felhasználó nyelvén beszél.
 | `/grafikon` | oszlop · vonal · kör · pont | Grafikon a kijelölt táblázatból | add_chart |
 | `/konténer` | séma | Doboz-konténer a kijelölt .json / .yaml fájlból | add_structure |
 | `/link` | kötelező: másolás · hozzáadás | A kijelölt doboz linkje |  |
+| `/újfájl` | – | Új szöveges fájl a projekt egy mappájába, a doboza a vászonra | add_file |
 | `/fájlok` | – | A mappa lapon még nem szereplő fájljai a vászonra | place_file |
 | `/vázlat` | – | A lap szöveges vázlata a vágólapra (dobozok, vonalak, konténerek) | export_sheet |
 | `/letöltés` | – | A lap letöltése csomagként (.zip) | export_sheet |
@@ -92,13 +96,12 @@ legbiztosabban); a felhasználóval az AI a felhasználó nyelvén beszél.
 | `browse` | a lapok és mappák között a lapok térképe és a fejléc navigál |
 | `view_sheet` | a lap képe az AI-nak készül; az ember magát a lapot látja |
 | `move_sheet` | lap áthelyezése: a lapok térképén húzással |
-| `add_file` | fájl feltöltése: behúzással a vászonra |
 | `upload_zip` | ZIP feltöltése: behúzással a vászonra |
 | `write_web` | weboldal írása az AI-nak; az ember a .web doboz frissítésével cseréli |
 | `place_web` | .web doboz: ZIP behúzásával jön létre |
 | `render_web` | a weboldal képe az AI-nak készül |
 | `read_web` | a weboldal szövege az AI-nak készül |
-| `set_public` | a doboz gyors eszközei között (Publikus) |
+| `set_public` | a doboz Tulajdonságok paneljén (Publikus) |
 | `read_table` | a táblázat a vásznon olvasható |
 | `manage_file` | fájlkezelés (lomtár, visszaállítás) a lapok térképén |
 | `move_folder` | mappa áthelyezése: a lapok térképén |
@@ -114,6 +117,6 @@ legbiztosabban); a felhasználóval az AI a felhasználó nyelvén beszél.
 
 ## Nyitott kérdések
 
-- `/publikus` (set_public): most a gyors eszközök Publikus gombja; kell-e parancs is (TODO.md).
+- `/publikus` (set_public): most a Tulajdonságok panel Publikus kapcsolója; kell-e parancs is (TODO.md).
 - `/ugrás <lap>`: lap megnyitása név szerint, kiegészítéssel (a browse párja) – ehhez a lapok listája kellene a
   szerkesztőben.

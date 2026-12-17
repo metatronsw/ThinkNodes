@@ -536,6 +536,14 @@ const oneWire = () => find(n => n.tag === "g" && n.props["data-edge"] === "one")
 // A tulajdonságpanel megszűnt (2026-11-27): az objektum gombjai a gyors eszközökben vannak (jobb kattintás az objektumon),
 // a szöveg, a címke és a név a vásznon, helyben szerkeszthető (editor.js editOverlay, „inline-edit”).
 const panel = () => prop("aria-label", "Gyors eszközök");
+// A Tulajdonságok panel (properties-panel.js): a helyi menüből nyílik, a doboz adataival és ritkább műveleteivel.
+const propertySheet = () => find(n => n.props.role === "dialog" && n.props["aria-label"] === "Tulajdonságok");
+const propertyField = label => find(n => n.tag === "input" && n.props["aria-label"] === label, propertySheet());
+async function openPropertySheet(id) { await properties(id); await press("Tulajdonságok"); }
+async function setProperty(label, value) {
+  const field = propertyField(label);
+  field.props.onInput({target: {value}}); field.props.onBlur({target: {value}}); await tick(); await save();
+}
 const titleActions = [];
 const labelInput = () => find(n => classList(n.props.class).includes("caption-edit"));
 // A helyben szerkesztő mező: gépelés (input), majd a mező elhagyása (change) menti az értéket.
@@ -2058,11 +2066,17 @@ await step("Fájlfeltöltés", async () => {
   archiveNode = sheet.nodes.find(n => n.file?.asset === archive.name);
   assert.equal(archiveNode.type, "document");
   assert.equal(archiveNode.file.showFilename, true);
-  const archiveDownload = () => prop("aria-label", "Letöltés · anyag.zip", box(archiveNode.id));
-  assert.equal(text(archiveDownload()), "anyag.zip");
+  // A fájlnév alapból nem látszik a doboz fölött; a helyi menü ShowName kapcsolója jeleníti meg.
+  const shownName = () => find(n => n.text === "anyag.zip", box(archiveNode.id));
+  assert.equal(shownName(), undefined, "a fájlnév alapból rejtett");
   await properties(archiveNode.id);
+  await press("ShowName: OFF (fájlnév a doboz fölött)"); await save();
+  assert.equal(model(archiveNode.id).showName, true);
+  assert.ok(shownName(), "bekapcsolva látszik a fájlnév");
+  await press("ShowName: ON (fájlnév a doboz fölött)"); await save();
+  assert.equal(model(archiveNode.id).showName, undefined, "kikapcsolva nem tárolódik");
   assert.ok(button("Fájlnév szerkesztése") && button("Megjegyzés szerkesztése") && await findTool("Keret nélkül"));
-  // A fájlnév mindig látszik: nincs elrejtő gomb, és a megjegyzéshez sincs elrejtés / igazítás / NAGYBETŰS gomb.
+  // A megjegyzéshez sincs elrejtés / igazítás / NAGYBETŰS gomb.
   assert.ok(!button("Fájlnév elrejtése") && !button("Text elrejtése") && !button("Balra") && !button("NAGYBETŰS"));
   assert.equal((await findTool("Keret nélkül")).props["aria-pressed"], false);
   await press("Keret nélkül"); await save();
@@ -2149,7 +2163,18 @@ await step("Fájlfeltöltés", async () => {
   // Képnél a megjelenés-módosítók közül csak a Kiemelés maradt; a kép háttér (felület) nélkül jelenik meg.
   const imageSurface = () => prop("class", "node-surface", graphic(animatedNode.id));
   await properties(animatedNode.id);
-  assert.ok(button("Kiemelés") && await findTool("Link hozzáadása"), "the rarer tools sit in the Továbbiak group");
+  assert.ok(button("Kiemelés"));
+  assert.equal(await findTool("Keret vastagsága"), undefined, "a keret vastagsága nem a helyi menüben van");
+  await press("Keret: ki"); await save();
+  await openPropertySheet(animatedNode.id);
+  assert.equal(propertyField("Keret vastagsága (0,5–32)").props.value, "3.2", "a kép keretének alapvastagsága");
+  await setProperty("Keret vastagsága (0,5–32)", "5,5");
+  assert.equal(model(animatedNode.id).frameWidth, 5.5, "tizedesvesszővel is");
+  await setProperty("Keret vastagsága (0,5–32)", "99");
+  assert.equal(model(animatedNode.id).frameWidth, 5.5, "a tartományon kívüli érték nem mentődik");
+  assert.ok(prop("class", "link-add", propertySheet()), "link a Tulajdonságok panelen adható");
+  await properties(animatedNode.id);
+  await press("Keret: be"); await save();
   for (const mode of ["Keret nélkül", "Üres", "Áttetsző"]) assert.equal(await findTool(mode), undefined, "an image has no background mode: " + mode);
   assert.equal(prop("aria-label", "Kép háttérszíne színválasztó", panel()), undefined);
   assert.equal(imageSurface(), undefined);
@@ -2202,8 +2227,10 @@ await step("Beillesztés és link", async () => {
     assert.equal(find(n => n.props.class === "resize-size", box(linkedBox.id)), undefined);
   }
   await properties(linkedBox.id);
+  for (const label of ["Link törlése", "Link hozzáadása", "Link másolása", "Címkék"]) assert.equal(await findTool(label), undefined, "nem a helyi menüben: " + label);
+  await openPropertySheet(linkedBox.id);
   assert.ok(button("Link törlése"), "a linked box offers removing its link");
-  assert.equal(prop("aria-label", "Link hozzáadása", panel()), undefined, "an existing link hides the add button");
+  assert.equal(prop("class", "link-add", propertySheet()), undefined, "an existing link hides the add button");
   const confirmBeforeLink = globalThis.confirm;
   let linkQuestion;
   globalThis.confirm = question => { linkQuestion = question; return true; };
@@ -2211,7 +2238,26 @@ await step("Beillesztés és link", async () => {
   globalThis.confirm = confirmBeforeLink;
   assert.ok(linkQuestion.includes("example.org"), "removing a link asks first");
   assert.equal(model(linkedBox.id).link, undefined);
-  assert.ok(prop("aria-label", "Link hozzáadása", panel()));
+  assert.ok(prop("class", "link-add", propertySheet()));
+  // Betűszín: alapból a dobozhoz illő automatikus szín; a beírt #hexa pontosan megmarad, üresen újra automatikus.
+  const inkField = "Betűszín (#rrggbb)", automatic = propertyField(inkField).props.value;
+  assert.match(automatic, /^#[0-9a-f]{6}$/i, "a jelenlegi szín hexa kódja látszik");
+  await setProperty(inkField, automatic.toUpperCase());
+  assert.equal(model(linkedBox.id).textColor, 1, "a változatlan szín nem rögzíti az automatikusat");
+  await setProperty(inkField, "ABC");
+  assert.equal(model(linkedBox.id).textColor, "#aabbcc", "rövid alak, # nélkül is");
+  assert.equal(propertyField(inkField).props.value, "#aabbcc", "a kézi szín kontraszttól függetlenül marad");
+  await setProperty(inkField, "piros");
+  assert.equal(model(linkedBox.id).textColor, "#aabbcc", "érvénytelen bevitel nem mentődik");
+  await setProperty(inkField, "");
+  assert.equal(model(linkedBox.id).textColor, 1, "üresen: automatikus");
+  // Címke a panelen; az Esc a panelt zárja, a doboz kijelölve marad.
+  const tagInput = propertyField("Új címke");
+  tagInput.props.onInput({target: {value: "#Fontos "}}); await tick(); await save();
+  assert.deepEqual(model(linkedBox.id).tags, ["fontos"]);
+  toggle("Escape", true); await tick();
+  assert.equal(propertySheet(), undefined, "Esc: a panel bezárul");
+  await properties(linkedBox.id);
   listeners.keydown({key: "Delete"}); await tick(); await save();
   assert.ok(!model(linkedBox.id));
 });
@@ -2263,10 +2309,19 @@ await step("Dupla kattintás és helyi menü", async () => {
   const beforeCreatingWorksheet = sheet.nodes.length;
   let openedWorksheet;
   location.assign = target => { openedWorksheet = target; };
+  // A vászon menüje: a Ping a kattintás túloldalán, külön; új munkalap és mappa a vászon panelén, fájl külön gombbal.
+  const opposite = prop("class", "quick-tools-opposite");
+  assert.ok(opposite && find(n => n.tag === "button" && n.props["aria-label"] === "Ping", opposite), "a Ping külön áll");
+  assert.ok(button("Új fájl létrehozása"));
+  for (const label of ["Új munkalap", "Új mappa", "A mappa fájljai a vászonra"]) assert.equal(button(label), undefined, "nincs a vászonmenüben: " + label);
+  toggle("Escape", true); await tick();
+  canvasToggle().props.onClick(); await tick();
+  assert.ok(find(n => n.tag === "button" && text(n) === "Új mappa", canvasPanel()));
   await press("Új munkalap");
   assert.equal(openedWorksheet, "/test/?page=jegyzet");
   assert.equal(sheet.nodes.length, beforeCreatingWorksheet);
   assert.deepEqual(titleActions, []);
+  if (canvasPanel()) { canvasToggle().props.onClick(); await tick(); }
   delete location.assign;
   delete window.prompt;
   delete root.querySelector;

@@ -126,14 +126,17 @@ Alap doboz; ha belehúznak valamit, konténer lesz (`has-children`).
 háttér: kitöltött / Free / Üres / Áttetsző, vászonszín a paletta 0. színével; automatikus keretszín; árnyék kiemeléskor; animáció
 (pulse, blink, rock, hop); cím lehet a dobozon kívül; szöveg elrejthető vagy automatikusan méretezett;
 linkes doboznál szaggatott keret és hivatkozásjel (új helye: alul középen).
-Olvasható szöveg: ha a beállított szövegszín kontrasztja a felülettel (kitöltött, áttetsző vagy vászonszínű háttér; a
-kitöltés a vászon fölött, a téma átlátszatlanságával) 3 alatt van, kirajzoláskor a téma tintájának jobban olvasható
-változata jön (`Rendering.swift labelInk`, `editor.js boxInk`); a tárolt szín nem változik.
+Betűszín (2026-12-17): alapból automatikus (`textColor` a paletta 1-es színe). Ha a téma tintájának kontrasztja a doboz
+látott felületével (a kitöltés a konténer vagy a vászon fölött, a téma átlátszatlanságával; keret nélkül az alatta lévő
+felület) 4,5 alatt van, a tinta jobban olvasható változata jön – sima dobozon, fájldobozon (a kép kivételével) és
+grafikonon is. A kézzel megadott `#rrggbb` pontosan úgy jelenik meg, ahogy megadták. A palettából választott szín (régi
+lapok) 3 alatti kontrasztnál cserélődik. Kód: `Rendering.swift labelInk`, `editor.js boxInk`; a tárolt szín nem változik.
+A betűszín a Tulajdonságok panelen írható át, a helyi menüben nincs gombja.
 
 **Döntések:**
 - **A Cím megszűnik**, csak a Text marad (lásd: Text képesség). A külön cím egysoros, nem formázható, és a kettő együtt nehézkes.
 - **Link hozzáadása:** a link mező csak akkor látszik a panelen, ha már van link. A linket kapható objektum
-  a helyi menüből vagy a panel felirat nélküli Link gombjával kapja meg. Hozzáadáskor rögtön meg kell
+  a Tulajdonságok panel „+ link” gombjával (vagy a `/link` paranccsal) kapja meg. Hozzáadáskor rögtön meg kell
   adni a link fajtáját: másik munkalap, .web mappa vagy külső cím.
 
 **Nyitott:** konténernek legyen-e saját megjelenése.
@@ -254,7 +257,7 @@ Importált szöveges fájl: minden nem bináris fájl (UTF-8, NUL bájt nélkül
 8. **Színek és keret:** a tartalom szövegszíne a doboz szövegszíne (`textColor`, alapból a paletta 1-es színe), a háttér a doboz
    kitöltése (`fill`, alapból a paletta 2-es színe), így a világos/sötét mód követi a témát. A Megjelenés panelen a háttérmódok
    (Free, Üres, Áttetsző; vászonszín: a paletta 0. színe) mellett külön kapcsolható a keret (`frame: false` = keret nélkül), bármelyik móddal együtt.
-   A táblázat (`table`) szövegszíne is itt állítható; a táblázat szerkesztési módja (képletsor, fejlécek, kijelölés) a doboz
+   A szövegszín a Tulajdonságok panelen állítható; a táblázat szerkesztési módja (képletsor, fejlécek, kijelölés) a doboz
    hátteréből és szövegszínéből kevert színeket használ (`--tn-paper`, `Public/app.css`).
 
 ### chart (grafikon)
@@ -303,8 +306,8 @@ Minden sima doboznak (`box`) lehet neve: `name` mező (Swiftben `Idea.boxName`),
   `Bool`, Swift: `let` / `var` / `ƒ`). Név nélkül (tömbelem) a jel egymagában áll. Kézzel nem szerkeszthető.
 - **Számított érték (`computed`):** szaggatott keret (Swift-forrás számított változója).
 - **Címkék (`tags`, minden doboztípuson):** `#` nélkül, kisbetűvel tárolt lista (legfeljebb 32; betűvel kezdődik, utána
-  betű, szám, `_`, `-`; az érvénytelen betöltéskor kimarad). A vásznon nem látszik; a gyors eszközök „Címkék” gombja
-  szerkeszti, a Log `#címke` jelölése a címkét viselő dobozokat is mutatja.
+  betű, szám, `_`, `-`; az érvénytelen betöltéskor kimarad). A vásznon nem látszik; a Tulajdonságok panelen
+  szerkeszthető, a Log `#címke` jelölése a címkét viselő dobozokat is mutatja.
 - Előnézetes (linkes) dobozon a név tárolható, de nem látszik (ott a link felirata áll a doboz fölött).
 
 ### Struktúra-konténer (doboz-konténer forrásfájlból: .json kétirányú, .swift csak olvasás)
@@ -492,7 +495,7 @@ Minden hangfájl: .mp3, .wav, .ogg, .flac, .m4a, .aac, …
 
 **Döntés:** nincs külön `link` típus; a hivatkozás a `box` (és az `image`) `link` képessége.
 
-- **Hozzáadás:** helyi menüből vagy a panel felirat nélküli Link gombjával; ekkor kell választani a fajtát:
+- **Hozzáadás:** a Tulajdonságok panel „+ link” gombjával; ekkor kell választani a fajtát:
   külső cím, munkalap, .web mappa. A Link csoport csak akkor látszik a panelen, ha már van link.
 - **Döntés – automatikus link:** ha a vágólapon http(s) cím van, vagy http(s) linket húznak a vászonra
   (drag & drop), linkes `box` jön létre a címmel mint külső linkkel. Kijelölt dobozba illesztve sem fűződik a szövegéhez.

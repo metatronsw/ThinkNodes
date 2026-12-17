@@ -406,7 +406,7 @@ private struct McpWorld {
     let second = try #require(current.nodes.first { $0.id != anchor && !$0.isJunction }?.id)
     let styled = try await tool(browser, project: key, token: write, "edit_sheet", ["path": sheetPath,
         "update": [["id": anchor, "font_size": 28, "bold": true, "align": "left", "animation": "hop", "x": 500, "y": -40, "text_color": "#aa0000",
-                    "shape": "hexagon", "tags": ["vazlat"]], ["id": second, "sheet": key + "/" + key]],
+                    "shape": "hexagon", "tags": ["vazlat"]], ["id": second, "sheet": key + "/" + key, "text_color": "auto", "frame_width": 4]],
         "update_links": [["from": anchor, "to": second, "style": "dashed", "thickness": 2, "label": "gyenge", "label_position": "flat", "arrow": "both", "animated": true]],
         "sheet": ["description": "Átírt leírás", "background": "#101820", "theme": "liquid glass", "palette": "Aurora"]])
     verify(styled["updated"] as? Int == 4)
@@ -417,6 +417,12 @@ private struct McpWorld {
     // Linkes doboz: a rendszerben „előnézet” típus, de az AI-tól a szövege marad látható.
     let linked = try #require(current.nodes.first { $0.id == second })
     verify(linked.link?.kind == .sheet && linked.type == "preview" && linked.staticPreview == true)
+    verify(linked.textColor == "@1" && linked.frameWidth == 4 && linked.hasFrame)
+    // Fájldoboz nélkül nincs fájlnév, kép vagy előnézet nélkül nincs állítható keret.
+    for (field, value) in [("show_name", true as Any), ("frame", true), ("frame_width", 4)] {
+        let refused = try await tool(browser, project: key, token: write, "edit_sheet", ["path": sheetPath, "update": [["id": anchor, field: value]]])
+        verify((refused["error"] as? String)?.contains("`" + field + "`") == true)
+    }
     let line = try #require(current.edges.first { $0.source == anchor && $0.target.node == second })
     verify(line.appearance == .dashed && line.size == 2 && line.label == "gyenge" && line.startArrow == true && line.animated == true)
     verify(line.labelFlat == true && line.labelInLine == nil)
