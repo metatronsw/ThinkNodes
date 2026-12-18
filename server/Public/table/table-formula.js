@@ -7,6 +7,35 @@ export const aliases = {"SZUM": "SUM", "ÁTLAG": "AVERAGE", "DARAB": "COUNT", "K
 export const functions = new Set(["SUM", "AVERAGE", "MIN", "MAX", "COUNT", "ROUND", "IF"]);
 const errorCodes = ["#DIV/0!", "#REF!", "#VALUE!", "#NAME?", "#N/A", "#NUM!", "#CIRC!", "#NULL!"];
 
+// Beírt képlet kiegészítése elfogadáskor (Enter, Tab, kattintás máshová), ahogy a táblázatkezelők:
+// - csak egy tartomány (`=A1:B2`, `=B:B`): összeg lesz belőle, `=SUM(A1:B2)` (Numbers: „=” után kijelölt tartomány);
+// - a hiányzó záró zárójelek a végére kerülnek (Excel, LibreOffice: `=SUM(A1:B2` → `=SUM(A1:B2)`, `=ROUND(SUM(A1:A3`
+//   → `=ROUND(SUM(A1:A3))`). Az idézőjeles szövegben és a '…' táblanévben lévő zárójel nem számít.
+// A felesleges záró zárójelhez nem nyúl (az hibás képlet marad, mint máshol). 2026-12-18.
+const lonelyRange = /^(\$?[A-Z]{1,3}\$?[0-9]+:\$?[A-Z]{1,3}\$?[0-9]+|\$?[A-Z]{1,3}:\$?[A-Z]{1,3}|\$?[0-9]+:\$?[0-9]+)$/i;
+export function completeFormula(text) {
+  if (typeof text !== "string" || !text.startsWith("=") || text.length < 2) return text;
+  const body = text.slice(1).trim();
+  if (lonelyRange.test(body)) return "=SUM(" + body.toUpperCase() + ")";
+  let depth = 0, quote = null;
+  for (const ch of body) {
+    if (quote) { if (ch === quote) quote = null; continue; }
+    if (ch === '"' || ch === "'") quote = ch;
+    else if (ch === "(") depth++;
+    else if (ch === ")" && depth > 0) depth--;
+  }
+  return quote || depth === 0 ? text : text.trimEnd() + ")".repeat(depth);
+}
+
+// Képlet végén álló függvénynév (operátor, nyitó zárójel vagy elválasztó után), pl. `=SUM`, `=2*átlag`: kijelöléskor
+// a nyitó zárójel magától kerül mögé (`=SUM(A1:B2`), elfogadáskor a záró is (completeFormula).
+export function trailingFunction(text) {
+  const found = /(^=|[+\-*/^&(;,<>=])\s*([\p{L}][\p{L}\p{N}_.]*)$/u.exec(text);
+  if (!found) return null;
+  const name = found[2].toUpperCase();
+  return functions.has(name) || aliases[name] ? found[2] : null;
+}
+
 export class FormulaSyntaxError extends Error {}
 const fail = () => { throw new FormulaSyntaxError("Hibás képlet."); };
 

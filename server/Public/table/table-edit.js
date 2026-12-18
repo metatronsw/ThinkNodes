@@ -3,7 +3,7 @@
 
 import {cellName, columnName, limits, parseAddress, setCell, styleIndex, styleOf} from "./table-document.js";
 import {display, parseInput, precise} from "./table-format.js";
-import {move, shift} from "./table-formula.js";
+import {completeFormula, move, shift, trailingFunction} from "./table-formula.js";
 import {recalculate} from "./table-engine.js";
 import {copySelection, parseTSV} from "./table-clipboard.js";
 
@@ -104,34 +104,112 @@ export class TableEditor {
 
   startDraft(text = null) {
     this.draft = text ?? this.rawText(this.activeName);
+    // Beírás (gépeléssel indult) vagy szerkesztés (F2, dupla kattintás, Enter): beírásnál a nyilak képletben hivatkozást
+    // szúrnak be, szerkesztésnél a kurzort mozgatják; F2 vált a kettő között (Excel: Beírás / Szerkesztés mód).
+    this.draftMode = text == null ? "edit" : "enter";
+    this.pointRef = null; this.pointSpan = null;
     // Változatlan vázlat (F2 / dupla kattintás, majd Enter) nem írja felül a cellát: így a 15 jegyen túli pontosság
     // és a beírt alak sem vész el (audit, 2026-11-24).
     this.draftOriginal = text == null ? this.draft : null;
     this.touch();
   }
 
-  setDraft(text) { this.draft = text; this.touch(); }
+  // Gépelés: a rámutatás véget ér (a következő kattintás / nyíl a kurzor helyéről dönt).
+  setDraft(text) { this.draft = text; this.pointSpan = null; this.pointRef = null; this.touch(); }
 
   cancelDraft() { this.draft = null; this.touch(); }
 
-  // Képletírás közben kattintott cella hivatkozásként a képletbe kerül.
+  // Képletírás közben kattintott cella hivatkozásként a képletbe kerül: a `pointSpan` helyére (beginPoint, pointByKey),
+  // ennek híján a végére (a végén álló hivatkozás helyére). Függvénynév után a nyitó zárójel magától jön.
   insertReference(r, c, r1 = r, c1 = c) {
     if (this.plain || this.draft == null || !this.draft.startsWith("=")) return false;
     const ref = cellName(Math.min(r, r1), Math.min(c, c1)) + (r1 !== r || c1 !== c ? ":" + cellName(Math.max(r, r1), Math.max(c, c1)) : "");
-    this.draft = this.draft.replace(/\$?[A-Z]{1,3}\$?\d+(:\$?[A-Z]{1,3}\$?\d+)?$/i, "") + ref;
+    let span = this.pointSpan;
+    if (!span) {
+      const end = this.draft.length, last = /\$?[A-Z]{1,3}\$?\d+(:\$?[A-Z]{1,3}\$?\d+)?$/i.exec(this.draft);
+      span = {from: last ? last.index : end, to: end};
+    }
+    let head = this.draft.slice(0, span.from);
+    if (span.from === span.to && trailingFunction(head)) head = head.trimEnd() + "(";
+    this.draft = head + ref + this.draft.slice(span.to);
+    this.pointSpan = {from: head.length, to: head.length + ref.length};
+    // A kurzor a beszúrt hivatkozás mögé (a nézet a következő rajzoláskor állítja be).
+    this.caretPending = head.length + ref.length;
+    // A legutóbb rámutatott hivatkozás (r, c a kiinduló sarok, r1, c1 a mozgó): a nyíl innen lép tovább.
+    this.pointRef = {r, c, r1, c1, text: ref};
     this.touch();
     return true;
   }
 
+  // Egérrel rámutatás képletírás közben, a kurzor (`caret`) helyétől függően (Excel, Google Táblázatok, LibreOffice):
+  // - a kurzor egy hivatkozáson áll vagy közvetlenül mögötte: a kijelölés azt cseréli (=SUM(A1:B2) → =SUM(C1:C5));
+  // - operátor, nyitó zárójel, elválasztó vagy függvénynév után: új hivatkozás a kurzor helyére;
+  // - a kurzor előtt csak záró zárójel áll egy hivatkozás után (=SUM(A1:B2)| – így nyílik meg a meglévő képlet): az a
+  //   hivatkozás cserélődik, vagyis a kijelölés lesz a képlet új adattartománya;
+  // - különben nincs rámutatás (a kattintás elfogadja a képletet és kijelöl, mint eddig).
+  // Idézőjeles szövegben nem keres hivatkozást.
+  pointSpanAt(caret) {
+    const text = this.draft;
+    if (this.plain || text == null || !text.startsWith("=")) return null;
+    caret = clamp(caret ?? text.length, 1, text.length);
+    const quoted = new Array(text.length).fill(false);
+    for (let i = 0, quote = null; i < text.length; i++) {
+      if (quote) { quoted[i] = true; if (text[i] === quote) quote = null; }
+      else if (text[i] === '"' || text[i] === "'") { quote = text[i]; quoted[i] = true; }
+    }
+    const refs = [];
+    for (const m of text.matchAll(/\$?[A-Z]{1,3}\$?\d+(?::\$?[A-Z]{1,3}\$?\d+)?/gi)) {
+      const from = m.index, to = from + m[0].length, before = text[from - 1], after = text[to];
+      if (quoted[from] || (before && /[\p{L}\p{N}_.$!]/u.test(before)) || (after && /[\p{L}\p{N}_(]/u.test(after))) continue;
+      refs.push({from, to});
+    }
+    const inside = refs.find(ref => ref.from <= caret && caret <= ref.to);
+    if (inside) return inside;
+    const head = text.slice(0, caret);
+    if (text[caret] !== "(" && (/[=+\-*/^&(;,<>:]\s*$/.test(head) || trailingFunction(head.trimEnd()))) return {from: caret, to: caret};
+    const behind = refs.filter(ref => ref.to <= caret && /^[\s)]*$/.test(text.slice(ref.to, caret))).at(-1);
+    return behind ?? null;
+  }
+
+  // Egérrel rámutatás kezdete (a cella lenyomásakor): igaz, ha a kattintás hivatkozás lesz.
+  beginPoint(caret) {
+    const span = this.pointSpanAt(caret);
+    if (!span) return false;
+    this.pointSpan = span;
+    return true;
+  }
+
   // Képletírás közben a vezérlő eldönti, hogy egy kattintás hivatkozás-beszúrás legyen-e: igen, ha a képlet
-  // operátorra, nyitó zárójelre, elválasztóra vagy már egy hivatkozásra végződik.
+  // operátorra, nyitó zárójelre, elválasztóra, függvénynévre (`=SUM`) vagy már egy hivatkozásra végződik.
   get pointing() {
-    return !this.plain && this.draft != null && this.draft.startsWith("=") && /([=+\-*/^&(;,<>:]|\$?[A-Z]{1,3}\$?\d+)$/i.test(this.draft.trimEnd());
+    if (this.plain || this.draft == null || !this.draft.startsWith("=")) return false;
+    const text = this.draft.trimEnd();
+    return /([=+\-*/^&(;,<>:]|\$?[A-Z]{1,3}\$?\d+)$/i.test(text) || !!trailingFunction(text);
+  }
+
+  // Nyíl képletírás közben (Excel „Rámutatás”): ha a képlet operátorra, nyitó zárójelre, elválasztóra vagy függvénynévre
+  // végződik, vagy az utolsó hivatkozás rámutatással került be, a nyíl hivatkozást szúr be / léptet, Shift+nyíl
+  // tartományt nyit. A kiindulás az aktív cella; a táblázat széle nem bővül. Ha a kurzor nem a szöveg végén áll, vagy a
+  // vázlat szerkesztésként (F2, dupla kattintás) indult, a nyíl a kurzort mozgatja.
+  pointByKey(dr, dc, extend = false, caretAtEnd = true) {
+    if (this.plain || this.draft == null || !this.draft.startsWith("=") || this.draftMode !== "enter" || !caretAtEnd) return false;
+    const text = this.draft.trimEnd(), last = this.pointRef;
+    const continuing = last && text.toUpperCase().endsWith(last.text.toUpperCase());
+    if (!continuing && !/[=+\-*/^&(;,<>:]$/.test(text) && !trailingFunction(text)) return false;
+    const clampR = r => clamp(r, 0, this.doc.size.rows - 1), clampC = c => clamp(c, 0, this.doc.size.cols - 1);
+    if (!continuing) {
+      const r = clampR(this.active.r + dr), c = clampC(this.active.c + dc);
+      this.pointSpan = {from: this.draft.length, to: this.draft.length};
+      return this.insertReference(r, c);
+    }
+    const r1 = clampR(last.r1 + dr), c1 = clampC(last.c1 + dc);
+    return extend ? this.insertReference(last.r, last.c, r1, c1) : this.insertReference(r1, c1);
   }
 
   commitDraft() {
     if (this.draft == null) return false;
-    const text = this.draft;
+    // Képletnél a hiányzó záró zárójel és a magában álló tartomány összege (completeFormula).
+    const text = this.plain ? this.draft : completeFormula(this.draft);
     this.draft = null;
     if (text === this.draftOriginal) { this.touch(); return true; }
     this.setInput(this.activeName, text);
@@ -229,6 +307,24 @@ export class TableEditor {
       setCell(this.doc, name, cell);
     }
     this.changed([]);
+  }
+
+  // A keret vonala (vastagság, stílus, szín): a következő keret ezt kapja, és a kijelölés meglévő keretei is átállnak
+  // (így lehet utólag vastagítani vagy átszínezni a rácsot). Igaz, ha a táblázat változott.
+  setBorderLine(change) {
+    this.borderLine = {w: 1, color: "#000000", style: "solid", ...this.borderLine, ...change};
+    const names = this.plain ? [] : [...this.selectedNames()].filter(name => Object.keys(styleOf(this.doc, this.doc.cells[name]).border ?? {}).length);
+    if (!names.length) { this.touch(); return false; }
+    this.commitDraft();
+    this.record();
+    for (const name of names) {
+      const cell = {...this.doc.cells[name]}, style = {...styleOf(this.doc, cell)};
+      style.border = Object.fromEntries(Object.entries(style.border).map(([side, line]) => [side, {...line, ...change}]));
+      cell.s = styleIndex(this.doc, style);
+      setCell(this.doc, name, cell);
+    }
+    this.changed([]);
+    return true;
   }
 
   // Σ: több cellánál oszloponként SUM a kijelölés alá; egy cellánál a fölötte lévő összefüggő számok összege.
@@ -437,6 +533,13 @@ export class TableEditor {
       // Enter: elfogadja a beírást, a cella kijelölve marad (nem ugrik a következőre). Tovább a nyilakkal / Tabbal.
       if (key === "Enter" && !event.altKey) { this.commitDraft(); return true; }
       if (key === "Tab") { this.commitDraft(); this.moveBy(0, shiftKey ? -1 : 1); return true; }
+      if (key === "F2") { this.draftMode = this.draftMode === "enter" ? "edit" : "enter"; this.pointRef = null; this.touch(); return true; }
+      const pointArrows = !ctrl && !event.altKey && {ArrowUp: [-1, 0], ArrowDown: [1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1]}[key];
+      if (pointArrows) {
+        const field = event.target, value = typeof field?.value === "string" ? field.value : null;
+        const caretAtEnd = value == null || field.selectionStart == null || (field.selectionStart === value.length && field.selectionEnd === value.length);
+        if (this.pointByKey(...pointArrows, shiftKey, caretAtEnd)) return true;
+      }
       return false;  // a szövegmező kezeli
     }
     if (ctrl) {

@@ -212,11 +212,31 @@ ha a saját cellájának nincs (pl. `SUM` pénznemes cellákon pénznem lesz), a
 - Mozgás: nyilak, Tab / Shift+Tab, Home / End, Ctrl+nyíl. Enter (vagy F2) a kijelölt cellán szerkesztést indít; szerkesztés közben Enter elfogad, és a cella kijelölve marad (2026-11-24 óta nem lép a következő sorra).
 - Beírás: gépeléskor a cella tartalma lecserélődik, F2 vagy dupla kattintás a meglévőt szerkeszti, Delete törli, Esc elveti a változást.
 - Képlet írásakor egy cellára kattintva vagy a nyilakkal a hivatkozás beszúródik, és a hivatkozott tartomány színes keretet kap.
+  Nyíllal (2026-12-18, `table-edit.js pointByKey`, Excel Beírás / Rámutatás mód): ha a képlet `=`, operátor, nyitó zárójel,
+  elválasztó vagy függvénynév után áll, a nyíl az aktív cellától indulva hivatkozást szúr be, a további nyilak léptetik,
+  a Shift + nyíl tartományt nyit; a táblázat széle nem bővül. Ha a kurzor nem a szöveg végén van, vagy a cella
+  szerkesztésként nyílt (F2, dupla kattintás, képletsor), a nyíl a kurzort mozgatja; F2 vált a kettő között.
+  Egérrel a kurzor helye dönt (2026-12-18, `pointSpanAt`): ha a kurzor egy hivatkozáson vagy közvetlenül mögötte áll, a
+  kijelölés azt cseréli; operátor / nyitó zárójel / elválasztó / függvénynév után új hivatkozás kerül a kurzorhoz; ha
+  előtte csak záró zárójel van egy hivatkozás után (a dupla kattintással megnyitott `=SUM(A1:B2)`), az a hivatkozás
+  cserélődik – a kijelölés lesz az új adattartomány, a szerkesztés nem zárul le. Máskor a kattintás elfogadja a képletet.
+- Képlet kiegészítése elfogadáskor (2026-12-18, `table-formula.js completeFormula`, a táblázatkezelők szokása szerint):
+  - csak egy tartományból (`=` után kijelölve vagy beírva: `=A1:B2`, `=B:B`) összeg lesz: `=SUM(A1:B2)` (Numbers);
+  - a hiányzó záró zárójelek a végére kerülnek: `=SUM(A1:B2` → `=SUM(A1:B2)` (Excel, LibreOffice);
+  - függvénynév után (`=SUM`, `=átlag`) kijelöléskor a nyitó zárójel magától kerül a hivatkozás elé (`trailingFunction`).
 - Formázás: Ctrl+B / I / U. Az áthúzásnak és a színeknek nincs gyorsbillentyűje, ezek a panelen és a lebegő eszközsoron érhetők el.
 - Vágólap:
   - **Másolás:** TSV és HTML formában is, így Excelbe és Numbersbe is beilleszthető.
   - **Beillesztés:** TSV vagy HTML-táblázat a kijelölt bal felső cellától. A beillesztett képletek relatív hivatkozásai az új helyhez igazodnak.
 - Sor/oszlop: helyi menüből beszúrás, törlés, oszlopszélesség húzással.
+- Cellás helyi menü (2026-12-18, `editor.js` `cellMenu`, `table-view.js` `contextMenu` / `copyCells` / `pasteCells`): szerkesztés
+  közben jobb kattintás cellán, sor- vagy oszlopfejlécen; a vászon menüjének gombsoraival (`toolsFrame`, soronként ≤ 6).
+  Sorok: vágólap + visszavonás; színek + B/I/U/S; igazítás, számformátum, tizedes ±, Σ, formázás törlése; keret (szín, hová,
+  vastagság, stílus – `TableEditor.setBorderLine` a kijelölés meglévő keretét is átállítja); sorok és oszlopok. Túloldalt:
+  szerkesztés vége. A formázó gombok után nyitva marad, Esc csak a menüt zárja. A kijelölésen belüli jobb kattintás a
+  kijelölést megtartja (fejlécen csak a teljes sor / oszlop kijelölését). A menü Beillesztése a rendszer vágólapjáról
+  olvas (engedélyt kérhet); a saját másolás képleteit és formázását a legutóbbi másolatból adja vissza. CSV-n csak a
+  vágólap, a visszavonás és a sorok / oszlopok. Próba: `Tests/Perf/chrome-tablamenu.mjs`.
 - Visszavonás: szerkesztési módban saját visszavonási verem a cellaműveletekhez. Kilépés után a táblázat a munkalap visszavonásában egy lépésnek számít.
 
 **Lebegő eszközsor** (a doboz fölött, szerkesztési módban): B, I, U, áthúzás, betűszín, cellaszín, igazítás (3 gomb),

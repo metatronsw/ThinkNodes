@@ -14,6 +14,9 @@
 - **Visszavonás:** a fejléc Visszavonás / Újra gombja és a Cmd + Z / Cmd + Shift + Z táblázat szerkesztése közben a táblázat lépéseire hat.
 - **„Tartalom a dobozhoz” táblázat:** szerkesztés közben a nagyítás rögzül, a doboz élőben a táblázattal nő és zsugorodik (a betűméret nem változik, a fogott él a mutató alatt marad, kilépéskor nincs ugrás); kívülről jött változásnál is a nagyítás marad (a 2026-12-08-i „a szélesség marad” szabály helyett). A sorszámok a soraik mellett állnak.
 - **Aláhúzás:** a cellaszöveg aláhúzása a nyugalmi képen és a szerkesztőben ugyanott, a betűszárakat nem kerüli ki.
+- **Képletírás:** „=” után kijelölt tartományból Enterre `=SUM(…)` lesz; a hiányzó záró zárójel magától a végére kerül, függvénynév után kijelöléskor a nyitó is. Nyíllal is lehet hivatkozni (Shift + nyíl: tartomány, F2 vált a kurzormozgatásra).
+- **Meglévő képlet egérrel:** dupla kattintással megnyitott képletben az egérrel kijelölt cellák a kurzornál álló (a végén: az utolsó) hivatkozást cserélik, a szerkesztés nem zárul le.
+- **Cellás helyi menü:** szerkesztés közben jobb kattintás a cellán, sor- vagy oszlopfejlécen: kivágás / másolás / beillesztés, tartalom törlése, visszavonás; cellaszín, betűszín, félkövér, dőlt, aláhúzott, áthúzott; igazítás, számformátum, tizedesjegyek, Σ, formázás törlése; keret (szín, hová, vastagság, stílus – a vastagság a meglévő keretet is átállítja); sor és oszlop beszúrása, törlése.
 
 ## 2026-12-18 – Felugró panelek, Files panel, lapszám, képpéldányok
 

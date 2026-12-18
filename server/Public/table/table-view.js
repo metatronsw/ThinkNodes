@@ -164,7 +164,7 @@ function referencedRanges(draft, doc) {
   } catch { return []; }
 }
 
-const numberFormats = [
+export const numberFormats = [
   ["general", "Általános", null],
   ["number", "Szám", {kind: "number", dec: 2, group: true}],
   ["ft", "Pénznem (Ft)", {kind: "currency", dec: 0, symbol: "Ft"}],
@@ -177,14 +177,14 @@ const numberFormats = [
   ["text", "Szöveg", {kind: "text"}],
 ];
 
-function formatKey(fmt) {
+export function formatKey(fmt) {
   if (!fmt || fmt.kind === "general") return "general";
   if (fmt.kind === "currency") return fmt.symbol === "€" ? "eur" : "ft";
   if (fmt.kind === "date") return fmt.pattern === "HH:mm" ? "time" : fmt.pattern?.includes("HH") ? "datetime" : "date";
   return fmt.kind;
 }
 
-const borderModes = [
+export const borderModes = [
   ["all", "Minden rács"], ["outer", "Külső keret"], ["top", "Felül"], ["bottom", "Alul"], ["left", "Balra"], ["right", "Jobbra"],
   ["innerH", "Belső vízszintes"], ["innerV", "Belső függőleges"], ["none", "Keret törlése"],
 ];
@@ -216,13 +216,13 @@ export function tableToolbar(h, edit, {compact = false, icon = null} = {}) {
       onChange: e => { if (e.target.value) edit.border(e.target.value, {...edit.borderLine}); e.target.value = ""; }},
       [h("option", {value: ""}, "Keret…"), ...borderModes.map(([key, label]) => h("option", {value: key}, label))]),
     h("select", {class: "tn-select", "aria-label": "Keret vastagsága", title: "Keret vastagsága", value: String(edit.borderLine.w),
-      onChange: e => { edit.borderLine.w = Number(e.target.value); edit.touch(); }},
+      onChange: e => edit.setBorderLine({w: Number(e.target.value)})},
       [["1", "Vékony"], ["2", "Közepes"], ["3", "Vastag"]].map(([v, label]) => h("option", {value: v}, label))),
     h("select", {class: "tn-select", "aria-label": "Keret stílusa", title: "Keret stílusa", value: edit.borderLine.style,
-      onChange: e => { edit.borderLine.style = e.target.value; edit.touch(); }},
+      onChange: e => edit.setBorderLine({style: e.target.value})},
       [["solid", "Folytonos"], ["dashed", "Szaggatott"], ["dotted", "Pontozott"], ["double", "Dupla"]].map(([v, label]) => h("option", {value: v}, label))),
     h("label", {class: "tn-color", title: "Keret színe"}, ["▢", h("input", {type: "color", "aria-label": "Keret színe", value: edit.borderLine.color,
-      onChange: e => { edit.borderLine.color = e.target.value; edit.touch(); }})]),
+      onChange: e => edit.setBorderLine({color: e.target.value})})]),
     tool("Σ", "Összegzés", () => edit.autoSum()),
     tool("+sor", "Sor beszúrása fölé", () => edit.insertRows(true)),
     tool("−sor", "Sor törlése", () => edit.deleteRows()),
@@ -242,7 +242,10 @@ const windowAbove = 480, windowBelow = 640, windowStep = 320;
 // `onScroll(el)`: a rács görgetésekor hívódik (a görgetési helyzet megosztásához).
 // `fontSize`: a doboz betűmérete (legkisebb sormagasság); `fitted`: „Tartalom a dobozhoz” (nincs görgetés); `wheel(event, el)`:
 // görgő a saját görgetésű rácson (a vászon nagyításával, editor.js); `grow(axis, phase)`: a sor / oszlop fogó húzása.
-export function renderTableEditor(h, edit, {onExit = () => {}, focusGrid = false, onScroll = null, fontSize = 0, fitted = false, wheel = null, grow = null} = {}) {
+// `contextMenu(event)`: jobb kattintás cellán, sor- vagy oszlopfejlécen (a kattintott cella / sor / oszlop kijelölődik, ha
+// nincs a kijelölésben), a cellás helyi menü megnyitása (editor.js cellMenu). A cellában szerkesztett szövegen a böngésző
+// saját szövegmenüje marad.
+export function renderTableEditor(h, edit, {onExit = () => {}, focusGrid = false, onScroll = null, fontSize = 0, fitted = false, wheel = null, grow = null, contextMenu = null} = {}) {
   const doc = edit.doc, sel = edit.sel, draft = edit.draft, least = leastRowHeight(fontSize), own = ownScroll && !fitted;
   const narrowest = narrowestColumn(fontSize || 13), leastCell = leastRowHeight(13);
   const rowHeight = (doc, r) => rowHeightOf(doc, r, least);
@@ -261,19 +264,47 @@ export function renderTableEditor(h, edit, {onExit = () => {}, focusGrid = false
   for (let r = last; r < doc.size.rows; r++) rest += rowHeight(doc, r);
 
   let dragging = false;
+  // A szerkesztett szöveg kurzora (a cella beviteli mezője vagy a képletsor, amelyiken a fókusz van).
+  const caretOf = () => {
+    const field = document.activeElement;
+    return field?.matches?.(".tn-cell-input, .tn-formula") && field.selectionStart != null ? field.selectionStart : edit.draft?.length ?? 0;
+  };
+  // Rámutatás után a kurzor a beszúrt hivatkozás mögé kerül (a szöveg közepén is), a fókuszban lévő mezőben.
+  const placeCaret = ({el}) => {
+    if (edit.caretPending == null || el.ownerDocument.activeElement !== el) return;
+    const at = Math.min(edit.caretPending, el.value.length);
+    edit.caretPending = null;
+    el.setSelectionRange(at, at);
+  };
   const pressCell = (event, r, c) => {
     event.stopPropagation();
     if (event.button !== 0) return;
     // A billentyűzet a táblázathoz menjen (a panel gombjáról vagy a vászonról idekattintva is).
     if (edit.draft == null) focusSink(event.currentTarget);
-    if (edit.pointing) { event.preventDefault(); edit.insertReference(r, c); edit.pointStart = {r, c}; return; }
+    // Képletírás közben a kurzor helyétől függ, hogy a kattintás / húzás hivatkozás lesz-e (TableEditor.pointSpanAt):
+    // a meglévő képletben a kijelölés a kurzornál álló (vagy az utolsó) hivatkozást cseréli.
+    if (edit.draft != null && edit.beginPoint(caretOf())) { event.preventDefault(); edit.insertReference(r, c); edit.pointStart = {r, c}; return; }
+    edit.pointStart = null;
     edit.select(r, c, event.shiftKey);
     dragging = true;
     edit.dragging = true;
   };
+  // Fejlécen a jobb kattintás csak akkor tartja meg a kijelölést, ha az a teljes sort / oszlopot fogja át (Excel).
+  const wholeRow = r => r >= sel.r0 && r <= sel.r1 && sel.c0 === 0 && sel.c1 === doc.size.cols - 1;
+  const wholeColumn = c => c >= sel.c0 && c <= sel.c1 && sel.r0 === 0 && sel.r1 === doc.size.rows - 1;
+  const openMenu = (event, r, c) => {
+    event.stopPropagation();
+    if (!contextMenu || event.target.matches?.(".tn-cell-input, .tn-formula")) return;
+    event.preventDefault();
+    if (edit.draft != null) edit.commitDraft();
+    const s = edit.sel, inside = r == null ? wholeColumn(c) : c == null ? wholeRow(r) : r >= s.r0 && r <= s.r1 && c >= s.c0 && c <= s.c1;
+    if (!inside) { if (r == null) edit.selectColumn(c); else if (c == null) edit.selectRow(r); else edit.select(r, c); }
+    focusSink(event.currentTarget);
+    contextMenu(event);
+  };
   const enterCell = (event, r, c) => {
     if (!(event.buttons & 1)) { edit.dragging = false; return; }
-    if (edit.pointStart && edit.pointing) { edit.insertReference(edit.pointStart.r, edit.pointStart.c, r, c); return; }
+    if (edit.pointStart && edit.pointSpan) { edit.insertReference(edit.pointStart.r, edit.pointStart.c, r, c); return; }
     if (edit.dragging) edit.select(r, c, true);
   };
 
@@ -306,6 +337,7 @@ export function renderTableEditor(h, edit, {onExit = () => {}, focusGrid = false
 
   const cellInput = row => lineField(h, {class: "tn-cell-input", style: {"--tn-row": rowHeight(doc, row) + "px"}, value: draft, spellcheck: false, "aria-label": "Cella " + edit.activeName,
     onVnodeMounted: ({el}) => { el.focus({preventScroll: true}); el.setSelectionRange?.(el.value.length, el.value.length); },
+    onVnodeUpdated: placeCaret,
     onInput: e => edit.setDraft(e.target.value), onPointerdown: e => e.stopPropagation()});
 
   // Fejlécek: az oszlopbetűk sora és a sorszámok oszlopa külön sávban áll a görgethető rács mellett (rácselrendezésben),
@@ -320,8 +352,11 @@ export function renderTableEditor(h, edit, {onExit = () => {}, focusGrid = false
         const box = clientRect(e.currentTarget), scale = box.width / (e.currentTarget.offsetWidth || 1) || 1;
         if (e.clientX >= box.right - 6 * scale) { resizeColumn(e, c); return; }
         if (c > 0 && e.clientX <= box.left + 3 * scale) { resizeColumn(e, c - 1); return; }
-        e.stopPropagation(); edit.selectColumn(c, e.shiftKey);
-      }}, [h("div", {class: "tn-col-inner"}, [
+        e.stopPropagation();
+        // Jobb gomb a kijelölt oszlopon: a kijelölés marad (a helyi menü erre vonatkozik).
+        if (e.button === 2 && wholeColumn(c)) return;
+        edit.selectColumn(c, e.shiftKey);
+      }, onContextmenu: e => openMenu(e, null, c)}, [h("div", {class: "tn-col-inner"}, [
         h("span", {class: "tn-col-name"}, columnName(c)), h("span", {class: "tn-resize", title: "Oszlopszélesség"}),
       ])])));
   // A sorszám cellájának széle: a lenyomás melyik sor magasságát fogja (alsó szél: ez a sor, felső szél: az előző), vagy null.
@@ -348,8 +383,10 @@ export function renderTableEditor(h, edit, {onExit = () => {}, focusGrid = false
       onPointerdown: e => {
         const edge = rowEdge(e, r);
         if (edge != null) { dragSize(e, "row", edge); return; }
-        e.stopPropagation(); edit.selectRow(r, e.shiftKey);
-      }}, String(r + 1))]));
+        e.stopPropagation();
+        if (e.button === 2 && wholeRow(r)) return;
+        edit.selectRow(r, e.shiftKey);
+      }, onContextmenu: e => openMenu(e, r, null)}, String(r + 1))]));
     const cells = [];
     for (let c = 0; c < doc.size.cols; c++) {
       const name = cellName(r, c), cell = doc.cells[name], style = styleOf(doc, cell);
@@ -361,7 +398,7 @@ export function renderTableEditor(h, edit, {onExit = () => {}, focusGrid = false
           fixed: cell?.fx != null, ["tn-ref tn-ref-" + (refIndex % 4)]: refIndex >= 0,
         }],
         style: cellStyle(style), title: cell?.fx ? "Rögzített érték (az eredeti képlet: " + cell.fx + ")" : undefined,
-        onPointerdown: e => pressCell(e, r, c), onPointerenter: e => enterCell(e, r, c),
+        onPointerdown: e => pressCell(e, r, c), onPointerenter: e => enterCell(e, r, c), onContextmenu: e => openMenu(e, r, c),
         onDblclick: e => { e.stopPropagation(); edit.select(r, c); edit.startDraft(); },
       }, isActive && draft != null ? [cellInput(r)] : display(cell?.v, style.fmt)));
     }
@@ -376,7 +413,8 @@ export function renderTableEditor(h, edit, {onExit = () => {}, focusGrid = false
   const stop = e => e.stopPropagation();
   return h("div", {class: "tn-table-editor", tabindex: -1, "data-table-editor": "",
     onVnodeMounted: ({el}) => { if (focusGrid && edit.draft == null) focusSink(el); },
-    onPointerdown: stop, onDblclick: stop, onClick: stop, onContextmenu: stop,
+    // A böngésző helyi menüje csak szövegmezőben (cella, képletsor) jelenik meg.
+    onPointerdown: stop, onDblclick: stop, onClick: stop, onContextmenu: e => { e.stopPropagation(); if (!e.target.matches?.("textarea, input")) e.preventDefault(); },
     onKeydown: event => {
       event.stopPropagation();
       if (event.key === "Escape" && edit.draft == null) { event.preventDefault(); onExit(); return; }
@@ -415,6 +453,7 @@ export function renderTableEditor(h, edit, {onExit = () => {}, focusGrid = false
       edit.plain ? null : h("span", {class: "tn-fx"}, "fx"),
       lineField(h, {class: "tn-formula", spellcheck: false, "aria-label": edit.plain ? "Cella tartalma" : "Képletsor", value: draft ?? edit.rawText(edit.activeName),
         onFocus: () => { if (edit.draft == null) edit.startDraft(); },
+        onVnodeUpdated: placeCaret,
         onInput: e => edit.setDraft(e.target.value), onPointerdown: stop}),
     ]),
     edit.problem ? h("p", {class: "tn-problem", role: "alert"}, edit.problem) : null,
@@ -560,10 +599,47 @@ function focusSink(from) {
   if (sink && sink.ownerDocument.activeElement !== sink) sink.focus({preventScroll: true});
 }
 
+// A legutóbb innen másolt tartomány: a helyi menü Beillesztése a rendszer vágólapjáról csak szöveget és HTML-t kap (a saját
+// típust nem), ezért ha a vágólap szövege ezzel egyezik, a képletek és a formázás innen jönnek.
+let lastClip = null;
+
 function writeClip(event, data) {
+  lastClip = data;
   event.clipboardData?.setData("text/plain", data.tsv);
   event.clipboardData?.setData("text/html", data.html);
   try { event.clipboardData?.setData(tableMime, data.json); } catch { /* egyes böngészők nem engedik a saját típust */ }
+}
+
+// Másolás / kivágás a helyi menüből (a rendszer vágólapjára, szöveg és HTML-táblázat).
+export async function copyCells(edit, cut = false) {
+  const data = cut ? edit.cut() : edit.copy();
+  lastClip = data;
+  try {
+    const blob = (text, type) => new Blob([text], {type});
+    await navigator.clipboard.write([new ClipboardItem({"text/plain": blob(data.tsv, "text/plain"), "text/html": blob(data.html, "text/html")})]);
+  } catch {
+    try { await navigator.clipboard.writeText(data.tsv); }
+    catch { edit.problem = "A vágólap nem írható: használd a Ctrl/⌘ + C-t."; edit.touch(); }
+  }
+}
+
+// Beillesztés a helyi menüből: a rendszer vágólapja (a böngésző engedélyt kérhet). Ha nem olvasható, a billentyűt ajánlja.
+export async function pasteCells(edit) {
+  let html = "", text = "";
+  try {
+    if (navigator.clipboard.read) {
+      for (const item of await navigator.clipboard.read()) {
+        if (item.types.includes("text/html")) html = await (await item.getType("text/html")).text();
+        if (item.types.includes("text/plain")) text = await (await item.getType("text/plain")).text();
+      }
+    } else text = await navigator.clipboard.readText();
+  } catch {
+    edit.problem = "A vágólap nem olvasható: használd a Ctrl/⌘ + V-t."; edit.touch();
+    return;
+  }
+  const own = lastClip && lastClip.tsv === text ? lastClip.json : null;
+  try { edit.paste({json: own, rows: !own && html ? parseHTMLTable(html) : null, tsv: text}); }
+  catch (error) { edit.problem = error.message; edit.touch(); }
 }
 
 // Az aktív cella látható maradjon (a görgetőn belül).

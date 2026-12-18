@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
 import {recalculate} from "../../Public/table/table-engine.js";
 import {display, parseInput} from "../../Public/table/table-format.js";
-import {move, shift} from "../../Public/table/table-formula.js";
+import {completeFormula, move, shift, trailingFunction} from "../../Public/table/table-formula.js";
 import {decodeTable, encodeTable, emptyTable, parseAddress, setCell, styleIndex} from "../../Public/table/table-document.js";
 import {TableEditor} from "../../Public/table/table-edit.js";
 import {detectSeparator} from "../../Public/table/table-csv.js";
@@ -110,6 +110,110 @@ check("szerkesztés: beírás, Σ, beszúrás, beillesztés, visszavonás, keret
   assert.ok(saves > 5);
   assert.ok(edit.keydown({key: "ArrowDown"}) && edit.active.r === 1);
   assert.ok(edit.keydown({key: "x"}) && edit.draft === "x");
+});
+
+// Képlet kiegészítése elfogadáskor: magában álló tartományból összeg, a hiányzó záró zárójelek (2026-12-18).
+check("képlet: automatikus SUM és zárójelezés", () => {
+  const cases = [["=A1:B2", "=SUM(A1:B2)"], ["= b2:c3 ", "=SUM(B2:C3)"], ["=$A$1:B$2", "=SUM($A$1:B$2)"], ["=B:B", "=SUM(B:B)"], ["=2:3", "=SUM(2:3)"],
+    ["=A1", "=A1"], ["=SUM(A1:B2", "=SUM(A1:B2)"], ["=ROUND(SUM(A1:A3", "=ROUND(SUM(A1:A3))"], ["=SUM(A1:B2)", "=SUM(A1:B2)"],
+    ["=IF(A1>0;\"(\";B1", "=IF(A1>0;\"(\";B1)"], ["=\"(\"", "=\"(\""], ["=A1+(B1", "=A1+(B1)"], ["=SUM(A1))", "=SUM(A1))"], ["A1:B2", "A1:B2"],
+    ["=A1:B2*2", "=A1:B2*2"]];
+  for (const [input, output] of cases) assert.equal(completeFormula(input), output, input);
+  assert.equal(trailingFunction("=SUM"), "SUM");
+  assert.equal(trailingFunction("=2*átlag"), "átlag");
+  assert.equal(trailingFunction("=A1"), null);
+  assert.equal(trailingFunction("=SUMMA"), null);
+  const doc = emptyTable("T", 4, 3), edit = new TableEditor(doc, {});
+  edit.select(0, 0); edit.startDraft("1"); edit.commitDraft();
+  edit.select(1, 0); edit.startDraft("2"); edit.commitDraft();
+  edit.select(0, 1); edit.startDraft("3"); edit.commitDraft();
+  // „=”, kijelölés, Enter → =SUM(A1:B2)
+  edit.select(3, 0); edit.startDraft("=");
+  assert.ok(edit.pointing);
+  edit.insertReference(0, 0); edit.insertReference(0, 0, 1, 1);
+  assert.equal(edit.draft, "=A1:B2");
+  edit.commitDraft();
+  assert.equal(doc.cells.A4.f, "SUM(A1:B2)");
+  assert.equal(doc.cells.A4.v, 6);
+  // „=átlag”, kijelölés → nyitó zárójel magától, Enter → záró is.
+  edit.select(3, 1); edit.startDraft("=átlag");
+  assert.ok(edit.pointing);
+  edit.insertReference(0, 0); edit.insertReference(0, 0, 1, 0);
+  assert.equal(edit.draft, "=átlag(A1:A2");
+  edit.commitDraft();
+  assert.equal(doc.cells.B4.f, "átlag(A1:A2)");
+  assert.equal(doc.cells.B4.v, 1.5);
+  // Egyetlen cella hivatkozás marad.
+  edit.select(3, 2); edit.startDraft("="); edit.insertReference(0, 1); edit.commitDraft();
+  assert.equal(doc.cells.C4.f, "B1");
+});
+
+// Nyíllal rámutatás képletírás közben (Excel Beírás mód), 2026-12-18.
+check("képlet: hivatkozás nyíllal", () => {
+  const doc = emptyTable("T", 5, 3), edit = new TableEditor(doc, {});
+  edit.select(0, 0); edit.startDraft("1"); edit.commitDraft();
+  edit.select(1, 0); edit.startDraft("2"); edit.commitDraft();
+  edit.select(2, 0); edit.startDraft("3"); edit.commitDraft();
+  const key = (k, shift = false) => edit.keydown({key: k, shiftKey: shift});
+  // A4-ben: „=”, fel, fel, fel → A1; Shift+le, le → A1:A3; Enter → SUM(A1:A3)
+  edit.select(3, 0); edit.startDraft("=");
+  assert.ok(key("ArrowUp")); assert.equal(edit.draft, "=A3");
+  key("ArrowUp"); key("ArrowUp"); assert.equal(edit.draft, "=A1");
+  key("ArrowUp"); assert.equal(edit.draft, "=A1", "a tábla tetején megáll");
+  key("ArrowDown", true); key("ArrowDown", true); assert.equal(edit.draft, "=A1:A3");
+  key("Enter");
+  assert.equal(doc.cells.A4.f, "SUM(A1:A3)"); assert.equal(doc.cells.A4.v, 6);
+  // Operátor után új hivatkozás az aktív cellától: B1-ben „=”, balra → A1, „*2+”, le → B2
+  edit.select(0, 1); edit.startDraft("=");
+  key("ArrowLeft"); assert.equal(edit.draft, "=A1");
+  edit.setDraft(edit.draft + "*2+"); key("ArrowDown"); assert.equal(edit.draft, "=A1*2+B2");
+  // Begépelt hivatkozás után a nyíl nem rámutat (a szövegmező kezeli).
+  edit.setDraft("=A1"); assert.equal(key("ArrowDown"), false);
+  // Függvénynév után: zárójel magától.
+  edit.setDraft("=max"); key("ArrowLeft"); assert.equal(edit.draft, "=max(A1");
+  // A kurzor nem a végén: nem rámutat.
+  edit.setDraft("=1+"); assert.equal(edit.keydown({key: "ArrowDown", target: {value: "=1+", selectionStart: 1, selectionEnd: 1}}), false);
+  // F2: szerkesztés mód, a nyíl a kurzort mozgatja; újabb F2 vissza.
+  key("F2"); assert.equal(key("ArrowDown"), false);
+  key("F2"); assert.ok(key("ArrowDown"));
+  key("Escape");
+  // Szerkesztésként (F2 / dupla kattintás) indult vázlat: a nyíl a kurzort mozgatja.
+  edit.select(3, 0); edit.startDraft(); edit.setDraft("=SUM(A1:A3)+"); assert.equal(key("ArrowUp"), false);
+});
+
+// Meglévő képlet szerkesztése egérrel: a kijelölés a kurzornál álló / az utolsó hivatkozást cseréli (2026-12-18).
+check("képlet: meglévő hivatkozás cseréje egérrel", () => {
+  const doc = emptyTable("T", 6, 4), edit = new TableEditor(doc, {});
+  for (const [r, v] of [[0, "1"], [1, "2"], [2, "3"], [3, "4"]]) { edit.select(r, 0); edit.startDraft(v); edit.commitDraft(); }
+  edit.select(5, 0); edit.startDraft("=SUM(A1:A2)"); edit.commitDraft();
+  // Dupla kattintás (a kurzor a végén): kijelölés A2:A4 → =SUM(A2:A4)
+  edit.startDraft();
+  assert.ok(edit.beginPoint(edit.draft.length));
+  edit.insertReference(1, 0); edit.insertReference(1, 0, 3, 0);
+  assert.equal(edit.draft, "=SUM(A2:A4)");
+  assert.equal(edit.caretPending, "=SUM(A2:A4".length);
+  edit.commitDraft();
+  assert.equal(doc.cells.A6.v, 9);
+  const at = (text, caret) => { edit.select(5, 1); edit.startDraft(); edit.setDraft(text); return edit.pointSpanAt(caret); };
+  // A kurzor egy hivatkozáson: azt cseréli.
+  assert.deepEqual(at("=A1+B2*2", 5), {from: 4, to: 6});
+  assert.deepEqual(at("=A1+B2*2", 1), {from: 1, to: 3});
+  // Operátor után: beszúrás a kurzorhoz.
+  assert.deepEqual(at("=A1+", 4), {from: 4, to: 4});
+  // Zárójel(ek) után: az előtte álló hivatkozás.
+  assert.deepEqual(at("=ROUND(SUM(A1:A3))", 18), {from: 11, to: 16});
+  // Szám után, vagy idézőjeles szövegben: nincs rámutatás.
+  assert.equal(at("=SUM(A1:A3)*2", 13), null);
+  assert.equal(at('="A1"', 4), null);
+  // Függvénynév ( előtt: nem szúr be új zárójelet.
+  assert.deepEqual(at("=SUM(A1)", 4), null);
+  // Középen álló hivatkozás cseréje, a kurzor a hivatkozás mögé kerül.
+  edit.setDraft("=A1+B2*2"); edit.beginPoint(5); edit.insertReference(2, 2, 3, 3);
+  assert.equal(edit.draft, "=A1+C3:D4*2");
+  assert.equal(edit.caretPending, 9);
+  // Gépelés után a rámutatás véget ér.
+  edit.setDraft("=A1+C3:D4*2+"); assert.equal(edit.pointSpan, null);
+  edit.cancelDraft();
 });
 
 if (failures) { console.error(failures + " hiba"); process.exit(1); }

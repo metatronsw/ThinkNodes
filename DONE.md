@@ -1,3 +1,8 @@
+- 2026-12-18 · Táblázat: cellás helyi menü szerkesztés közben (a vászon menüjének gombjaival): vágólap, színek, betűstílus, igazítás, számformátum, Σ, keret (a vastagság / stílus / szín a meglévő keretet is átállítja), sorok és oszlopok (chrome-tablamenu.mjs).
+- 2026-12-18 · Táblázat: meglévő képlet szerkesztésekor az egérrel kijelölt cellák a kurzornál álló / az utolsó hivatkozást cserélik, a szerkesztés nem zárul le.
+- 2026-12-18 · Terv: server/docs/wasm-excel-plan.md (egy motor Swift → WebAssembly, Foundation-feltárás).
+- 2026-12-18 · Táblázat képletírás: nyíllal rámutatás (hivatkozás beszúrása, Shift + nyíl: tartomány, F2 vált a kurzormozgatásra), útmutatóban is.
+- 2026-12-18 · Táblázat képletírás: „=” után kijelölt tartományból Enterre =SUM(…) lesz, a hiányzó záró zárójel magától kerül a végére, függvénynév után kijelöléskor a nyitó zárójel is (chrome-tablakeplet.mjs).
 - 2026-12-18 · „Tartalom a dobozhoz” táblázat: legfeljebb 2%-os aránykülönbségnél a tábla a dobozra feszül, betöltéskor sem marad hézag.
 - 2026-12-18 · Táblázat: az aláhúzás a nyugalmi képen és a szerkesztőben ugyanott (Chromeban képpontra), a betűszárakat nem kerüli ki.
 - 2026-12-18 · Táblázat: a régi, 28 px-nél keskenyebbre mentett oszlop is legalább 28 px-es, a tartalma („1…”) látszik.

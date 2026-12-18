@@ -38,7 +38,7 @@ import {actLimit, actLog, boxLimits, fitBoxSize, frameAttributes, liveFrames, li
 import {captureFrame, forgetStoredPreviews, rasterize, selfContained} from "./web-snapshot.js?v=4";
 import {cellName, columnName, decodeTable, encodeTable, limits as tableLimits} from "./table/table-document.js";
 import {TableEditor} from "./table/table-edit.js";
-import {peerMark, previewRows, renderTable, renderTableEditor, revealActive, tableHeight, tableToolbar, tableWidth} from "./table/table-view.js";
+import {borderModes, copyCells, formatKey, numberFormats, pasteCells, peerMark, previewRows, renderTable, renderTableEditor, revealActive, tableHeight, tableToolbar, tableWidth} from "./table/table-view.js";
 import {askNewTable, askReimport, createEmptyTable, createTableFromTSV, exportURL, extensionOf, importableExtensions, tableBoxProperties, tableFromSource, tableFromUpload} from "./table/table-files.js";
 import {looksTabular} from "./table/table-clipboard.js";
 import {detectSeparator, parseCSVRows, writeCSVRows} from "./table/table-csv.js";
@@ -305,7 +305,9 @@ const ColorPicker = {
   // színlista a paletta helyett (a munkalap háttere: a téma vászonszínei). `shown`: a látható szín, ha nem a tárolté.
   props: {label: String, color: [String, Number], role: Number, disabled: Boolean, compact: Boolean, first: String, colors: Array, shown: String,
     // floating: a színlista rögzített helyzetű rétegként nyílik (nem tolja el a többi gombot); gyors eszközök.
-    floating: Boolean},
+    floating: Boolean,
+    // emptyIcon: ha nincs szín (`color` üres), a minta ezt az ikont mutatja (pl. a táblázat cellás menüjében).
+    emptyIcon: String},
   emits: ["update"],
   setup(props, {emit}) {
     const expanded = ref(false);
@@ -316,7 +318,8 @@ const ColorPicker = {
       const back = paint(currentBoard.value?.background, 0);
       return h("span", {class: "palette-tile icon-tile", style: {backgroundColor: back, color: inkOn(back)}}, [icon(symbol)]);
     };
-    const sample = () => props.first === "canvas" && props.color === 0 ? iconTile("easel")
+    const sample = () => props.emptyIcon && props.color == null ? iconTile(props.emptyIcon)
+      : props.first === "canvas" && props.color === 0 ? iconTile("easel")
       : h("span", {class: "palette-tile", style: {backgroundColor: visible()}});
     const firstButton = () => {
       const canvas = props.first === "canvas", value = canvas ? 0 : props.role;
@@ -335,7 +338,7 @@ const ColorPicker = {
     }
     return () => h("div", {class: ["color-field", {"compact-color": props.compact}]}, [
       props.compact ? null : h("span", props.label),
-      h("button", {type: "button", class: "color-sample", "aria-label": props.label + " színválasztó",
+      h("button", {type: "button", class: "color-sample", "aria-label": props.label + " színválasztó", title: props.label,
         disabled: props.disabled, "aria-expanded": expanded.value,
         onClick: () => { expanded.value = !expanded.value; }}, [
           sample(),
@@ -11427,6 +11430,7 @@ createApp({
         // „Tartalom a dobozhoz”: a táblázat (és a szerkesztője) külön, skálázott rétegben áll (renderTableFit).
         if (fittedTable(node)) return null;
         if (tableEdit.value?.id === node.id) return renderTableEditor(h, tableEdit.value.editor, {onExit: stopTableEdit, focusGrid: tableFocus.value, fontSize: node.fontSize ?? 13,
+          contextMenu: event => openCellMenu(node, event),
           wheel: (event, element) => wheelScroll(event, element, view.value.k), grow: (axis, phase) => growTable(node, axis, phase),
           onScroll: element => { trackScroll(node, element); shareScroll(node, element); }});
       }
@@ -11691,7 +11695,8 @@ createApp({
             "--tn-inv": editing ? inv : undefined}}, [
             h("div", {class: "table-fit-note", style: {width: width + "px", height: height + "px"},
               onVnodeMounted: ({el}) => measureFit(node, el), onVnodeUpdated: ({el}) => measureFit(node, el)}, [editing
-              ? renderTableEditor(h, tableEdit.value.editor, {onExit: stopTableEdit, focusGrid: tableFocus.value, fontSize: node.fontSize ?? 13, fitted: true, grow: (axis, phase) => growTable(node, axis, phase)})
+              ? renderTableEditor(h, tableEdit.value.editor, {onExit: stopTableEdit, focusGrid: tableFocus.value, fontSize: node.fontSize ?? 13, fitted: true, grow: (axis, phase) => growTable(node, axis, phase),
+                contextMenu: event => openCellMenu(node, event)})
               : cachedGrid(node.id + "/fit", doc, peerCells.get(node.id), marks => renderTable(h, doc, {marks, maxRows: doc.size.rows, fontSize: node.fontSize ?? 13}), node.fontSize ?? 13)]),
           ]),
         ]),
@@ -15061,9 +15066,94 @@ createApp({
       transfer(() => addLink(node));
     }
 
+    // Táblázat szerkesztése közben a cellák helyi menüje (jobb kattintás cellán, sor- vagy oszlopfejlécen; 2026-12-18):
+    // ugyanolyan gombsorok, mint a vászon és az objektumok menüje, soronként legfeljebb 6 gomb. Sorok: vágólap és
+    // visszavonás; színek és betűstílus; igazítás, számformátum, tizedesjegyek, Σ, formázás törlése; keret (szín, hová,
+    // vastagság, stílus – a vonal a kijelölés meglévő kereteit is átállítja); sorok és oszlopok. A túloldalon a szerkesztés
+    // vége. A formázó gombok után a menü nyitva marad (több formázás egymás után), a többi után bezárul. CSV-n csak a
+    // vágólap, a visszavonás és a sorok / oszlopok.
+    function openCellMenu(node, event) {
+      if (readOnly || tableEdit.value?.id !== node.id) return;
+      menu.value = {kind: "cells", id: node.id, x: event.clientX, y: event.clientY};
+    }
+    const focusTableSink = () => document.querySelector?.(".tn-table-editor .tn-sink")?.focus({preventScroll: true});
+    // Esc a cellás menüben: csak a menü zárul be (a táblázat szerkesztése nem); a nyitott lenyíló listát a sajátja zárja.
+    const cellMenuEscape = event => {
+      if (event.key !== "Escape" || menu.value?.kind !== "cells" || openFlyout.value) return;
+      menu.value = null;
+      event.preventDefault(); event.stopImmediatePropagation();
+      focusTableSink();
+    };
+    watch(() => menu.value?.kind === "cells", (open, before) => {
+      if (open === before || typeof window.addEventListener !== "function") return;
+      window[open ? "addEventListener" : "removeEventListener"]("keydown", cellMenuEscape, true);
+    });
+    onUnmounted(() => window.removeEventListener?.("keydown", cellMenuEscape, true));
+    const formatShort = {general: "Ált.", number: "0,00", ft: "Ft", eur: "€", percent: "%", date: "Dát.", datetime: "D+I", time: "Idő", fraction: "½", text: "Szöv."};
+    function cellMenu(open) {
+      tableTick.value;
+      const active = tableEdit.value;
+      if (!active || active.id !== open.id) return null;
+      const edit = active.editor, style = edit.activeStyle(), line = edit.borderLine ??= {w: 1, color: "#000000", style: "solid"};
+      const done = () => { menu.value = null; nextTick(focusTableSink); };
+      // `close`: a művelet után a menü bezárul.
+      const run = (action, close = false) => () => {
+        try { action(); } catch (error) { edit.problem = error.message; edit.touch(); }
+        if (close) done();
+      };
+      const toggle = (key, title, symbol) => iconToggle(title, !!edit.isOn(key), run(() => edit.toggle(key)), icon(symbol));
+      // A paletta színe a táblázatban rögzített színkód (a táblázatfájl a témától független).
+      const picker = (label, value, change, emptyIcon) => h(ColorPicker, {label, compact: true, floating: true, color: value ?? null, shown: value ?? undefined, emptyIcon,
+        onUpdate: next => change(typeof next === "string" ? next : paint(next, 2))});
+      const option = (title, pressed, action, symbol) => iconToggle(title, pressed, run(action), symbol);
+      const doubleLine = h("svg", {class: "ui-icon", viewBox: "0 0 24 24", "aria-hidden": "true"},
+        [h("path", {d: "M3 9.5H21M3 14.5H21", fill: "none", stroke: "currentColor", "stroke-width": 1.5, "stroke-linecap": "round"})]);
+      const plain = edit.plain, lastBorder = edit.borderMode ?? "all";
+      const rows = [
+        [iconButton("Kivágás (Ctrl/⌘ + X)", () => { copyCells(edit, true); done(); }, {symbol: "cut"}),
+          iconButton("Másolás (Ctrl/⌘ + C)", () => { copyCells(edit); done(); }, {symbol: "copy"}),
+          iconButton("Beillesztés (Ctrl/⌘ + V)", () => { pasteCells(edit); done(); }, {symbol: "paste"}),
+          iconButton("Tartalom törlése (Delete)", run(() => edit.clearSelection(), true), {symbol: "cell-clear"}),
+          iconButton("Visszavonás (Ctrl/⌘ + Z)", run(() => edit.undo()), {symbol: "undo", disabled: !edit.undoStack.length}),
+          iconButton("Újra (Ctrl/⌘ + Y)", run(() => edit.redo()), {symbol: "redo", disabled: !edit.redoStack.length})],
+        plain ? null : [
+          picker("Cellaszín", style.fill, value => edit.setStyle("fill", value), "box-background"),
+          picker("Betűszín", style.color, value => edit.setStyle("color", value), "font-color"),
+          toggle("b", "Félkövér (Ctrl/⌘ + B)", "bold"), toggle("i", "Dőlt (Ctrl/⌘ + I)", "italic"),
+          toggle("u", "Aláhúzott (Ctrl/⌘ + U)", "underline"), toggle("o", "Áthúzott", "strike")],
+        plain ? null : [
+          {group: "cellAlign", buttons: [["left", "Balra"], ["center", "Középre"], ["right", "Jobbra"]].map(([align, title]) =>
+            option(title, style.align === align, () => edit.setStyle("align", style.align === align ? undefined : align), icon("text-" + align)))},
+          fieldButton("Számformátum", {value: formatShort[formatKey(style.fmt)] ?? "Ált."}, [
+            h("select", {class: "input", "aria-label": "Számformátum", value: formatKey(style.fmt),
+              onChange: event => { edit.setStyle("fmt", numberFormats.find(([key]) => key === event.target.value)?.[2] ?? undefined); }},
+              numberFormats.map(([key, label]) => h("option", {value: key}, label)))]),
+          iconButton("Kevesebb tizedesjegy", run(() => edit.stepDecimals(-1)), {symbol: "decimal-less"}),
+          iconButton("Több tizedesjegy", run(() => edit.stepDecimals(1)), {symbol: "decimal-more"}),
+          iconButton("Összegzés (Σ): a kijelölés alá, vagy egy cellába a fölötte álló számok összege", run(() => edit.autoSum(), true), {symbol: "sum"}),
+          iconButton("Formázás törlése (szín, betűstílus, igazítás, számformátum, keret)", run(() => edit.styleSelection(() => ({}))), {symbol: "clear-color"})],
+        plain ? null : [
+          picker("Keret színe", line.color, value => edit.setBorderLine({color: value})),
+          {group: "cellBorder", buttons: borderModes.map(([mode, title]) =>
+            option(title, lastBorder === mode, () => { edit.borderMode = mode; edit.border(mode, {...line}); }, icon("border-" + mode.toLowerCase())))},
+          {group: "cellBorderSize", buttons: [1, 2, 3].map(w => option(lineSizes[w], line.w === w, () => edit.setBorderLine({w}), lineSizeSymbol(w)))},
+          {group: "cellBorderStyle", buttons: [["solid", "Folytonos", "plain"], ["dashed", "Szaggatott", "dashed"], ["dotted", "Pontozott", "dotted"], ["double", "Dupla"]]
+            .map(([value, title, look]) => option(title, line.style === value, () => edit.setBorderLine({style: value}), look ? lineAppearanceSymbol(look) : doubleLine))}],
+        [iconButton("Sor beszúrása fölé", run(() => edit.insertRows(true), true), {symbol: "row-above"}),
+          iconButton("Sor beszúrása alá", run(() => edit.insertRows(false), true), {symbol: "row-below"}),
+          iconButton("Sor törlése", run(() => edit.deleteRows(), true), {symbol: "row-delete"}),
+          iconButton("Oszlop beszúrása elé", run(() => edit.insertCols(true), true), {symbol: "col-left"}),
+          iconButton("Oszlop beszúrása mögé", run(() => edit.insertCols(false), true), {symbol: "col-right"}),
+          iconButton("Oszlop törlése", run(() => edit.deleteCols(), true), {symbol: "col-delete"})],
+      ].filter(Boolean);
+      return toolsFrame(open, {main: rows.flatMap(menuRows), label: "Cellák",
+        opposite: [[iconButton("Szerkesztés vége (Esc)", () => { menu.value = null; stopTableEdit(); }, {symbol: "check"})]]});
+    }
+
     function renderMenu() {
       const open = menu.value;
       if (!open) return null;
+      if (open.kind === "cells") return cellMenu(open);
       const node = nodeMap.value.get(open.id);
       const edge = board.value?.edges.find(item => item.id === open.id);
       const type = open.kind;
