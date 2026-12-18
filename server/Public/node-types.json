@@ -86,7 +86,7 @@
       "label": "Táblázat",
       "base": "text",
       "extensions": [
-        "tntable"
+        "table"
       ],
       "traits": [
         "file",

@@ -1032,7 +1032,7 @@
       "contentFit" : true,
       "file" : {
         "asset" : "file-3b64ee44-ea59-527f-96bf-e077d9991aec",
-        "filename" : "Paletták.tntable",
+        "filename" : "Paletták.table",
         "showFilename" : true
       },
       "fill" : 2,

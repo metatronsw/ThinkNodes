@@ -18,7 +18,7 @@ A típusrendszer szabályai: `docs/node-types.md`. **Állapot: az első kör elk
 6. **Csak önálló táblázat; fájllal letöltés és újraimportálás** (2026-11-24, végleges; felülírja a „rákérdezés feltöltéskor”,
    a „forrásfájl figyelése” és a „dokumentumhoz linkelt táblázat” változatot):
    - **A `.csv` önálló szöveges dokumentum.** Feltöltéskor nincs rákérdezés és nincs automatikus import.
-   - **A táblázat mindig önálló** (`.tntable`): saját adat, képletek, formázás. Fájlból (CSV, TSV; később xls) importtal készül,
+   - **A táblázat mindig önálló** (`.table` munkafüzet, munkalapokkal: `docs/munkalapok-plan.md`): saját adat, képletek, formázás. Fájlból (CSV, TSV; később xls) importtal készül,
      utána nincs kapcsolata a fájllal. **Linkelés nincs**, mert a CSV (és a visszaírt xls) nem lehet teljes értékű:
      a formázás, a képletek, az Excel saját funkciói elvesznének, és két szerkesztő írna egy fájlba.
    - **Kifelé:** letöltés (CSV most, xlsx/xls a második körben). **Befelé:** új táblázat fájlból, vagy **„Tartalom cseréje fájlból…”**
@@ -41,7 +41,7 @@ A típusrendszer szabályai: `docs/node-types.md`. **Állapot: az első kör elk
 | | |
 |---|---|
 | `type` | `table` (Táblázat). Nem `sheet`, mert az a munkalapra mutató link fajtája. |
-| Regiszter | `"table": {"label": "Táblázat", "file": "table", "extensions": ["tntable"], "traits": ["file", "table", "comment", "surface", "elevation", "size"]}` |
+| Regiszter | `"table": {"label": "Táblázat", "file": "table", "extensions": ["table"], "traits": ["file", "table", "comment", "surface", "elevation", "size"]}` |
 | Új képesség | `table`: cellák, képletek, formázás, rácsbeállítások (panelelem + szerkesztési mód) |
 | Link | Nincs, mert a kattintás cellát jelöl ki. |
 | Konténer | Nem lehet konténer, de lehet gyerek. |
@@ -95,7 +95,7 @@ Az `editor.js` csak a komponenst illeszti a dobozba, és a panelen a `table` ké
 ## 3. Adattárolás
 
 A szövegfájlok mintáját követi: **a tartalom egy fájlban van**, nem a munkalap JSON-jában.
-- **Fájl:** `<név>.tntable` (JSON) a lap mellékletei között. A munkalapon csak a `file` hivatkozás (`asset`, `filename`, `source`, `rev`) van.
+- **Fájl:** `<név>.table` (JSON munkafüzet: közös stílusok, munkalapok; 2026-12-18 óta, a régi `.tntable` nem olvasható) a lap mellékletei között. A munkalapon csak a `file` hivatkozás (`asset`, `filename`, `source`, `rev`) van.
 - **Mentés:**
   1. A szerkesztő automatikusan menti (PUT, kb. 1 s késleltetéssel).
   2. A szerver mentéskor újraszámolja a képleteket (`TableEngine`), és a saját eredményét írja a fájlba.
@@ -434,13 +434,13 @@ Jelenleg nincs. A legutóbb lezártak (2026-11-24):
 | Fájlműveletek, párbeszédablakok | `Public/table/table-files.js` |
 | Szerver | `Sources/ThinkNodes/TableFiles.swift`: mentéskor ellenőrzés + újraszámolás (`WorksheetStore.storeAttachment`), végpontok: `POST /api/table/…?from=` (mellékletből) vagy `?name=` + törzs (feltöltésből, a fájl nem tárolódik), `&into=…&mode=partial|full` (újraimportálás, `TableMerge`), `GET /api/table-export/…?format=csv`; a megtekintő és az SVG a `TableHTML`-t rajzolja (`Rendering.swift` `fileTextHTML`) |
 | Szerkesztő bekötése | `Public/editor.js`: olvasó nézet, Alt+dupla kattintás → cellaszerkesztés, dupla kattintás → cellaszerkesztés, helyi menü („Táblázat létrehozása”, „Cellák szerkesztése”, CSV-dobozon „Önálló táblázat (másolat)”), táblázatos szöveg beillesztése → táblázat doboz, Táblázat panel (név, fejlécsor, alaprács, eszközsor, „Tartalom cseréje fájlból…”, CSV-letöltés). CSV-elválasztó a böngészőben: `Public/table/table-csv.js` |
-| Típusregiszter | `Public/node-types.json`: `table` (`base: text`, `.tntable`) |
+| Típusregiszter | `Public/node-types.json`: `table` (`base: text`, `.table`) |
 | Stílus | `Public/app.css` `.tn-*` |
 | Tesztek | közös esetek: `Tests/TableFixtures/*.json`; Swift: `Tests/ThinkTableTests` (`swift test --filter ThinkTableTests`); JS: `node Tests/Editor/table-engine.mjs` (közös esetek + szerkesztésvezérlő) |
 
 **Eltérések, döntések menet közben:**
 - A `table` a `text` alkategóriája lett, így a betöltés, az automatikus mentés és a `file.rev` alapú újratöltés a szövegfájlokéval közös.
-- A `.tntable` neve a lapon azonosító (`file-…`); a szerver a tényleges fájlnévből ismeri fel a táblázatot.
+- A `.table` neve a lapon azonosító (`file-…`); a szerver a tényleges fájlnévből ismeri fel a táblázatot.
 - CSV-exportban az `=`, `+`, `-`, `@` kezdetű szöveg elé `'` kerül (CSV-befecskendezés ellen).
 - Egy cellára mutató hivatkozás függvényargumentumként tartományként viselkedik (Excel: `AVERAGE(A3)` szöveges cellánál `#DIV/0!`).
 - A `ROUND` / számformátum kerekítése a feleket nullától elfelé viszi, saját kiírással (a printf és a JS `toFixed` az egzakt feleknél eltér).
@@ -486,7 +486,7 @@ fejlécstílusát kapták, az azonosító maradt), teljes a böngészőből (pá
 | 7 | Törtek: „1/2”, „3 1/4” szöveg maradt; tört formátum nem volt. | funkció | Tört bevitel (`3/4`, `1 1/2`, `-2 3/8`) és `fraction` formátum (legjobb p/q, nevező ≤ 99 vagy `dec` szerint ≤ 999). Az Excel a „1/2”-t dátumnak venné, itt szám. A „1/0”, „12/B” szöveg marad. A tizedes −/+ gomb tört formátumot nem módosít. |
 | 8 | Pontosvesszős (magyar) CSV-ben az „1.234” 1,234 lett. | közepes | Pontosvesszős CSV importjakor a pontosan ezres csoportokból álló szám („1.234”, „12.345.678”) ezreselválasztós. A „12.5” és a vesszős CSV változatlan. |
 | 9 | A `-0` eredmény `-0`-ként kerülhetett a fájlba. | alacsony | Az eredmény `-0` helyett 0. |
-| 10 | **A macOS 13 Foundation `JSONDecoder`-e** egyes lebegőpontos literálokat 1 ulp pontatlansággal olvas (pl. `0.0020293361140076467`). A `.tntable` beolvasásakor a szerveren egy érték az utolsó bináris jegyben elcsúszhat. A kiírt 15 jegyre nincs hatása, a képleteket a szerver úgyis újraszámolja. | alacsony | **Nyitott** (BUGS.md). A `platformJSONDecoderDoublePrecision` teszt figyelmeztet. Élesben (Fedora, swift-foundation) ellenőrizni kell; ha ott is pontatlan, saját számolvasó kell a `.tntable`-höz. |
+| 10 | **A macOS 13 Foundation `JSONDecoder`-e** egyes lebegőpontos literálokat 1 ulp pontatlansággal olvas (pl. `0.0020293361140076467`). A táblázat beolvasásakor a szerveren egy érték az utolsó bináris jegyben elcsúszhat. A kiírt 15 jegyre nincs hatása, a képleteket a szerver úgyis újraszámolja. | alacsony | **Nyitott** (BUGS.md). A `platformJSONDecoderDoublePrecision` teszt figyelmeztet. Élesben (Fedora, swift-foundation) ellenőrizni kell; ha ott is pontatlan, saját számolvasó kell a `.tntable`-höz. |
 
 **Ellenőrzött, rendben lévő területek:**
 - Feleknél nullától elfelé kerekít, negatív számnál is.

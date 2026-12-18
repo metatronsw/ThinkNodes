@@ -19,11 +19,12 @@ const palette = {
 };
 
 // A fájl tartalma sorokként: táblázatnál a tárolt (a szerver által számolt) értékek, CSV-nél a mezők szövege.
-export function fileRows(type, text, filename = "") {
+// `sheet`: a táblázat (munkafüzet) munkalapjának azonosítója; ismeretlennél az első.
+export function fileRows(type, text, filename = "", sheet = null) {
   if (text == null) return null;
   if (type === "table" || type === "xlsx") {
     let doc;
-    try { doc = decodeTable(text); } catch { return null; }
+    try { doc = decodeTable(text, sheet); } catch { return null; }
     return tableRows(doc);
   }
   const part = text.slice(0, 2_000_000);

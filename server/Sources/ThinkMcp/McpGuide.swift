@@ -130,8 +130,11 @@ enum McpGuide {
         # Tables and charts
 
         ## Tables
-        write_table with `name` creates a spreadsheet table (name.tntable in the sheet's folder) and its box on the \
+        write_table with `name` creates a spreadsheet table (name.table in the sheet's folder) and its box on the \
         sheet; with `box` it writes cells of an existing table box (read_sheet shows it with type table).
+        - A table is a workbook: it can have several sheets (tabs at the bottom of the box). read_table and write_table \
+        work on the sheet the box shows; give `sheet` (name or id) for another one. A formula may refer to another \
+        sheet: =Costs!B2, ='Sales 2024'!A1:A9.
         - `rows`: a list of rows written from `start` (default "A1") to the right and down. `cells`: single cells by \
         address, e.g. {"B5": "=SUM(B2:B4)"}. Both can be used in one call.
         - A value is a number, text, true / false, null (clears the cell), or a formula: a string starting with "=". \

@@ -11,5 +11,15 @@
   {"formula": "A1+$B$2+B$1", "op": "move", "rows": 1, "cols": 1, "expect": "B2+$B$2+C$1"},
   {"formula": "SUM(A1:A3)", "op": "move", "rows": 0, "cols": 2, "expect": "SUM(C1:C3)"},
   {"formula": "A1*2", "op": "move", "rows": -1, "cols": 0, "expect": "#REF!*2"},
-  {"formula": "\"A1\"&A1", "op": "move", "rows": 1, "cols": 0, "expect": "\"A1\"&A2"}
+  {"formula": "\"A1\"&A1", "op": "move", "rows": 1, "cols": 0, "expect": "\"A1\"&A2"},
+  {"formula": "'Bevétel'!A1:A5+A1", "op": "shift", "axis": "row", "at": 2, "count": 1, "expect": "'Bevétel'!A1:A5+A1"},
+  {"formula": "Munka2!A1:A5+A3", "op": "shift", "axis": "row", "at": 2, "count": 1, "sheet": "munka2", "own": false, "expect": "Munka2!A1:A6+A3"},
+  {"formula": "Munka2!A1+A3", "op": "shift", "axis": "row", "at": 0, "count": -1, "sheet": "Munka2", "own": false, "expect": "#REF!+A3"},
+  {"formula": "SUM(Munka2!B:B)*Munka2!C1", "op": "shift", "axis": "col", "at": 0, "count": 1, "sheet": "Munka2", "own": false, "expect": "SUM(Munka2!C:C)*Munka2!D1"},
+  {"formula": "Munka2!A1+B1", "op": "shift", "axis": "col", "at": 0, "count": 1, "sheet": "Munka2", "own": true, "expect": "Munka2!B1+C1"},
+  {"formula": "Munka2!A1+A1", "op": "move", "rows": 1, "cols": 0, "expect": "Munka2!A2+A2"},
+  {"formula": "Munka2!A1*munka2!B2+'Munka2'!C3:D4", "op": "renameSheet", "from": "Munka2", "to": "Bevétel 2024", "expect": "'Bevétel 2024'!A1*'Bevétel 2024'!B2+'Bevétel 2024'!C3:D4"},
+  {"formula": "'Régi név'!A1+A1", "op": "renameSheet", "from": "régi név", "to": "Új", "expect": "Új!A1+A1"},
+  {"formula": "Más!A1+Munka2!A1", "op": "renameSheet", "from": "Munka2", "to": "B1", "expect": "Más!A1+'B1'!A1"},
+  {"formula": "SUM(Munka2!A1:A3)+Munka3!A1", "op": "removeSheet", "name": "munka2", "expect": "SUM(#REF!)+Munka3!A1"}
 ]

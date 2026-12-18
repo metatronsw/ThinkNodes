@@ -33,9 +33,14 @@ data = chartData(rows, {kind: "scatter", labels: 0});
 assert.deepEqual([data.labelColumn, data.x, data.valueColumns], [1, [1200.5, 1500, 900], [2]]);
 
 // Táblázatfájl: a tárolt értékek; a hibás cella üres.
-const table = JSON.stringify({format: "thinknodes-table", version: 1, id: "tbl-1", size: {rows: 3, cols: 2}, styles: [{}],
-  cells: {A1: {v: "Név"}, B1: {v: "Érték"}, A2: {v: "x"}, B2: {v: 3, f: "=1+2"}, A3: {v: "y"}, B3: {v: {err: "#DIV/0!"}}}});
+const table = JSON.stringify({format: "thinknodes-table", version: 2, id: "tbl-1", styles: [{}], sheets: [
+  {id: "sh-1", name: "Munka1", size: {rows: 3, cols: 2},
+   cells: {A1: {v: "Név"}, B1: {v: "Érték"}, A2: {v: "x"}, B2: {v: 3, f: "=1+2"}, A3: {v: "y"}, B3: {v: {err: "#DIV/0!"}}}},
+  {id: "sh-2", name: "Másik", size: {rows: 1, cols: 1}, cells: {A1: {v: 7}}}]});
 assert.deepEqual(fileRows("table", table), [["Név", "Érték"], ["x", 3], ["y", ""]]);
+// Munkalap: azonosító szerint; ismeretlennél az első.
+assert.deepEqual(fileRows("table", table, "", "sh-2"), [[7]]);
+assert.deepEqual(fileRows("table", table, "", "nincs"), fileRows("table", table));
 assert.equal(fileRows("table", "nem json"), null);
 assert.deepEqual(tableRows({size: {rows: 1, cols: 2}, cells: {B1: {v: true}}}), [["", true]]);
 

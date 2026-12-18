@@ -252,6 +252,39 @@ def allow_webs(project_directory, permissions=WEB_PERMISSIONS):
     with open(file, "w", encoding="utf-8") as h: json.dump(settings, h, ensure_ascii=False, indent=1)
 
 
+def col_name(c):
+    s = ""
+    n = c + 1
+    while n > 0:
+        n, r = divmod(n - 1, 26)
+        s = chr(65 + r) + s
+    return s
+
+
+def sheet(name, rows, widths=None, header_rows=1, cells_extra=None, id=None):
+    """Munkalap a table()-höz. rows: soronként a cellák listája; cella: érték, vagy {"v":..,"f":..,"s":..}."""
+    cells = {}
+    for r, row in enumerate(rows):
+        for c, value in enumerate(row):
+            if value is None or value == "": continue
+            key = col_name(c) + str(r + 1)
+            cells[key] = value if isinstance(value, dict) else {"v": value}
+    if cells_extra: cells.update(cells_extra)
+    result = {"id": id or "sh-" + uuid.uuid5(uuid.NAMESPACE_URL, name).hex[:8], "name": name,
+              "size": {"rows": len(rows), "cols": max(len(r) for r in rows)}, "grid": True,
+              "header": {"rows": header_rows, "cols": 0}, "cells": cells}
+    if widths: result["cols"] = {col_name(i): {"w": w} for i, w in enumerate(widths) if w}
+    return result
+
+
+def table(id, name, rows, styles=None, widths=None, header_rows=1, cells_extra=None, sheets=None):
+    """Munkafüzet (.table, docs/munkalapok-plan.md): egy munkalap a `rows` sorokból („Munka1”), vagy a `sheets` lista
+    (sheet() eredményei). A stílusok közösek."""
+    pages = sheets or [sheet("Munka1", rows, widths, header_rows, cells_extra)]
+    doc = {"format": "thinknodes-table", "version": 2, "id": id, "name": name, "styles": styles or [{}], "sheets": pages}
+    return json.dumps(doc, ensure_ascii=False, indent=1)
+
+
 def prune_web_state(data_root):
     """A törölt projektekre mutató .web függőségek és bérletek kitakarítása (leállított szervernél)."""
     deps = os.path.join(data_root, ".web-dependencies.json")

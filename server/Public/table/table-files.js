@@ -3,14 +3,14 @@
 // nincs kapcsolat a fájl és a táblázat között (független másolat).
 
 import {storeAttachment} from "../canvas-files.js";
-import {cellName, emptyTable, encodeTable, setCell, styleIndex} from "./table-document.js";
+import {cellName, emptyTable, encodeWorkbook, setCell, styleIndex} from "./table-document.js";
 import {parseTSV} from "./table-clipboard.js";
 import {parseInput} from "./table-format.js";
 import {recalculate} from "./table-engine.js";
 import {closeHeader} from "../panel-close.js";
 import {defaultColumnWidth, leastRowHeight, rowHeight} from "./table-view.js";
 
-// Táblázattá alakítható kiterjesztések (az xlsx munkalaponként egy táblázat; később xls, ods).
+// Táblázattá alakítható kiterjesztések (az xlsx minden munkalapja egy munkafüzetbe; később xls, ods).
 export const importableExtensions = new Set(["csv", "tsv", "xlsx"]);
 export const importableLabel = "CSV, TSV, XLSX";
 export const extensionOf = name => name.includes(".") ? name.split(".").pop().toLowerCase() : "";
@@ -35,24 +35,26 @@ function gridBox(rows, cols, fontSize) {
   return {width: Math.max(64, w), height: Math.max(40, h)};
 }
 export function tableBoxProperties({asset, filename, rows, cols}) {
+  // A doboz a legnagyobb munkalaphoz igazodik (docs/munkalapok-plan.md 5. fejezet; a szerver válaszának rows / cols mezője).
   return {type: "table", file: {asset, filename, showFilename: true}, fontSize: newTableFont, ...gridBox(rows, cols, newTableFont)};
 }
 
-// Csak nézhető Excel-doboz (`xlsx` típus): a feltöltött munkafüzet egy munkalapja (`sheet`, 0-tól; az első nem tárolódik).
+// Csak nézhető Excel-doboz (`xlsx` típus): a feltöltött munkafüzet, minden munkalapjával (az első látszik).
 // A betű a táblázat alapmérete (13): a munkafüzetből így több látszik.
-export function workbookBoxProperties({asset, filename, sheet, rows, cols}) {
-  return {type: "xlsx", file: {asset, filename, showFilename: true, ...(sheet ? {sheet} : {})}, ...gridBox(rows, cols, 13)};
+export function workbookBoxProperties({asset, filename, rows, cols}) {
+  return {type: "xlsx", file: {asset, filename, showFilename: true}, ...gridBox(rows, cols, 13)};
 }
 
-// A munkafüzet munkalapjai: [{name, rows, cols}] (a szerver alakítja át; az attachment `sheets=1` kérése).
-export async function workbookSheets(url) {
-  const response = await fetch(url + (url.includes("?") ? "&" : "?") + "sheets=1");
+// A feltöltött munkafüzet `.table`-JSON-ként (a szerver alakítja át; az attachment `table=1` kérése).
+export async function workbookContent(url) {
+  const response = await fetch(url + (url.includes("?") ? "&" : "?") + "table=1");
   if (!response.ok) throw await failure(response, "A munkafüzet nem olvasható");
-  return (await response.json()).sheets ?? [];
+  return response.json();
 }
 
-// Újraimportálás meglévő táblázatba: {into: a táblázat asset-je, mode: "partial" | "full"}.
-const reimportQuery = ({into, mode} = {}) => into ? "&into=" + encodeURIComponent(into) + "&mode=" + (mode === "full" ? "full" : "partial") : "";
+// Újraimportálás meglévő táblázat munkalapjába: {into: a táblázat asset-je, sheet: munkalap-azonosító, mode: "partial" | "full"}.
+const reimportQuery = ({into, sheet, mode} = {}) => into ? "&into=" + encodeURIComponent(into) + (sheet ? "&sheet=" + encodeURIComponent(sheet) : "")
+  + "&mode=" + (mode === "full" ? "full" : "partial") : "";
 
 // A lap egy mellékletéből (pl. .csv) új, független táblázat a szerveren (vagy újraimportálás `target`-be).
 export async function tableFromSource(path, csrf, from, target) {
@@ -61,15 +63,15 @@ export async function tableFromSource(path, csrf, from, target) {
   return response.json();
 }
 
-// Több munkalapos fájlból (xlsx) munkalaponként egy táblázat: a szerver válasza a táblázatok listája.
+// Több munkalapos fájlból (xlsx) munkalaponként külön táblázat (`split=1`): a szerver válasza a táblázatok listája.
 export async function tablesFromSource(path, csrf, from) {
-  const response = await fetch("/api/table/" + path + "?all=1&from=" + encodeURIComponent(from), {method: "POST", headers: {"X-CSRF-Token": csrf}});
+  const response = await fetch("/api/table/" + path + "?split=1&from=" + encodeURIComponent(from), {method: "POST", headers: {"X-CSRF-Token": csrf}});
   if (!response.ok) throw await failure(response, "A táblázat létrehozása sikertelen");
   return response.json();
 }
 export async function tablesFromUpload(path, csrf, blob, name) {
   if (blob.size > 12 * 1024 * 1024) throw Error("A fájl legfeljebb 12 MiB lehet.");
-  const response = await fetch("/api/table/" + path + "?all=1&name=" + encodeURIComponent(name), {method: "POST",
+  const response = await fetch("/api/table/" + path + "?split=1&name=" + encodeURIComponent(name), {method: "POST",
     headers: {"X-CSRF-Token": csrf, "Content-Type": "application/octet-stream"}, body: blob});
   if (!response.ok) throw await failure(response, "A táblázat létrehozása sikertelen");
   return response.json();
@@ -84,12 +86,12 @@ export async function tableFromUpload(path, csrf, blob, name, target) {
   return response.json();
 }
 
-// Új táblázatfájl feltöltése szabad néven ("Táblázat", "Táblázat 2", …).
+// Új táblázatfájl feltöltése szabad néven ("Táblázat", "Táblázat 2", …); `doc`: a munkafüzet egy munkalapja.
 export async function storeNewTable(path, csrf, doc, stem = "Táblázat") {
   for (let attempt = 1; attempt <= 50; attempt++) {
-    const filename = (attempt === 1 ? stem : stem + " " + attempt) + ".tntable";
+    const filename = (attempt === 1 ? stem : stem + " " + attempt) + ".table";
     try {
-      const asset = await storeAttachment(new Blob([encodeTable(doc)], {type: "application/json"}), path, csrf, filename);
+      const asset = await storeAttachment(new Blob([encodeWorkbook(doc)], {type: "application/json"}), path, csrf, filename);
       return {asset, filename, rows: doc.size.rows, cols: doc.size.cols};
     } catch (error) {
       if (!/létezik|409/.test(error.message)) throw error;

@@ -115,3 +115,29 @@ Előzmény: `docs/EXCEL.md` (táblázat), `docs/xlsx-import-plan.md` (xlsx-olvas
 - Átalakító nincs: a meglévő `.tntable` fájlok (helyben és az éles szerveren is) elvesznek.
 - A többi javaslat (5. fejezet táblázata, import három választással, fülsor viselkedése) elfogadva.
 - Sorrend: az xlsx-import (`docs/xlsx-import-plan.md`) beolvasztása után kezdődik.
+
+## 9. Állapot
+
+- **1–3. fázis kész (2026-12-18, `munkalapok` ág):**
+  - modell és motor mindkét nyelven, közös tesztesetek (`Tests/TableFixtures/workbook.json`, `rewrite.json`);
+  - munkalap-műveletek: JS `Public/table/table-workbook.js`, Swift `Sources/ThinkTable/TableSheets.swift`; a munkafüzet-szintű
+    visszavonás a `TableEditor`-ban;
+  - fülsor a szerkesztőben (váltás, `+`, átnevezés dupla kattintással, helyi menü: átnevezés, másolat, balra, jobbra, új, törlés);
+  - „Új munkalap” a cellás menüben és a doboz menüjében (egy munkalapnál nincs fülsor);
+  - görgetés munkalaponként (helyben megjegyezve, nem a dobozon);
+  - a nyugalmi képen a fülsor (`StaticBoxes.swift sheetTabsSVG`);
+  - a grafikon saját munkalapja (`chart.sheet`; a bekötéskor a táblázat mutatott munkalapja, panelen választható);
+  - MCP: `table_sheets` (add, rename, duplicate, delete, move, show), `add_chart` `sheet`; `/táblázatlap` parancs;
+  - a csak nézhető xlsx doboz is fülsort kapott (a panel munkalapválasztója kikerült).
+- **Eltérés a tervtől:**
+  - Illesztett („Tartalom a dobozhoz”) táblázatnál a fülsor a táblával együtt nagyítódik: a doboz = (tábla + fülsor) × nagyítás.
+    Így a nagyítás, az arányzár és a nyugalmi kép számítása változatlan maradhatott.
+  - A „/munkalap” parancs a vászon lapja maradt. A táblázat lapjai: `/táblázatlap új | másolat | törlés | balra | jobbra | átnevezés`.
+- **Hátra van:**
+  - 4. fázis (import);
+  - 5. fázis (xlsx export);
+  - képlet írásakor fülre kattintva hivatkozás;
+  - fülsor húzással rendezése;
+  - nyilak sok fülnél (most kerékkel görgethető);
+  - a résztvevők cellajelölése munkalap szerint;
+  - `projects/test/munkalapok` próbalap.

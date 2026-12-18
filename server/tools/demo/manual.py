@@ -149,7 +149,7 @@ def hotkeys_page(folder):
         rows = [[{"v": "Billentyű", "s": 1}, {"v": "Művelet", "s": 1}, {"v": "Hol", "s": 1}]]
         for r in section["rows"]:
             rows.append([{"v": " / ".join(" + ".join(c) for c in r["keys"]), "s": 2}, r["action"], {"v": r.get("where", ""), "s": 3}])
-        name = "Billentyűk %d – %s.tntable" % (n + 1, section["title"])
+        name = "Billentyűk %d – %s.table" % (n + 1, section["title"])
         asset = folder.add_file(name, table("tbl-keys-%d" % n, section["title"], rows, styles, widths=[300, 230, 260]))
         h = round(24.5 * len(rows) + 56)
         s.file("keys-%d" % n, "table", asset, name, x + 410, 40 + h / 2, 820, h, show=True, text=section["title"])

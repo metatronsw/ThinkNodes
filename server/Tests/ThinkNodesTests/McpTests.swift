@@ -343,7 +343,7 @@ private struct McpWorld {
                          "add_to_sheet(path)", "edit_sheet(path)", "arrange_sheet(path,layout)", "bundle_lines(path)", "find_lines(path,boxes)", "find_objects(path,kind)", "find_path(path,from,to)", "selections(path)", "list_present_users(path)", "invite_to_sheet(path,user)", "request_selection(path,user)", "connect_boxes(path,from,to)", "move_sheet(path,folder)",
                          "add_file(path,filename)", "upload_zip(path,kind)", "place_file(path,filename)", "write_web(folder,name)",
                          "place_web(path,web)", "render_web(path,box)", "read_web(path)", "set_public(folder,name,public)",
-                         "write_table(path)", "read_table(path,box)", "add_chart(path,table)", "add_structure(path,file)", "manage_file(folder,name,action)", "move_folder(path,folder)", "export_sheet(path)", "import_sheet(folder)", "guide(topic)",
+                         "write_table(path)", "table_sheets(path,box,action)", "read_table(path,box)", "add_chart(path,table)", "add_structure(path,file)", "manage_file(folder,name,action)", "move_folder(path,folder)", "export_sheet(path)", "import_sheet(folder)", "guide(topic)",
                          "rename_sheet(path,name)", "delete_sheet(path)",
                          "rename_folder(path,name)", "delete_folder(path)", "read_messages(project,kind)", "post_message(project,kind,text)", "tasks()"])
     // Minden token ugyanazt a teljes eszközkészletet látja (csak olvasó token már nincs).
@@ -892,7 +892,7 @@ private struct McpShop {
     let table = try await tool(browser, project: key, token: token, "write_table", ["path": sheetPath, "name": "Forgalom", "comment": "Havi forgalom",
         "rows": [["Hónap", "Összeg"], ["jan", 1200], ["feb", "850,5"], ["Összesen", "=SUM(B2:B3)"]]])
     let tableBox = try #require(table["box"] as? String)
-    verify(table["errors"] == nil && table["rows_count"] as? Int == 4 && exists("Forgalom.tntable"))
+    verify(table["errors"] == nil && table["rows_count"] as? Int == 4 && exists("Forgalom.table"))
     verify(try load(sheetPath).nodes.first { $0.id == tableBox }?.type == "table")
     var cells = try await tool(browser, project: key, token: token, "read_table", ["path": sheetPath, "box": tableBox])
     verify((cells["rows"] as? [[String]])?[3] == ["Összesen", "2050,5"] && (cells["formulas"] as? [String: String])?["B4"] == "=SUM(B2:B3)" && cells["header_rows"] as? Int == 1)
@@ -927,6 +927,22 @@ private struct McpShop {
         verify(((more["issues"] as? [[String: Any]]) ?? []).allSatisfy { $0["problem"] as? String != "line_through_box" && $0["problem"] as? String != "overlap" }, "\(more)")
     }
     verify((try await tool(browser, project: key, token: token, "add_chart", ["path": sheetPath, "table": note]))["error"] != nil)
+    // Munkafüzet (docs/munkalapok-plan.md): új munkalap, munkalapközi képlet, átnevezés (a képlet követi), a mutatott
+    // munkalap a dobozon, a grafikon saját munkalapja.
+    let added = try await tool(browser, project: key, token: token, "table_sheets", ["path": sheetPath, "box": tableBox, "action": "add", "name": "Terv"])
+    verify(added["sheets"] as? [String] == ["Munka1", "Terv"] && added["shown"] as? String == "Terv", "\(added)")
+    let planned = try await tool(browser, project: key, token: token, "write_table", ["path": sheetPath, "box": tableBox, "cells": ["A1": "=Munka1!B4*2"]])
+    verify(planned["sheet"] as? String == "Terv" && planned["errors"] == nil, "\(planned)")
+    verify(try await tool(browser, project: key, token: token, "table_sheets", ["path": sheetPath, "box": tableBox, "action": "rename", "sheet": "Munka1", "name": "Bevétel 2024"])["error"] == nil)
+    cells = try await tool(browser, project: key, token: token, "read_table", ["path": sheetPath, "box": tableBox])
+    verify((cells["rows"] as? [[String]])?[0].first == "5701" && (cells["formulas"] as? [String: String])?["A1"] == "='Bevétel 2024'!B4*2", "\(cells)")
+    verify(try await tool(browser, project: key, token: token, "table_sheets", ["path": sheetPath, "box": tableBox, "action": "rename", "name": "a/b"])["error"] != nil)
+    let planChart = try await tool(browser, project: key, token: token, "add_chart", ["path": sheetPath, "table": tableBox, "sheet": "Bevétel 2024"])
+    let workbook = try load(sheetPath)
+    let tableNode = try #require(workbook.nodes.first { $0.id == tableBox })
+    verify(tableNode.file?.sheet != nil && workbook.nodes.first { $0.id == planChart["box"] as? String }?.chart?.sheet != nil)
+    verify(try await tool(browser, project: key, token: token, "table_sheets", ["path": sheetPath, "box": tableBox, "action": "show", "sheet": "Bevétel 2024"])["shown"] as? String == "Bevétel 2024")
+    verify(try load(sheetPath).nodes.first { $0.id == tableBox }?.file?.sheet == nil)
     }
 
     func manageFilesMessagesAndGuide(_ browser: some TestingApplicationTester, token: String, sheetPath: String, box: String) async throws {

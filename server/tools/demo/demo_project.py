@@ -58,7 +58,7 @@ def presentation(f):
     s.box("s-files", 900, y + 270, 380, 80, "**Fájlkezelés**\nfeltöltés, lomtár, ZIP-csomag", fill=2, fs=15, parent="c-server")
     s.box("c-disk", 1680, y + 60, 460, 460, "### Projektmappa", fill=18, align="left", vAlign="top", container=True)
     s.box("d-thnode", 1680, y + 30, 340, 80, "`lap.thnode`\nJSON: dobozok és vonalak", fill=2, fs=15, parent="c-disk")
-    s.box("d-files", 1680, y + 150, 340, 80, "képek, hangok, kód,\n`.tntable`, `.web` mappák", fill=2, fs=15, parent="c-disk")
+    s.box("d-files", 1680, y + 150, 340, 80, "képek, hangok, kód,\n`.table`, `.web` mappák", fill=2, fs=15, parent="c-disk")
     s.box("d-set", 1680, y + 270, 340, 80, "`.settings.json`\njogok, főlap, nevek", fill=2, fs=15, parent="c-disk")
     s.wire("c-ed", "s-sync", startArrow=True, animated=True, color=4, size=2, label="WebSocket")
     s.wire("s-render", "c-map", color=11, type="sCurve", label="SVG / HTML")
@@ -227,7 +227,7 @@ def catppuccin(f):
     rows = [[{"v": "Módszer", "s": 1}, {"v": "Őrlés", "s": 1}, {"v": "Víz (°C)", "s": 1}, {"v": "Idő (s)", "s": 1}, {"v": "Arány", "s": 1}],
             ["Eszpresszó", "finom", 93, 28, "1 : 2"], ["Kotyogós", "közepes-finom", 95, 300, "1 : 7"],
             ["V60", "közepes", 94, 180, "1 : 16"], ["French press", "durva", 95, 240, "1 : 15"], ["Cold brew", "nagyon durva", 20, 64800, "1 : 8"]]
-    tbl = f.add_file("Kávé-módszerek.tntable", table("tbl-coffee", "Kávé-módszerek", rows[:5] + [rows[5]],
+    tbl = f.add_file("Kávé-módszerek.table", table("tbl-coffee", "Kávé-módszerek", rows[:5] + [rows[5]],
                      [{}, {"b": 1, "fill": "#8839ef", "color": "#ffffff", "align": "center"}], widths=[120, 120, 80, 80, 70]))
     s = f.sheet("catppuccin", "Catppuccin – a tökéletes kávé", theme=1, palette=10,
                 text="Folyamatábra a ThinkDefault téma Mély tónusok palettájával.")
@@ -239,7 +239,7 @@ def catppuccin(f):
         y = 100 if i % 2 == 0 else 260
         s.box("s%d" % i, x, y, 260, 120, "### %s\n%s" % (name, desc), fill=fill, textCol=0, shape=shape, fs=15, elevated=(i == 5))
         if i: s.wire("s%d" % (i - 1), "s%d" % i, color=[16, 14, 6, 19, 5][i - 1], type="sCurve", size=2, animated=True)
-    s.file("tbl", "table", tbl, "Kávé-módszerek.tntable", 300, 620, 520, 230)
+    s.file("tbl", "table", tbl, "Kávé-módszerek.table", 300, 620, 520, 230)
     s.chart("chart", 950, 620, 440, 260, "bar", values=[2], labels=0)
     s.wire("tbl", "chart", endArrow=False, type="sCurve")
     s.box("tip", 1550, 620, 360, None, "### Tipp\n\nHa **savanyú**: finomabb őrlés vagy hosszabb idő. Ha **keserű**: durvább őrlés vagy hűvösebb víz.", fill=9, fs=15, align="left")

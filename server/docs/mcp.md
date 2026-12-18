@@ -333,7 +333,7 @@ Ha a dobozpár nem egyértelmű, a szerver felsorolja a szóba jövő vonalakat,
 
 ## 7. Táblázat, grafikon, mappák
 
-- **`write_table`**: `name`-mel új táblázat készül a lap mappájában (`nev.tntable`) és dobozként a lapon; `box`-szal egy
+- **`write_table`**: `name`-mel új táblázat készül a lap mappájában (`nev.table`) és dobozként a lapon; `box`-szal egy
   meglévő táblázat cellái írhatók. `rows`: sorok a `start` cellától (alap `A1`); `cells`: cím → érték
   (`{"B5": "=SUM(B2:B4)"}`). Érték: szám, szöveg, igaz / hamis, `null` (törlés), vagy `=`-vel kezdődő képlet
   (`+ - * / ^`, tartomány, `SUM`, `AVERAGE`, `MIN`, `MAX`, `COUNT`, `ROUND`, `IF`). A „12%”, „1 200 Ft”, „2026.11.24.”
@@ -341,11 +341,14 @@ Ha a dobozpár nem egyértelmű, a szerver felsorolja a szóba jövő vonalakat,
   `replace: true`: előbb minden cella törlődik. A képleteket a szerver számolja; a hibás képleteket a válasz felsorolja.
   Korlát: 1000 sor × 100 oszlop. Az oszlopok a leghosszabb cellájukhoz igazodnak (legfeljebb 420 képpont); a
   `column_widths` (pl. `{"A": 180}`) kézzel állítja.
+- **Munkafüzet:** a táblázat több munkalapos lehet (fülek a doboz alján). A `read_table` és a `write_table` a doboz
+  mutatott munkalapján dolgozik; a `sheet` (név vagy azonosító) másikat választ. Több munkalapnál a válasz `sheet`
+  (a választott) és `sheets` (mind) mezőt kap. Képlet más munkalapra: `=Költség!B2`, `='Bevétel 2024'!A1:A9`.
 - **`read_table`** (`box`): a megjelenített értékek soronként, a képletek címenként, a hibák (az első 200 sor, 30 oszlop).
   Nagy táblázat: `range` (pl. `"A201:AD400"`, legfeljebb 20 000 cella; a válasz `next_range` mezője a következő lap),
   vagy `format: "csv"`: a teljes táblázat (vagy a `range`) statikus pillanatképe, a képletek helyén az értékükkel. A CSV
   szövege a válaszban van (400 kB-ig), és mindig jár hozzá egyszer használható letöltési cím (`download_url`, HTTP GET,
-  10 perc). Ugyanezt az exportot adja a böngészőnek a `GET /api/table-export/<lap>?name=<x.tntable>&format=csv`
+  10 perc). Ugyanezt az exportot adja a böngészőnek a `GET /api/table-export/<lap>?name=<x.table>&format=csv[&sheet=<azonosító>]`
   (választható `&range=A1:D50`) útvonal; a szerkesztő helyi menüje erre köthető.
 - **`add_chart`** (`table`, `kind`: `bar` / `line` / `pie` / `scatter`): grafikon a táblázat mellé, vonallal bekötve; a
   táblázat változását követi. `labels` (címkeoszlop, pl. `"A"`), `values` (adatoszlopok, pl. `["B", "C"]`, legfeljebb 8);

@@ -20,7 +20,7 @@ A 2-es sémájú munkalap megnyitáskor és importáláskor a 3-as objektummodel
 |---|---|---|
 | Alap doboz / konténer | `box` | Konténer = doboz, amibe már húztak valamit. Konténer marad úgy, mint most: csak `box` lehet az. |
 | Szöveges fájl | `text` | Minden nem bináris fájl (.txt, .md, .json, .css, .js, .mjs, .swift, …) egy viselkedést követ. |
-| Táblázat | `table` | `base: text`, `.tntable` fájl; képletek, formázás, CSV-import. Terv és állapot: `docs/EXCEL.md`. |
+| Táblázat | `table` | `base: text`, `.table` munkafüzet (munkalapok fülekkel); képletek, formázás, CSV- és XLSX-import. Terv és állapot: `docs/EXCEL.md`. |
 | Kép | `image` | |
 | Excel-táblázat | `xlsx` | `base: text`, `file: binary`, `.xlsx`: csak nézhető táblázat (görgethető, nagyítható), a szerver alakítja át munkalaponként (`file.sheet`). Terv és állapot: `docs/xlsx-import-plan.md`. |
 | Dokumentum | `document` | Minden más (bináris) fájl: .pdf, .doc, .docx, .zip, … |

@@ -235,7 +235,7 @@ def youtube(f):
 # ---------------------------------------------------------------- 6. táblázat
 def tables(f):
     s = f.sheet("tablazat", "Táblázatkezelés")
-    s.heading("h", 1000, -120, 1300, "# Táblázatkezelés\n\nA `.tntable` fájl a vásznon szerkeszthető táblázat: képletek, cellaformátumok, keretek. A grafikon **adatvonallal** kötődik a táblázathoz vagy CSV-hez, és élőben frissül.")
+    s.heading("h", 1000, -120, 1300, "# Táblázatkezelés\n\nA `.table` fájl a vásznon szerkeszthető táblázat: képletek, cellaformátumok, keretek. A grafikon **adatvonallal** kötődik a táblázathoz vagy CSV-hez, és élőben frissül.")
     head = {"s": 1}
     money = 3
     rows = [[{"v": "Tétel", **head}, {"v": "Q1", **head}, {"v": "Q2", **head}, {"v": "Q3", **head}, {"v": "Q4", **head}, {"v": "Összesen", **head}]]
@@ -262,18 +262,18 @@ def tables(f):
               {"b": 1, "align": "right", "fill": "#e6f4fe", "fmt": {"kind": "currency", "dec": 0, "symbol": "Ft"}},
               {"b": 1, "align": "right", "fmt": {"kind": "currency", "dec": 0, "symbol": "Ft"}, "border": {"top": {"w": 3, "style": "double"}}},
               {"i": 1, "align": "right", "fmt": {"kind": "percent", "dec": 1}}]
-    budget = f.add_file("Költségvetés.tntable", table("tbl-budget", "Költségvetés", rows, styles, widths=[110, 100, 100, 100, 100, 120]))
-    s.file("t-budget", "table", budget, "Költségvetés.tntable", 380, 330, 660, 300)
+    budget = f.add_file("Költségvetés.table", table("tbl-budget", "Költségvetés", rows, styles, widths=[110, 100, 100, 100, 100, 120]))
+    s.file("t-budget", "table", budget, "Költségvetés.table", 380, 330, 660, 300)
     q_rows = [[{"v": "Negyedév", "s": 1}] + [{"v": d[0], "s": 1} for d in data]]
     for q in range(4):
         q_rows.append(["Q%d" % (q + 1)] + [d[q + 1] for d in data])
-    quarters = f.add_file("Negyedévek.tntable", table("tbl-quarters", "Negyedévek", q_rows, [{}, {"b": 1, "fill": "#3e63dd", "color": "#ffffff"}], widths=[90, 90, 100, 100, 90]))
-    s.file("t-quarters", "table", quarters, "Negyedévek.tntable", 1100, 170, 500, 150, contentFit=True)
+    quarters = f.add_file("Negyedévek.table", table("tbl-quarters", "Negyedévek", q_rows, [{}, {"b": 1, "fill": "#3e63dd", "color": "#ffffff"}], widths=[90, 90, 100, 100, 90]))
+    s.file("t-quarters", "table", quarters, "Negyedévek.table", 1100, 170, 500, 150, contentFit=True)
     s.chart("c-bar", 1100, 430, 520, 300, "bar", values=[1, 2, 3, 4], labels=0)
     s.wire("t-quarters", "c-bar", endArrow=False)
     pie_rows = [[{"v": "Platform", "s": 1}, {"v": "Látogató", "s": 1}], ["Asztali", 5400], ["Mobil", 3900], ["Tablet", 1100], ["Egyéb", 300]]
-    pie = f.add_file("Látogatók.tntable", table("tbl-pie", "Látogatók", pie_rows, [{}, {"b": 1, "fill": "#29a383", "color": "#ffffff"}], widths=[120, 100]))
-    s.file("t-pie", "table", pie, "Látogatók.tntable", 1700, 230, 280, 200, contentFit=True)
+    pie = f.add_file("Látogatók.table", table("tbl-pie", "Látogatók", pie_rows, [{}, {"b": 1, "fill": "#29a383", "color": "#ffffff"}], widths=[120, 100]))
+    s.file("t-pie", "table", pie, "Látogatók.table", 1700, 230, 280, 200, contentFit=True)
     s.chart("c-pie", 1700, 560, 340, 300, "pie", values=[1], labels=0)
     s.wire("t-pie", "c-pie", endArrow=False)
     lines = ["nap,hőmérséklet,páratartalom,szél"]

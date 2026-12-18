@@ -1,10 +1,11 @@
 // Közös tesztesetek (Tests/TableFixtures) a JavaScript-oldalra; a Swift párja: Tests/ThinkTableTests/FixtureTests.swift.
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
-import {recalculate} from "../../Public/table/table-engine.js";
+import {recalculate, recalculateWorkbook} from "../../Public/table/table-engine.js";
 import {display, parseInput} from "../../Public/table/table-format.js";
-import {completeFormula, move, shift, trailingFunction} from "../../Public/table/table-formula.js";
-import {decodeTable, encodeTable, emptyTable, parseAddress, setCell, styleIndex} from "../../Public/table/table-document.js";
+import {completeFormula, move, removeSheet, renameSheet, shift, trailingFunction} from "../../Public/table/table-formula.js";
+import {appendSheet, decodeTable, decodeWorkbook, emptyTable, emptyWorkbook, encodeTable, encodeWorkbook, parseAddress, setCell,
+  sheetIndex, styleIndex, validSheetName} from "../../Public/table/table-document.js";
 import {TableEditor} from "../../Public/table/table-edit.js";
 import {detectSeparator} from "../../Public/table/table-csv.js";
 
@@ -55,15 +56,61 @@ for (const test of fixture("inputs.json")) check("bemenet " + JSON.stringify(tes
 });
 
 for (const test of fixture("rewrite.json")) check("átírás " + test.formula + " " + test.op, () => assert.equal(
-  test.op === "shift" ? shift(test.formula, test.axis, test.at, test.count) : move(test.formula, test.rows, test.cols), test.expect));
+  test.op === "shift" ? shift(test.formula, test.axis, test.at, test.count, test.sheet ?? null, test.own ?? true)
+    : test.op === "renameSheet" ? renameSheet(test.formula, test.from, test.to)
+    : test.op === "removeSheet" ? removeSheet(test.formula, test.name)
+    : move(test.formula, test.rows, test.cols), test.expect));
 
-check("dokumentum oda-vissza", () => {
+// Munkafüzet: munkalapközi képletek (Swift: sharedWorkbookFixtures).
+const located = (book, key) => { const at = key.indexOf("!"); return [sheetIndex(book, key.slice(0, at)), key.slice(at + 1)]; };
+for (const test of fixture("workbook.json")) {
+  const book = emptyWorkbook(test.name, 1, 1);
+  book.sheets = [];
+  for (const sheet of test.sheets) {
+    const doc = emptyTable(null, 1, 1);
+    apply(sheet.cells, doc);
+    appendSheet(book, doc, sheet.name);
+  }
+  recalculateWorkbook(book);
+  const value = key => { const [index, name] = located(book, key); return book.sheets[index].cells[name]?.v; };
+  for (const [key, expected] of Object.entries(test.expect)) check(test.name + ": " + key, () => assert.deepEqual(value(key), expected));
+  if (test.change) {
+    const changed = Object.keys(test.change).sort().map(key => {
+      const [sheet, name] = located(book, key);
+      apply({[name]: test.change[key]}, book.sheets[sheet]);
+      return {sheet, name};
+    });
+    recalculateWorkbook(book, changed);
+    for (const [key, expected] of Object.entries(test.after))
+      check(test.name + " (változás után): " + key, () => assert.deepEqual(value(key), expected));
+    const partial = encodeWorkbook(book);
+    recalculateWorkbook(book);
+    check(test.name + ": a részleges újraszámolás egyezik a teljessel", () => assert.equal(encodeWorkbook(book), partial));
+  }
+}
+
+check("munkafüzet oda-vissza", () => {
   const doc = emptyTable("Próba", 3, 2);
   setCell(doc, "B2", {f: "1+1", v: 2, s: styleIndex(doc, {b: true, border: {bottom: {w: 2, color: "#333333"}}})});
-  const text = encodeTable(doc);
-  assert.deepEqual(decodeTable(text), doc);
-  assert.ok(text.includes('"b":1'));
-  assert.throws(() => decodeTable('{"format":"thinknodes-table","version":1,"size":{"rows":1,"cols":1},"cells":{"ZZZZ1":{"v":1}}}'));
+  const text = encodeWorkbook(doc);
+  const read = decodeWorkbook(text);
+  assert.equal(encodeWorkbook(read), text);
+  assert.deepEqual(decodeTable(text).cells, doc.cells);
+  assert.equal(read.sheets[0].styles, read.styles);
+  assert.ok(text.includes('"b":1') && text.includes('"version":2') && !text.includes('"book"'));
+  assert.throws(() => decodeWorkbook('{"format":"thinknodes-table","version":2,"sheets":[{"size":{"rows":1,"cols":1},"cells":{"ZZZZ1":{"v":1}}}]}'));
+  // A régi (.tntable, 1-es verziójú) táblázat nem olvasható.
+  assert.throws(() => decodeWorkbook('{"format":"thinknodes-table","version":1,"id":"a","size":{"rows":1,"cols":1},"styles":[{}],"cells":{}}'));
+  const fixed = decodeWorkbook('{"format":"thinknodes-table","version":2,"id":"a","styles":[],"sheets":[{"name":"A","cells":{}},{"id":"x","name":"a","cells":{}},{"id":"x","name":"B!","cells":{}}]}');
+  assert.deepEqual(fixed.sheets.map(sheet => sheet.name), ["A", "a 2", "B"]);
+  assert.equal(new Set(fixed.sheets.map(sheet => sheet.id)).size, 3);
+  assert.ok(validSheetName("Bevétel 2024") && !validSheetName("a/b") && !validSheetName(" a") && !validSheetName("x".repeat(32)));
+  // Másik munkafüzet munkalapja: a stílusai a közösek közé kerülnek.
+  const other = emptyTable(null, 1, 1);
+  setCell(other, "A1", {v: "x", s: styleIndex(other, {i: 1})});
+  const added = appendSheet(read, other, "munka1");
+  assert.equal(added.name, "munka1 2");
+  assert.deepEqual(read.styles[added.cells.A1.s], {i: 1});
 });
 
 check("CSV-elválasztó (a Swift-tel egyezően)", () => {

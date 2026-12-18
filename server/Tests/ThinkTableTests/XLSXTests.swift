@@ -170,3 +170,23 @@ private func read(_ parts: [String: Data]) throws -> [TableXLSX.Sheet] { try Tab
 @Test func xlsxNotWorkbook() {
     #expect(throws: TableXLSX.Problem.notWorkbook) { try TableXLSX.read(name: "x") { _ in nil } }
 }
+
+/// Egy munkafüzetbe: a munkalapközi képlet megmarad (a rejtett munkalapra mutató helyén a tárolt érték), a tiltott
+/// karakteres munkalapnév megtisztul, és a rá mutató képletek követik (docs/munkalapok-plan.md).
+@Test func xlsxWorkbookKeepsSheetReferences() throws {
+    let first = #"<sheetData><row r="1"><c r="A1"><v>5</v></c><c r="B1"><f>Összesítő!A1*2</f><v>0</v></c><c r="C1"><f>'Év!'!A1</f><v>0</v></c></row></sheetData>"#
+    let second = #"<sheetData><row r="1"><c r="A1"><f>'Bevétel 2024'!A1+1</f><v>0</v></c><c r="B1"><f>Rejtett!A1</f><v>9</v></c></row></sheetData>"#
+    let third = #"<sheetData><row r="1"><c r="A1"><v>3</v></c></row></sheetData>"#
+    let parts = workbook(sheets: [("Bevétel 2024", first, nil), ("Összesítő", second, nil), ("Rejtett", "<sheetData/>", "hidden"), ("Év!", third, nil)])
+    let (book, truncated) = try TableXLSX.workbook(name: "Füzet") { parts[$0] }
+    #expect(!truncated && book.name == "Füzet")
+    #expect(book.sheets.map(\.name) == ["Bevétel 2024", "Összesítő", "Év"])
+    #expect(Set(book.sheets.map(\.id)).count == 3)
+    #expect(book.sheets[0].cells["B1"] == TableCell(v: .number(12), f: "Összesítő!A1*2"))
+    #expect(book.sheets[0].cells["C1"] == TableCell(v: .number(3), f: "Év!A1"))
+    #expect(book.sheets[1].cells["A1"] == TableCell(v: .number(6), f: "'Bevétel 2024'!A1+1"))
+    #expect(book.sheets[1].cells["B1"] == TableCell(v: .number(9), fx: "Rejtett!A1"))
+    // Önálló munkalapként (szétszedve) a munkalapközi képlet helyén a tárolt érték marad.
+    let alone = try read(parts)
+    #expect(alone[0].document.cells["B1"] == TableCell(v: .number(0), fx: "Összesítő!A1*2"))
+}

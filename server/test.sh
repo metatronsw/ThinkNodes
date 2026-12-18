@@ -60,7 +60,7 @@ server_dir="$PWD"
 # swift_files: Tests/ThinkNodesTests vagy Tests/ThinkTableTests alatti fájlok; js_files: Tests/Editor alatti fájlok.
 declare -A swift_files js_files
 swift_files[table]="ThinkTableTests/*.swift"
-js_files[table]="table-engine.mjs table-fuzz.mjs"
+js_files[table]="table-engine.mjs table-fuzz.mjs table-workbook.mjs"
 swift_files[markdown]="ThinkNodesTests/TextWrapTests.swift ThinkNodesTests/TextNoteTests.swift"
 js_files[markdown]="text-flow.mjs text-indent.mjs"
 js_files[editor]="commands.mjs gestures.mjs menu-shape.mjs mouse.mjs instances.mjs history.mjs sheet-patch.mjs sheet-print.mjs laser.mjs text-flow.mjs text-indent.mjs wires.mjs sketch.mjs edit-layout.mjs web-live.mjs guide.mjs arrange-core.mjs circuit-core.mjs circuit-tail.mjs layout-labels.mjs text-lines.mjs drag-ghost.mjs"

@@ -1006,8 +1006,8 @@ func polygonBoxesRoundTrip(shape: Shape, corners: Int, borderX: String) throws {
 /// „Tartalom a dobozhoz” táblázat: saját, SVG-vel skálázott foreignObject (torzítás nélkül), a jegyzet üres; a beállítás
 /// mentés után is megmarad.
 @Test func contentFitTableIsScaledAsAWhole() throws {
-    let text = #"{"cells":{},"format":"thinknodes-table","grid":true,"id":"tbl-fit","size":{"cols":5,"rows":20},"styles":[{}],"version":1}"#
-    var node = Idea(id: "tb", type: "table", file: CanvasFile(asset: "file-tb", filename: "t.tntable"), position: Point(x: 0, y: 0))
+    let text = #"{"format":"thinknodes-table","id":"tbl-fit","sheets":[{"cells":{},"grid":true,"id":"sh-1","name":"Munka1","size":{"cols":5,"rows":20}}],"styles":[{}],"version":2}"#
+    var node = Idea(id: "tb", type: "table", file: CanvasFile(asset: "file-tb", filename: "t.table"), position: Point(x: 0, y: 0))
     node.width = 420
     node.height = 260
     node.contentFit = true
@@ -1115,15 +1115,15 @@ func polygonBoxesRoundTrip(shape: Shape, corners: Int, borderX: String) throws {
         Idea(id: "txt", type: "text", file: CanvasFile(asset: "file-txt", filename: "j.txt"), position: Point(x: 600, y: 0)),
         Idea(id: "code", type: "code", file: CanvasFile(asset: "file-js", filename: "a.js"), position: Point(x: 900, y: 0)),
         Idea(id: "csv", type: "csv", file: CanvasFile(asset: "file-csv", filename: "a.csv"), position: Point(x: 0, y: 300)),
-        Idea(id: "table", type: "table", file: CanvasFile(asset: "file-tb", filename: "t.tntable"), position: Point(x: 300, y: 300)),
-        Idea(id: "fit", type: "table", file: CanvasFile(asset: "file-tb2", filename: "u.tntable"), position: Point(x: 600, y: 300)),
+        Idea(id: "table", type: "table", file: CanvasFile(asset: "file-tb", filename: "t.table"), position: Point(x: 300, y: 300)),
+        Idea(id: "fit", type: "table", file: CanvasFile(asset: "file-tb2", filename: "u.table"), position: Point(x: 600, y: 300)),
         Idea(id: "image", type: "image", file: CanvasFile(asset: "kep.png", filename: "kep.png"), position: Point(x: 900, y: 300)),
         Idea(id: "audio", type: "audio", file: CanvasFile(asset: "hang.mp3", filename: "hang.mp3"), position: Point(x: 0, y: 600)),
         Idea(id: "doc", type: "document", file: CanvasFile(asset: "leiras.pdf", filename: "leiras.pdf"), position: Point(x: 300, y: 600)),
     ]
     nodes[6].contentFit = true
     nodes[0].text += "\n\n[link](https://example.com)"
-    let table = #"{"cells":{"A1":{"v":"<b>&</b>"},"B2":{"v":1500}},"format":"thinknodes-table","grid":true,"id":"tbl-xml","size":{"cols":3,"rows":4},"styles":[{}],"version":1}"#
+    let table = #"{"format":"thinknodes-table","id":"tbl-xml","sheets":[{"cells":{"A1":{"v":"<b>&</b>"},"B2":{"v":1500}},"grid":true,"id":"sh-1","name":"Munka1","size":{"cols":3,"rows":4}}],"styles":[{}],"version":2}"#
     let texts = ["md": "# Cím\nsor<br>\n\n- a\n- b\n\n---\n\n&nbsp; <i>x</i>", "txt": "a < b & c", "code": "if (a < b) { x = \"&\"; }",
                  "csv": "a,b\n1,<2>\n&,x", "table": table, "fit": table]
     let svg = boardSVG(Worksheet(title: "XML & <próba>", nodes: nodes), fileText: { texts[$0.id] })

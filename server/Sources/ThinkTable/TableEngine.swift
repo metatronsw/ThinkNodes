@@ -42,6 +42,23 @@ public enum TableEngine {
     /// Argumentum: egyetlen érték vagy tartomány értékei.
     enum Argument { case scalar(Value), range([Value]) }
 
+    /// A munkafüzet munkalapjainak kiértékelői: a munkalapközi hivatkozás (`Munka2!A1`) a másik munkalap kiértékelőjét kérdezi,
+    /// így a kör munkalapokon át is `#CIRC!`.
+    final class Book {
+        var contexts: [Context] = []
+        let names: [String: Int]
+
+        init(_ documents: [TableDocument], names: [String], resolver: TableResolver?, dirty: [Set<String>]?) {
+            var map: [String: Int] = [:]
+            for (index, name) in names.enumerated() where map[name.lowercased()] == nil { map[name.lowercased()] = index }
+            self.names = map
+            contexts = documents.enumerated().map { Context($0.element, resolver: resolver, dirty: dirty?[$0.offset]) }
+            for context in contexts { context.book = self }
+        }
+
+        func context(_ table: String) -> Context? { names[table.lowercased()].map { contexts[$0] } }
+    }
+
     final class Context {
         var document: TableDocument
         let resolver: TableResolver?
@@ -49,9 +66,18 @@ public enum TableEngine {
         var visiting: Set<String> = []
         /// Az újraszámolandó képletes cellák; nil: mind.
         let dirty: Set<String>?
+        /// A munkafüzet (munkalapközi hivatkozásokhoz); a `Book` tartja életben.
+        unowned(unsafe) var book: Book?
 
         init(_ document: TableDocument, resolver: TableResolver?, dirty: Set<String>?) {
             self.document = document; self.resolver = resolver; self.dirty = dirty
+        }
+
+        /// A hivatkozott táblázat mérete: a saját, a munkafüzet munkalapjáé, vagy a külső táblázaté.
+        func bounds(_ table: String?) -> TableSize? {
+            guard let table else { return document.size }
+            if let other = book?.context(table) { return other.document.size }
+            return resolver?.bounds(table: table)
         }
 
         func cellValue(_ name: String) -> Value {
@@ -75,6 +101,7 @@ public enum TableEngine {
 
         func lookup(_ ref: FormulaRef, row: Int) -> Value {
             if let table = ref.table {
+                if let other = book?.context(table) { return other.cellValue(CellAddress(row: row, col: ref.col).name) }
                 guard let resolver, let value = resolver.value(table: table, at: CellAddress(row: row, col: ref.col)) else { return .error("#REF!") }
                 return Value(value)
             }
@@ -82,11 +109,7 @@ public enum TableEngine {
         }
 
         func rangeValues(_ a: FormulaRef, _ b: FormulaRef) -> [Value]? {
-            let size: TableSize
-            if let table = a.table {
-                guard let bounds = resolver?.bounds(table: table) else { return nil }
-                size = bounds
-            } else { size = document.size }
+            guard let size = bounds(a.table) else { return nil }
             let c0 = min(a.col, b.col), c1 = min(max(a.col, b.col), size.cols - 1)
             let r0 = min(a.row ?? 0, b.row ?? 0)
             let r1 = a.row == nil ? size.rows - 1 : min(max(a.row!, b.row!), size.rows - 1)
@@ -117,33 +140,75 @@ public enum TableEngine {
 
     /// A megváltozott cellák és az összes, tőlük (közvetve is) függő képletes cella.
     public static func dependents(of changed: [String], in document: TableDocument) -> Set<String> {
-        var single: [String: [String]] = [:]
-        var ranges: [(FormulaRef, FormulaRef, String)] = []
-        for (name, cell) in document.cells {
-            guard let formula = cell.f, let expr = try? TableFormula.parse(formula) else { continue }
-            let refs = TableFormula.references(expr)
-            for ref in refs.cells where ref.table == nil {
-                single[CellAddress(row: ref.row ?? 0, col: ref.col).name, default: []].append(name)
+        dependents(of: changed.map { SheetCell(sheet: 0, name: $0) }, in: [document], names: [])[0]
+    }
+
+    /// Munkalap és cella a munkafüzetben.
+    public struct SheetCell: Hashable, Sendable {
+        public var sheet: Int
+        public var name: String
+        public init(sheet: Int, name: String) { self.sheet = sheet; self.name = name }
+    }
+
+    /// Munkafüzet: a megváltozott cellák és a tőlük (munkalapokon át, közvetve is) függő képletes cellák, munkalaponként.
+    static func dependents(of changed: [SheetCell], in documents: [TableDocument], names: [String]) -> [Set<String>] {
+        var lookup: [String: Int] = [:]
+        for (index, name) in names.enumerated() where lookup[name.lowercased()] == nil { lookup[name.lowercased()] = index }
+        func target(_ table: String?, _ own: Int) -> Int? { table.map { lookup[$0.lowercased()] } ?? own }
+        var single: [SheetCell: [SheetCell]] = [:]
+        var ranges: [(Int, FormulaRef, FormulaRef, SheetCell)] = []
+        for (sheet, document) in documents.enumerated() {
+            for (name, cell) in document.cells {
+                guard let formula = cell.f, let expr = try? TableFormula.parse(formula) else { continue }
+                let user = SheetCell(sheet: sheet, name: name)
+                let refs = TableFormula.references(expr)
+                for ref in refs.cells {
+                    guard let to = target(ref.table, sheet) else { continue }
+                    single[SheetCell(sheet: to, name: CellAddress(row: ref.row ?? 0, col: ref.col).name), default: []].append(user)
+                }
+                for (a, b) in refs.ranges { if let to = target(a.table, sheet) { ranges.append((to, a, b, user)) } }
             }
-            for (a, b) in refs.ranges where a.table == nil { ranges.append((a, b, name)) }
         }
-        var result = Set(changed.filter { document.cells[$0]?.f != nil })
+        var result = Array(repeating: Set<String>(), count: documents.count)
+        for item in changed where documents.indices.contains(item.sheet) && documents[item.sheet].cells[item.name]?.f != nil {
+            result[item.sheet].insert(item.name)
+        }
         var queue = changed
         var seen = Set(changed)
-        while let name = queue.popLast() {
-            guard let address = CellAddress(name) else { continue }
-            var users = single[name] ?? []
-            for (a, b, user) in ranges {
+        while let item = queue.popLast() {
+            guard let address = CellAddress(item.name) else { continue }
+            var users = single[item] ?? []
+            for (sheet, a, b, user) in ranges where sheet == item.sheet {
                 let c0 = min(a.col, b.col), c1 = max(a.col, b.col)
                 let inRows = a.row == nil || (min(a.row!, b.row!)...max(a.row!, b.row!)).contains(address.row)
                 if inRows && (c0...c1).contains(address.col) { users.append(user) }
             }
             for user in users where seen.insert(user).inserted {
-                result.insert(user)
+                result[user.sheet].insert(user.name)
                 queue.append(user)
             }
         }
         return result
+    }
+
+    /// Munkafüzet újraszámolása: minden képletes cella (`changed == nil`), vagy a megváltozott cellák és a tőlük (más
+    /// munkalapon is) függők. A visszatérési érték a megváltozott értékű cellák.
+    @discardableResult
+    public static func recalculate(_ workbook: inout TableWorkbook, changed: [SheetCell]? = nil, resolver: TableResolver? = nil) -> [SheetCell] {
+        let documents = workbook.sheets.indices.map { workbook.document($0) }
+        let names = workbook.sheets.map(\.name)
+        let dirty = changed.map { dependents(of: $0, in: documents, names: names) }
+        let book = Book(documents, names: names, resolver: resolver, dirty: dirty)
+        var updated: [SheetCell] = []
+        for (sheet, context) in book.contexts.enumerated() {
+            let targets = dirty.map { Array($0[sheet]) } ?? documents[sheet].cells.compactMap { $0.value.f == nil ? nil : $0.key }
+            for name in targets.sorted() where workbook.sheets[sheet].cells[name]?.f != nil {
+                let value = context.cellValue(name).cellValue
+                if workbook.sheets[sheet].cells[name]?.v != value { updated.append(SheetCell(sheet: sheet, name: name)) }
+                workbook.sheets[sheet].cells[name]?.v = value
+            }
+        }
+        return updated
     }
 
     // MARK: Kiértékelés

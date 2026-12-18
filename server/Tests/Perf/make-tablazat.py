@@ -11,12 +11,12 @@ media = {}
 letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
 
 
-def table(name, height, columns, cells=None, header=1, **extra):
-    doc = {"format": "thinknodes-table", "version": 1, "id": "tbl-" + name, "name": name, "grid": True, "styles": [{}],
-           "size": {"rows": height, "cols": columns}, "cells": cells or {}}
-    if header: doc["header"] = {"rows": header}
-    doc.update(extra)
-    return doc
+def table(name, height, columns, cells=None, header=1, styles=None, **extra):
+    """Egymunkalapos munkafüzet (.table, docs/munkalapok-plan.md); `extra`: a munkalap mezői (cols, rows, grid …)."""
+    sheet = {"id": "sh-" + name[:20], "name": "Munka1", "grid": True, "size": {"rows": height, "cols": columns}, "cells": cells or {}}
+    if header: sheet["header"] = {"rows": header}
+    sheet.update(extra)
+    return {"format": "thinknodes-table", "version": 2, "id": "tbl-" + name, "name": name, "styles": styles or [{}], "sheets": [sheet]}
 
 
 def filled(rows, cols, header=1):
@@ -100,7 +100,7 @@ def main():
     ]
     nodes = []
     for n, (i, doc, w, h, extra) in enumerate(tables):
-        nodes.append(node(i, "table", (n % 4) * 560, (n // 4) * 480, w, h, file=asset(i + ".tntable", json.dumps(doc, ensure_ascii=False)), **extra))
+        nodes.append(node(i, "table", (n % 4) * 560, (n // 4) * 480, w, h, file=asset(i + ".table", json.dumps(doc, ensure_ascii=False)), **extra))
     save("tablak", "Táblázatok nézete", nodes)
     # 200 sor fölötti táblázat (TN_SHEETS=nagy): a nyugalmi kép és a kijelölt nézet is minden sort mutat, mint a szerkesztő;
     # 300 sor fölött a kijelölt nézet csak a látható sorokat rajzolja (editor.js renderGridWindow). Eltérő sormagasságokkal.
@@ -110,13 +110,13 @@ def main():
         ("t-400", table("t400", 400, 4, filled(400, 4), rows=tall), 400, 300, {"scroll": {"x": 0, "y": 6000}}),
         ("t-400-20", table("t40020", 400, 4, filled(400, 4), rows=tall), 520, 400, {"fontSz": 20, "scroll": {"x": 0, "y": 9000}}),
     ]
-    save("nagy", "Nagy táblázatok", [node(i, "table", n * 700, 0, w, h, file=asset(i + ".tntable", json.dumps(doc, ensure_ascii=False)), **extra)
+    save("nagy", "Nagy táblázatok", [node(i, "table", n * 700, 0, w, h, file=asset(i + ".table", json.dumps(doc, ensure_ascii=False)), **extra)
          for n, (i, doc, w, h, extra) in enumerate(bigs)])
     # Kis nagyítás (TN_SHEETS=tavol, editor.js farGrid): a tartalom a betű képernyőn látszó mérete szerint tűnik el (13-as betű
     # 25%-on), helyette keret, ikon és fájlnév. A dobozok szétszórva, hogy a lap 10%-ig kicsinyíthető legyen.
     fars = [("f-08", 8), ("f-13", 13), ("f-20", 20), ("f-40", 40)]
     save("tavol", "Táblázat messziről", [node(i, "table", (n % 2) * 13000, (n // 2) * 8000, 480, 300, fontSz=size,
-         file=asset(i + "-merleg-" + str(size) + ".tntable", json.dumps(table(i, 12, 4, filled(12, 4)), ensure_ascii=False)))
+         file=asset(i + "-merleg-" + str(size) + ".table", json.dumps(table(i, 12, 4, filled(12, 4)), ensure_ascii=False)))
          for n, (i, size) in enumerate(fars)] + [node("f-csv", "csv", 6500, 4000, 480, 300, fontSz=13, file=asset("f-csv-lista.csv", "név,érték\nalma,1\nkörte,2\n"))])
     # Szerkesztési próbák: üres és kitöltött táblázat, ebbe gépel a safari-tablazat.py.
     edits = [
@@ -124,7 +124,7 @@ def main():
         ("e-ures20", table("ures20", 8, 4), 321, 228, {"fontSz": 20}),
         ("e-keplet", table("ekeplet", 7, 4, formulas()), 321, 169, {}),
     ]
-    save("szerkesztes", "Táblázat szerkesztése", [node(i, "table", n * 560, 0, w, h, file=asset(i + ".tntable", json.dumps(doc, ensure_ascii=False)), **extra)
+    save("szerkesztes", "Táblázat szerkesztése", [node(i, "table", n * 560, 0, w, h, file=asset(i + ".table", json.dumps(doc, ensure_ascii=False)), **extra)
          for n, (i, doc, w, h, extra) in enumerate(edits)])
     # CSV: az oszlopszélesség a betűk számából és a doboz betűméretéből (Rendering.swift csvGridDocument, editor.js csvDocument).
     text = "név,érték,megjegyzés\nalma,1,piros\nkörte,22,sárga\nszilva,333,kék és hosszabb szöveg\nbarack,4,\nmeggy,55555,x\n"

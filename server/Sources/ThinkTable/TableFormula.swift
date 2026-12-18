@@ -335,9 +335,11 @@ public enum TableFormula {
     public enum Axis: Sendable { case row, col }
 
     /// Sorok vagy oszlopok beszúrása (`count > 0`) vagy törlése (`count < 0`) az `at` helytől.
-    /// A saját táblázatra mutató hivatkozások eltolódnak; a törölt cellára mutatóból `#REF!` lesz, a tartomány szűkül.
-    public static func shift(_ formula: String, axis: Axis, at: Int, count: Int) -> String {
-        rewrite(formula) { first, second in
+    /// A saját munkalapra (`own`) és a `sheet` nevű munkalapra mutató hivatkozások eltolódnak; a törölt cellára mutatóból
+    /// `#REF!` lesz, a tartomány szűkül. Másik munkalap képleténél `own: false`, `sheet`: az eltolt munkalap neve.
+    public static func shift(_ formula: String, axis: Axis, at: Int, count: Int, sheet: String? = nil, own: Bool = true) -> String {
+        let target = sheet?.lowercased()
+        return rewrite(formula, where: { $0 == nil ? own : $0!.lowercased() == target }) { first, second in
             func index(_ r: FormulaRef) -> Int? { axis == .row ? r.row : r.col }
             func set(_ r: inout FormulaRef, _ v: Int) { if axis == .row { r.row = v } else { r.col = v } }
             if var a = first, var b = second {
@@ -368,7 +370,7 @@ public enum TableFormula {
 
     /// Másolás / beillesztés: a relatív hivatkozások eltolódnak; ha a tábla szélén kívülre esnének, `#REF!`.
     public static func move(_ formula: String, rows: Int, cols: Int) -> String {
-        rewrite(formula) { first, second in
+        rewrite(formula, where: { _ in true }) { first, second in
             func moved(_ r: FormulaRef) -> FormulaRef? {
                 var r = r
                 if !r.colAbs { r.col += cols }
@@ -382,31 +384,59 @@ public enum TableFormula {
         }
     }
 
-    /// Token szintű átírás: csak a saját táblázatra mutató hivatkozások szövege változik, minden más (szóközök, magyar
-    /// függvénynevek, elválasztók) változatlan marad. A `transform` nil eredménye `#REF!`.
-    static func rewrite(_ formula: String, _ transform: (FormulaRef?, FormulaRef?) -> (FormulaRef?, FormulaRef?)?) -> String {
+    /// Munkalap átnevezése: a rá mutató hivatkozások előtagja az új név (szükség esetén idézőjelben).
+    public static func renameSheet(_ formula: String, from: String, to: String) -> String {
+        let old = from.lowercased()
+        return rewrite(formula, where: { $0?.lowercased() == old }, prefix: sheetPrefix(to)) { ($0, $1) }
+    }
+
+    /// Munkalap törlése: a rá mutató hivatkozásokból `#REF!` lesz.
+    public static func removeSheet(_ formula: String, name: String) -> String {
+        let old = name.lowercased()
+        return rewrite(formula, where: { $0?.lowercased() == old }) { _, _ in nil }
+    }
+
+    /// Munkalap-előtag a képletbe: `Munka2!`, vagy idézőjelben, ha a név nem egyszerű azonosító (`'Bevétel 2024'!`).
+    public static func sheetPrefix(_ name: String) -> String {
+        let plain = name.first.map { $0.isLetter || $0 == "_" } == true
+            && name.allSatisfy { $0.isLetter || $0.isNumber || $0 == "_" || $0 == "." }
+            && parseRef(name, columnOnlyAllowed: true) == nil
+            && !["TRUE", "FALSE", "IGAZ", "HAMIS"].contains(name.uppercased())
+        return plain ? name + "!" : "'" + name.replacingOccurrences(of: "'", with: "''") + "'!"
+    }
+
+    /// Token szintű átírás: csak a `applies` szerinti munkalapra mutató hivatkozások (nil: a saját) szövege változik, minden
+    /// más (szóközök, elválasztók) változatlan marad. A tartomány (`Munka2!A1:B5`) egyben. A `transform` nil eredménye
+    /// `#REF!`; `prefix`: a hivatkozások új munkalap-előtagja (átnevezés).
+    static func rewrite(_ formula: String, where applies: (String?) -> Bool = { $0 == nil }, prefix newPrefix: String? = nil,
+                        _ transform: (FormulaRef?, FormulaRef?) -> (FormulaRef?, FormulaRef?)?) -> String {
         guard let tokens = try? tokenize(formula) else { return formula }
         var result = ""
         var cursor = formula.startIndex
         var index = 0
         while index < tokens.count {
             let located = tokens[index]
-            guard case .ref(let first, let prefix) = located.token, first.table == nil else { index += 1; continue }
-            result += formula[cursor..<located.start]
+            guard case .ref(let first, let prefix) = located.token else { index += 1; continue }
             var end = located.end
             var second: FormulaRef?
-            if index + 2 < tokens.count, tokens[index + 1].token == .op(":"), case .ref(let b, _) = tokens[index + 2].token, b.table == nil {
+            var secondPrefix = ""
+            if index + 2 < tokens.count, tokens[index + 1].token == .op(":"), case .ref(let b, let bPrefix) = tokens[index + 2].token,
+               b.table == nil || b.table?.lowercased() == first.table?.lowercased() {
                 second = b
+                secondPrefix = bPrefix
                 end = tokens[index + 2].end
-                index += 2
             }
+            guard applies(first.table) else { index += second == nil ? 1 : 3; continue }
+            result += formula[cursor..<located.start]
             if let (a, b) = transform(first, second), let a {
-                result += prefix + a.text + (b.map { ":" + $0.text } ?? "")
+                let head = prefix.isEmpty ? "" : newPrefix ?? prefix
+                let tail = secondPrefix.isEmpty ? "" : newPrefix ?? secondPrefix
+                result += head + a.text + (b.map { ":" + tail + $0.text } ?? "")
             } else {
                 result += "#REF!"
             }
             cursor = end
-            index += 1
+            index += second == nil ? 1 : 3
         }
         result += formula[cursor...]
         return result

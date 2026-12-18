@@ -1,0 +1,190 @@
+[
+ {
+  "name": "munkalapközi hivatkozás",
+  "sheets": [
+   {
+    "name": "Munka1",
+    "cells": {
+     "A1": "5",
+     "A2": "=Munka2!A1*2",
+     "A3": "=SUM(Munka2!A1:A3)",
+     "A4": "='Bevétel 2024'!B1",
+     "A5": "=munka2!a2"
+    }
+   },
+   {
+    "name": "Munka2",
+    "cells": {
+     "A1": "7",
+     "A2": "3",
+     "A3": "=Munka1!A1+1"
+    }
+   },
+   {
+    "name": "Bevétel 2024",
+    "cells": {
+     "B1": "=Munka1!A1&\"x\""
+    }
+   }
+  ],
+  "expect": {
+   "Munka1!A2": 14,
+   "Munka1!A3": 16,
+   "Munka1!A4": "5x",
+   "Munka1!A5": 3,
+   "Munka2!A3": 6,
+   "Bevétel 2024!B1": "5x"
+  },
+  "change": {
+   "Munka1!A1": "10"
+  },
+  "after": {
+   "Munka2!A3": 11,
+   "Munka1!A3": 21,
+   "Munka1!A4": "10x",
+   "Bevétel 2024!B1": "10x",
+   "Munka1!A2": 14
+  }
+ },
+ {
+  "name": "munkalapközi lánc változása",
+  "sheets": [
+   {
+    "name": "Alap",
+    "cells": {
+     "A1": "2"
+    }
+   },
+   {
+    "name": "Köztes",
+    "cells": {
+     "A1": "=Alap!A1*10"
+    }
+   },
+   {
+    "name": "Vég",
+    "cells": {
+     "A1": "=Köztes!A1+1",
+     "A2": "=SUM(Köztes!A:A)"
+    }
+   }
+  ],
+  "expect": {
+   "Köztes!A1": 20,
+   "Vég!A1": 21,
+   "Vég!A2": 20
+  },
+  "change": {
+   "Alap!A1": "3"
+  },
+  "after": {
+   "Köztes!A1": 30,
+   "Vég!A1": 31,
+   "Vég!A2": 30
+  }
+ },
+ {
+  "name": "munkalapközi kör",
+  "sheets": [
+   {
+    "name": "Munka1",
+    "cells": {
+     "A1": "=Munka2!A1+1"
+    }
+   },
+   {
+    "name": "Munka2",
+    "cells": {
+     "A1": "=Munka1!A1+1"
+    }
+   }
+  ],
+  "expect": {
+   "Munka1!A1": {
+    "err": "#CIRC!"
+   },
+   "Munka2!A1": {
+    "err": "#CIRC!"
+   }
+  }
+ },
+ {
+  "name": "nem létező munkalap",
+  "sheets": [
+   {
+    "name": "Munka1",
+    "cells": {
+     "A1": "=Nincs!A1",
+     "A2": "=SUM(Nincs!A1:B2)",
+     "A3": "=IFERROR(Nincs!A1;0)"
+    }
+   }
+  ],
+  "expect": {
+   "Munka1!A1": {
+    "err": "#REF!"
+   },
+   "Munka1!A2": {
+    "err": "#REF!"
+   },
+   "Munka1!A3": 0
+  }
+ },
+ {
+  "name": "feltételes összesítés munkalapokon át",
+  "sheets": [
+   {
+    "name": "Adat",
+    "cells": {
+     "A1": "alma",
+     "B1": "4",
+     "A2": "körte",
+     "B2": "6",
+     "A3": "alma",
+     "B3": "10"
+    }
+   },
+   {
+    "name": "Össz",
+    "cells": {
+     "A1": "=SUMIF(Adat!A1:A3;\"alma\";Adat!B1:B3)",
+     "A2": "=COUNTIF(Adat!B1:B3;\">5\")",
+     "A3": "=VLOOKUP(\"körte\";Adat!A1:B3;2;FALSE)"
+    }
+   }
+  ],
+  "expect": {
+   "Össz!A1": 14,
+   "Össz!A2": 2,
+   "Össz!A3": 6
+  },
+  "change": {
+   "Adat!B3": "1"
+  },
+  "after": {
+   "Össz!A1": 5,
+   "Össz!A2": 1
+  }
+ },
+ {
+  "name": "saját munkalap névvel",
+  "sheets": [
+   {
+    "name": "Munka1",
+    "cells": {
+     "A1": "4",
+     "A2": "=Munka1!A1*2"
+    }
+   }
+  ],
+  "expect": {
+   "Munka1!A2": 8
+  },
+  "change": {
+   "Munka1!A1": "5"
+  },
+  "after": {
+   "Munka1!A2": 10
+  }
+ }
+]

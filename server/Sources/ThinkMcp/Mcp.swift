@@ -580,8 +580,9 @@ struct McpServer: @unchecked Sendable {
         ("write_table", true, pathTool("write_table", "Create a table or write its cells",
             "Creates a spreadsheet table on a sheet (give `name`), or writes cells of an existing table box (give `box`). `rows` is a list of rows written from `start`; `cells` sets single cells by address. A value is a number, text, true / false, null (clears the cell), or a formula as a string starting with \"=\": operators + - * / ^, ranges like B2:B9, functions SUM, AVERAGE, MIN, MAX, COUNT, ROUND, IF. Text like \"12%\", \"1 200 Ft\" or \"2026.11.24.\" becomes a formatted number. The server calculates the formulas; the result lists formula errors.",
             note: sheetNote, destructive: true,
-            extra: ["name": ["type": "string", "description": "Name of a new table (creates name.tntable in the sheet's folder and a table box on the sheet)."],
+            extra: ["name": ["type": "string", "description": "Name of a new table (creates name.table in the sheet's folder and a table box on the sheet)."],
                     "box": ["type": "string", "description": "Id of an existing table box (from read_sheet, type table) to write into."],
+                    "sheet": ["type": "string", "description": "Existing table: the workbook sheet (tab) to write, by name or id. Default: the sheet the box shows."],
                     "rows": ["type": "array", "description": "Rows of cell values, written from `start` to the right and down.", "items": ["type": "array", "items": [String: Any]()] as [String: Any]] as [String: Any],
                     "start": ["type": "string", "description": "Top left cell for `rows` (default \"A1\")."],
                     "column_widths": ["type": "object", "description": "Optional column widths in pixels by column letter, like {\"A\": 180}. Columns without a width fit their longest cell (up to 420)."],
@@ -589,8 +590,17 @@ struct McpServer: @unchecked Sendable {
                     "header_rows": ["type": "integer", "minimum": 0, "maximum": 10, "description": "How many top rows are the header (bold, kept as header in charts). Default 1 for a new table."],
                     "replace": ["type": "boolean", "description": "true: clear all existing cells first."],
                     "comment": ["type": "string", "description": "New table: plain comment under the box (max 2 lines, 200 characters)."]])),
+        ("table_sheets", true, pathTool("table_sheets", "Manage the sheets of a table",
+            "A table box is a workbook with one or more sheets (tabs at the bottom of the box; one sheet shows no tabs). add: a new empty sheet after the shown one (`name` optional, default \"MunkaN\"). rename: `sheet` gets `name`; formulas pointing to it follow. duplicate: a copy after it. delete: removes it (not the last one); formulas pointing to it become #REF!. move: to position `to` (1 = first). show: the box shows `sheet` (for everyone). Without `sheet` the action applies to the shown sheet. Sheet names: 1–31 characters, no ! ' [ ] : * ? / \\. Formulas reach other sheets like =Costs!B2 or ='Income 2024'!A1:A9.",
+            note: sheetNote, destructive: true,
+            extra: ["box": ["type": "string", "description": "Id of the table box (type table)."],
+                    "action": ["type": "string", "enum": ["add", "rename", "duplicate", "delete", "move", "show"]],
+                    "sheet": ["type": "string", "description": "The sheet, by name or id. Default: the sheet the box shows."],
+                    "name": ["type": "string", "description": "add, rename: the sheet's name."],
+                    "to": ["type": "integer", "minimum": 1, "description": "move: the new position (1 = first)."]], required: ["box", "action"])),
         ("read_table", false, pathTool("read_table", "Read a table", "Returns the content of a table box: the displayed values row by row, the formulas by cell address, and formula errors. Without `range` the first 200 rows and 30 columns; a larger table is read page by page with `range` (the result gives `next_range`), or whole as CSV with format \"csv\": a static snapshot with the calculated values instead of formulas, in the result and at a one-time download address.",
             note: sheetNote, extra: ["box": ["type": "string", "description": "Id of the table box (from read_sheet, type table)."],
+                                     "sheet": ["type": "string", "description": "The workbook sheet (tab) to read, by name or id. Default: the sheet the box shows. The result lists all sheets."],
                                      "range": ["type": "string", "description": "Cells to return, like \"A201:AD400\" (max 20000 cells). With format csv: only this part is exported."],
                                      "format": ["type": "string", "enum": ["rows", "csv"], "description": "rows (default): values, formulas and errors as JSON. csv: the values as CSV text (comma separated, decimal point, no formulas)."]], required: ["box"])),
         ("add_chart", true, pathTool("add_chart", "Add a chart of a table",
@@ -601,6 +611,7 @@ struct McpServer: @unchecked Sendable {
                     "labels": ["type": "string", "description": "Column of the category labels (scatter: the x values), a letter like \"A\"; \"rows\" uses the row numbers. Default: automatic."],
                     "values": ["type": "array", "items": ["type": "string"], "description": "Columns of the series, letters like [\"B\", \"C\"] (max 8). Default: every number column. The chart always shows every data row of the table, so keep total / summary rows out of a table you chart (put them in another table)."] as [String: Any],
                     "header": ["type": "boolean", "description": "false: the first row is data, not a header."],
+                    "sheet": ["type": "string", "description": "Workbook sheet (name) to chart. Default: the sheet the table box shows. The chart stays on it."],
                     "width": ["type": "number", "description": "Default 380."], "height": ["type": "number", "description": "Default 260."],
                     "comment": ["type": "string", "description": "Plain comment under the chart (max 2 lines, 200 characters)."]], required: ["table"])),
         ("add_structure", true, pathTool("add_structure", "Show a JSON file as boxes",
@@ -1010,6 +1021,35 @@ struct McpServer: @unchecked Sendable {
                 throw OutlineError("`\(field)` must be the path of a web page, like \"folder/site.web\" (browse lists them under `web`).")
             }
             return inner.joined(separator: "/")
+        }
+
+        /// A táblázatdoboz fájlja (csak a lap saját mappájában lévő táblázat írható).
+        /// Olvasásnál a csak nézhető Excel-doboz (`xlsx`) munkalapja is (a munkafüzetből átalakítva).
+        func table(_ id: String, at path: WorksheetPath, reading: Bool = false) throws -> (file: CanvasFile, book: TableWorkbook, index: Int) {
+            guard let node = try store.load(path, user: user, unlocks: []).nodes.first(where: { $0.id == id }),
+                  node.type == "table" || (reading && node.type == "xlsx"), let file = node.file else {
+                throw OutlineError(reading ? "`box` must be the id of a table box (type table or xlsx) on this sheet."
+                    : "`box` must be the id of a table box on this sheet (read_sheet shows them with type table; xlsx boxes are view-only).")
+            }
+            guard file.source == nil else { throw OutlineError("This table belongs to another folder (`file_from`); write it on a sheet of that folder.") }
+            let book: TableWorkbook
+            if node.type == "xlsx" {
+                guard let url = try store.contents(path, user: user, unlocks: [], named: file.asset).first else { throw OutlineError("The workbook cannot be read.") }
+                book = try TableWorkbook.decode(TableFiles.workbookJSON(url))
+            } else {
+                book = try TableWorkbook.decode(try store.attachmentData(path, named: file.asset, user: user, unlocks: []))
+            }
+            if let wanted = arguments["sheet"] as? String, !wanted.isEmpty {
+                guard let index = book.sheetIndex(wanted) else {
+                    throw OutlineError("The table has no sheet \"\(wanted)\"; its sheets: " + book.sheets.map { "\"" + $0.name + "\"" }.joined(separator: ", ") + ".")
+                }
+                return (file, book, index)
+            }
+            return (file, book, book.activeIndex(file.sheet))
+        }
+        /// Több munkalapnál a válaszban: a választott munkalap és mind.
+        func sheetInfo(_ book: TableWorkbook, _ index: Int) -> [String: Any] {
+            book.sheets.count > 1 ? ["sheet": book.sheets[index].name, "sheets": book.sheets.map(\.name)] : [:]
         }
 
         switch name {
@@ -1847,25 +1887,10 @@ struct McpServer: @unchecked Sendable {
 
         case "write_table", "read_table":
             let path = try sheet()
-            /// A táblázatdoboz fájlja (csak a lap saját mappájában lévő táblázat írható).
-            /// Olvasásnál a csak nézhető Excel-doboz (`xlsx`) munkalapja is (a munkafüzetből átalakítva).
-            func table(_ id: String, reading: Bool = false) throws -> (file: CanvasFile, document: TableDocument) {
-                guard let node = try store.load(path, user: user, unlocks: []).nodes.first(where: { $0.id == id }),
-                      node.type == "table" || (reading && node.type == "xlsx"), let file = node.file else {
-                    throw OutlineError(reading ? "`box` must be the id of a table box (type table or xlsx) on this sheet."
-                        : "`box` must be the id of a table box on this sheet (read_sheet shows them with type table; xlsx boxes are view-only).")
-                }
-                guard file.source == nil else { throw OutlineError("This table belongs to another folder (`file_from`); write it on a sheet of that folder.") }
-                if node.type == "xlsx" {
-                    guard let url = try store.contents(path, user: user, unlocks: [], named: file.asset).first,
-                          let json = try TableFiles.sheetJSON(url, sheet: file.sheet ?? 0) else { throw OutlineError("The workbook sheet cannot be read.") }
-                    return (file, try TableDocument.decode(json))
-                }
-                return (file, try TableDocument.decode(try store.attachmentData(path, named: file.asset, user: user, unlocks: [])))
-            }
             if name == "read_table" {
                 let id = try text("box")
-                let found = try table(id, reading: true)
+                let found = try table(id, at: path, reading: true)
+                let document = found.book.document(found.index)
                 var span: (rows: Range<Int>, cols: Range<Int>)?
                 if let raw = arguments["range"] as? String, !raw.trimmingCharacters(in: .whitespaces).isEmpty {
                     guard let parsed = TableCSV.range(raw) else { throw OutlineError("`range` must look like \"A1:D50\".") }
@@ -1874,27 +1899,31 @@ struct McpServer: @unchecked Sendable {
                 let format = arguments["format"] as? String ?? "rows"
                 guard format == "rows" || format == "csv" else { throw OutlineError("`format` must be \"rows\" or \"csv\".") }
                 guard format == "csv" else {
-                    var result = try McpTable.describe(found.document, range: span)
+                    var result = try McpTable.describe(document, range: span)
                     result["box"] = id
+                    result.merge(sheetInfo(found.book, found.index)) { $1 }
                     return result
                 }
                 // CSV-pillanatkép: a szöveg a válaszban (ha belefér), és mindig egy egyszer használható letöltési cím.
-                let csv = TableCSV.export(found.document, rows: span?.rows, cols: span?.cols).dropFirst(3)
+                let csv = TableCSV.export(document, rows: span?.rows, cols: span?.cols).dropFirst(3)
                 // Excel-munkafüzet (xlsx doboz): a letöltési jegy a munkalapot nem ismeri, a CSV csak a válaszban jön.
                 if (found.file.asset as NSString).pathExtension.lowercased() == "xlsx" {
-                    var result: [String: Any] = ["box": id, "name": found.document.name ?? "", "rows_count": found.document.size.rows,
-                                                 "columns_count": found.document.size.cols, "bytes": csv.count]
+                    var result: [String: Any] = ["box": id, "name": document.name ?? "", "rows_count": document.size.rows,
+                                                 "columns_count": document.size.cols, "bytes": csv.count]
+                    result.merge(sheetInfo(found.book, found.index)) { $1 }
                     if csv.count <= McpTable.inlineCSV { result["csv"] = String(decoding: csv, as: UTF8.self) }
                     else { result["note"] = "The CSV is too large for this result: read parts with `range`." }
                     return result
                 }
+                // A jegy tartománya a munkalap azonosítójával kezdődik („sh-…!A1:D50”).
                 let ticket = runtime.issue(user: user.name, project: caller.project, folder: path.parts, sheet: path.sheet ?? "", filename: found.file.asset,
-                                           kind: "csv", range: span == nil ? nil : arguments["range"] as? String)
-                var result: [String: Any] = ["box": id, "name": found.document.name ?? "", "rows_count": found.document.size.rows, "columns_count": found.document.size.cols,
+                                           kind: "csv", range: found.book.sheets[found.index].id + "!" + (span == nil ? "" : arguments["range"] as? String ?? ""))
+                var result: [String: Any] = ["box": id, "name": document.name ?? "", "rows_count": document.size.rows, "columns_count": document.size.cols,
                                              "bytes": csv.count, "download_url": origin + "/api/mcp-download/" + ticket,
                                              "download": "One-time address, valid 10 minutes: HTTP GET returns the CSV file (UTF-8, comma separated, decimal point; formulas as their values)."]
                 if csv.count <= McpTable.inlineCSV { result["csv"] = String(decoding: csv, as: UTF8.self) }
                 else { result["note"] = "The CSV is too large for this result: fetch it from `download_url`, or read parts with `range`." }
+                result.merge(sheetInfo(found.book, found.index)) { $1 }
                 return result
             }
             var rows: [[Any]] = []
@@ -1907,23 +1936,28 @@ struct McpServer: @unchecked Sendable {
             let header = (arguments["header_rows"] as? NSNumber).map { min(10, max(0, $0.intValue)) }
             let widths = arguments["column_widths"] as? [String: Any] ?? [:]
             if let id = arguments["box"] as? String, !id.isEmpty {
-                var (file, document) = try table(id)
+                var (file, book, index) = try table(id, at: path)
+                var document = book.document(index)
                 if arguments["replace"] as? Bool == true { document.cells = [:] }
                 let written = try McpTable.write(&document, rows: rows, start: start, cells: cells)
                 if let header { McpTable.setHeader(&document, rows: header) }
-                TableEngine.recalculate(&document)
+                book.setDocument(document, at: index)
+                TableEngine.recalculate(&book)
+                document = book.document(index)
                 try McpTable.fitColumns(&document, widths: widths)
+                book.setDocument(document, at: index)
                 let previous = try store.attachmentData(path, named: file.asset, user: user, unlocks: [])
-                try store.storeAttachment(try document.encoded(), named: file.asset, at: path, user: user, unlocks: [], replaceText: true)
+                try store.storeAttachment(try book.encoded(), named: file.asset, at: path, user: user, unlocks: [], replaceText: true)
                 // A fájl számlálója nő: a nyitott szerkesztők ebből tudják, hogy újra kell tölteniük a táblázatot. Ha a lap
                 // mentése nem sikerül (pl. valaki éppen kijelölve tartja a táblázatot), a régi tartalom visszakerül.
                 var result: [String: Any]
                 do {
                     result = try change(path) { sheet in
-                        guard let index = sheet.nodes.firstIndex(where: { $0.id == id }) else { throw Abort(.notFound) }
-                        let next = (sheet.nodes[index].file?.rev ?? 0) + 1
-                        sheet.nodes[index].file?.rev = next
+                        guard let at = sheet.nodes.firstIndex(where: { $0.id == id }) else { throw Abort(.notFound) }
+                        let next = (sheet.nodes[at].file?.rev ?? 0) + 1
+                        sheet.nodes[at].file?.rev = next
                         return ["box": id, "written_cells": written, "rows_count": document.size.rows, "columns_count": document.size.cols]
+                            .merging(sheetInfo(book, index)) { $1 }
                     }
                 } catch {
                     _ = try? store.storeAttachment(previous, named: file.asset, at: path, user: user, unlocks: [], replaceText: true)
@@ -1943,8 +1977,8 @@ struct McpServer: @unchecked Sendable {
             McpTable.setHeader(&document, rows: header ?? (document.size.rows > 1 ? 1 : 0))
             TableEngine.recalculate(&document)
             try McpTable.fitColumns(&document, widths: widths)
-            let filename = stem + ".tntable"
-            try store.storeAttachment(try document.encoded(), named: filename, at: path, user: user, unlocks: [])
+            let filename = stem + ".table"
+            try store.storeAttachment(try TableWorkbook(document).encoded(), named: filename, at: path, user: user, unlocks: [])
             live.pages.publish(.attachments, at: path)
             let size = McpTable.boxSize(document)
             let done = try put([filename], at: path, user: user, comment: comment) { box in box.width = size.width; box.height = size.height }
@@ -1955,10 +1989,80 @@ struct McpServer: @unchecked Sendable {
             if !failed.isEmpty { result["errors"] = failed }
             return result
 
+        case "table_sheets":
+            let path = try sheet()
+            let id = try text("box"), action = try text("action")
+            var (file, book, index) = try table(id, at: path)
+            let name = (arguments["name"] as? String)?.trimmingCharacters(in: .whitespaces)
+            var shown = book.sheets[book.activeIndex(file.sheet)].id
+            do {
+                switch action {
+                case "add":
+                    shown = book.sheets[try book.addSheet(at: index + 1, name: name.flatMap { $0.isEmpty ? nil : $0 })].id
+                case "rename":
+                    guard let name, !name.isEmpty else { throw OutlineError("rename needs `name`.") }
+                    try book.renameSheet(at: index, to: name)
+                case "duplicate":
+                    shown = book.sheets[try book.duplicateSheet(at: index)].id
+                case "delete":
+                    let gone = book.sheets[index].id
+                    try book.deleteSheet(at: index)
+                    if shown == gone { shown = book.sheets[min(index, book.sheets.count - 1)].id }
+                case "move":
+                    guard let to = (arguments["to"] as? NSNumber)?.intValue, to >= 1, to <= book.sheets.count else {
+                        throw OutlineError("move needs `to`: a position from 1 to \(book.sheets.count).")
+                    }
+                    try book.moveSheet(from: index, to: to - 1)
+                case "show":
+                    shown = book.sheets[index].id
+                default:
+                    throw OutlineError("`action` must be add, rename, duplicate, delete, move or show.")
+                }
+            } catch let problem as TableWorkbook.SheetProblem {
+                switch problem {
+                case .invalidName: throw OutlineError("Invalid sheet name: 1–31 characters, without ! ' [ ] : * ? / \\, no leading or trailing space.")
+                case .duplicateName: throw OutlineError("The table already has a sheet with this name.")
+                case .limit: throw OutlineError("Limit: \(TableLimits.maxSheets) sheets and \(TableLimits.maxBookCells) cells per table.")
+                case .lastSheet: throw OutlineError("The last sheet cannot be deleted.")
+                case .missing: throw OutlineError("No such sheet.")
+                }
+            }
+            let shownIndex = book.activeIndex(shown)
+            if action != "show" {
+                let previous = try store.attachmentData(path, named: file.asset, user: user, unlocks: [])
+                try store.storeAttachment(try book.encoded(), named: file.asset, at: path, user: user, unlocks: [], replaceText: true)
+                do {
+                    _ = try change(path) { sheet in
+                        guard let at = sheet.nodes.firstIndex(where: { $0.id == id }) else { throw Abort(.notFound) }
+                        let next = (sheet.nodes[at].file?.rev ?? 0) + 1
+                        sheet.nodes[at].file?.rev = next
+                        sheet.nodes[at].file?.sheet = shownIndex > 0 ? shown : nil
+                        return [:]
+                    }
+                } catch {
+                    _ = try? store.storeAttachment(previous, named: file.asset, at: path, user: user, unlocks: [], replaceText: true)
+                    throw error
+                }
+            } else {
+                _ = try change(path) { sheet in
+                    guard let at = sheet.nodes.firstIndex(where: { $0.id == id }) else { throw Abort(.notFound) }
+                    sheet.nodes[at].file?.sheet = shownIndex > 0 ? shown : nil
+                    return [:]
+                }
+            }
+            file.sheet = shown
+            return ["box": id, "shown": book.sheets[shownIndex].name, "sheets": book.sheets.map(\.name)]
+
         case "add_chart":
             let path = try sheet()
             let source = try text("table")
-            let settings = try McpTable.chart(arguments)
+            var settings = try McpTable.chart(arguments)
+            // Munkafüzet: a `sheet` munkalap, nélküle a táblázat dobozán mutatott; a grafikon utána ezen marad.
+            if let box = try store.load(path, user: user, unlocks: []).nodes.first(where: { $0.id == source }), box.type == "table" || box.type == "xlsx" {
+                let wanted = (arguments["sheet"] as? String).map { !$0.isEmpty } ?? false
+                let found = wanted ? try table(source, at: path, reading: true) : try? table(source, at: path, reading: true)
+                if let found, found.book.sheets.count > 1 { settings.sheet = found.book.sheets[found.index].id }
+            }
             let comment = (arguments["comment"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
             if let comment, !comment.isEmpty { try Outline.checkCaption(comment, at: "`comment`") }
             let width = min(2000, max(160, (arguments["width"] as? NSNumber)?.doubleValue ?? 380)).rounded()
@@ -2939,8 +3043,12 @@ package func configureMcp(_ application: Application, pages: any RoutesBuilder, 
                     ?? (store.testMode && isTesterName(ticket.user) ? User(name: ticket.user, role: .admin, passwordHash: "") : nil),
                   let path = try? WorksheetPath(folder: ticket.folder, sheet: ticket.sheet, main: false),
                   let bytes = try? store.attachmentData(path, named: ticket.filename, user: user, unlocks: []),
-                  let document = try? TableDocument.decode(bytes) else { return nil }
-            let span = ticket.range.flatMap { TableCSV.range($0) }
+                  let book = try? TableWorkbook.decode(bytes) else { return nil }
+            // A tartomány előtt a munkalap azonosítója („sh-…!A1:D50”, tartomány nélkül „sh-…!”).
+            let parts = (ticket.range ?? "").split(separator: "!", maxSplits: 1, omittingEmptySubsequences: false).map(String.init)
+            let index = parts.count == 2 ? book.activeIndex(parts[0]) : 0
+            let span = (parts.last).flatMap { TableCSV.range($0) }
+            let document = book.document(index)
             return (TableCSV.export(document, rows: span?.rows, cols: span?.cols), document.name ?? "table")
         }
         guard let made else { return plain(.notFound, "The table no longer exists or cannot be read.") }

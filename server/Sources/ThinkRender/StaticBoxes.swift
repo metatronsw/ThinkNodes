@@ -650,7 +650,47 @@ package func staticBelowHeight(_ node: Idea, includeLink: Bool) -> Double {
     return height
 }
 
-// MARK: - Táblázat (.tntable, CSV)
+// MARK: - Táblázat (.table, CSV)
+
+/// A táblázat- vagy Excel-doboz munkafüzetének mutatott munkalapja (`file.sheet`; ismeretlennél az első).
+func activeTable(_ text: String, sheet: String?) -> TableDocument? {
+    activeSheets(text, sheet: sheet)?.document
+}
+
+/// A mutatott munkalap, a munkalapok neve és a mutatott helye (a fülsorhoz).
+func activeSheets(_ text: String, sheet: String?) -> (document: TableDocument, names: [String], index: Int)? {
+    guard let book = try? TableWorkbook.decode(Data(text.utf8)) else { return nil }
+    let index = book.activeIndex(sheet)
+    return (book.document(index), book.sheets.map(\.name), index)
+}
+
+/// A munkafüzet fülsorának magassága (editor.js sheetTabsHeight, app.css .sheet-tabs); egy munkalapnál nincs fülsor.
+let sheetTabsHeight = 26.0
+
+/// A fülsor (editor.js renderSheetTabs párja, a „+” nélkül): `x`, `y` a bal felső sarka. 1 px felső vonal, a fülek 2 px
+/// közzel, 10 px belső margóval, legfeljebb 180 px szélesek; a mutatott félkövér, a felület színén, kerettel.
+private func sheetTabsSVG(_ names: [String], active: Int, x: Double, y: Double, width: Double, ink: String, paper: String?, id: String) -> String {
+    let surface = paper ?? "#ffffff"
+    let line = mixedColor(ink, 0.22, surface) ?? ink
+    var svg = "<rect x=\"\(n(x))\" y=\"\(n(y))\" width=\"\(n(width))\" height=\"\(n(sheetTabsHeight))\" fill=\"\(mixedColor(ink, 0.06, surface) ?? surface)\"/>"
+        + "<path d=\"M\(n(x)) \(n(y + 0.5))H\(n(x + width))\" stroke=\"\(line)\" stroke-width=\"1\"/>"
+    let clip = "sheet-tabs-" + id
+    svg += "<clipPath id=\"\(clip)\"><rect x=\"\(n(x))\" y=\"\(n(y))\" width=\"\(n(width))\" height=\"\(n(sheetTabsHeight))\"/></clipPath><g clip-path=\"url(#\(clip))\">"
+    var left = x + 4
+    for (index, name) in names.enumerated() {
+        if left > x + width { break }
+        let current = index == active, weight = current ? 650 : 400
+        let shown = fitted(name, size: 12, available: 160)
+        let tab = min(180, measured(shown, size: 12, weight: weight) + 22)
+        if current {
+            svg += "<path d=\"M\(n(left + 0.5)) \(n(y + 1))V\(n(y + 17.5))Q\(n(left + 0.5)) \(n(y + 21.5)) \(n(left + 4.5)) \(n(y + 21.5))H\(n(left + tab - 4.5))Q\(n(left + tab - 0.5)) \(n(y + 21.5)) \(n(left + tab - 0.5)) \(n(y + 17.5))V\(n(y + 1))Z\" fill=\"\(surface)\" stroke=\"\(line)\" stroke-width=\"1\"/>"
+        }
+        svg += plainText(shown, x: left + tab / 2, y: y + 1 + 10.5 + 12 * 0.35, size: 12, color: ink, weight: weight, anchor: "middle",
+                         extra: current ? "" : " fill-opacity=\"0.75\"")
+        left += tab + 2
+    }
+    return svg + "</g>"
+}
 
 private struct GridCell {
     package var text: String
@@ -1254,7 +1294,11 @@ package func staticFileBox(_ node: Idea, file: CanvasFile, url: String, download
         let pad = grid ? (top: 0.0, right: 0.0, bottom: 0.0, left: 0.0)
             : notebook ? (top: 10.0, right: 14.0, bottom: 10.0, left: 46.0) : (top: 8.0, right: 20.0, bottom: 8.0, left: 10.0)
         let inset = grid ? 0.0 : 8.0
-        let box = (x: left + inset, y: top + inset, width: max(0, width - 2 * inset), height: max(0, height - 2 * inset))
+        // Munkafüzet: több munkalapnál a fülsor a doboz alján, a rács területe ennyivel kisebb (illesztett táblázatnál a
+        // skálázott rétegben, staticFittedTable).
+        let sheets = node.type == "table" || node.type == "xlsx" ? text.flatMap { activeSheets($0, sheet: file.sheet) } : nil
+        let tabSpace = (sheets?.names.count ?? 0) > 1 && node.contentFit != true ? sheetTabsHeight : 0
+        let box = (x: left + inset, y: top + inset, width: max(0, width - 2 * inset), height: max(0, height - 2 * inset - tabSpace))
         let inner = (width: max(10, box.width - pad.left - pad.right), height: max(0, box.height - pad.top - pad.bottom))
         let ext = (file.filename.map { ($0 as NSString).pathExtension } ?? "").lowercased()
         var body = "", contentWidth = inner.width, contentHeight = 0.0
@@ -1289,7 +1333,7 @@ package func staticFileBox(_ node: Idea, file: CanvasFile, url: String, download
             case "table", "csv", "xlsx":
                 let made: Grid?
                 var scrollY = scroll.y
-                if node.type == "table" || node.type == "xlsx" { made = (try? TableDocument.decode(Data(text.utf8))).map { tableGrid($0, fontSize: fontSize, allRows: true) } }
+                if node.type == "table" || node.type == "xlsx" { made = sheets.map { tableGrid($0.document, fontSize: fontSize, allRows: true) } }
                 else {
                     let lines = parseCSVLines(preview, separator: TableCSV.detectSeparator(preview, ext: ext))
                     // A szerkeszthető CSV (a táblázat korlátain belül) olvasó nézete a szerkesztő rácsa (csvGridDocument, minden
@@ -1382,6 +1426,9 @@ package func staticFileBox(_ node: Idea, file: CanvasFile, url: String, download
                 output += staticScrollbars(area: box, total: total, scroll: shown, ink: ink)
             }
         }
+        if tabSpace > 0, let sheets {
+            output += sheetTabsSVG(sheets.names, active: sheets.index, x: box.x, y: box.y + box.height, width: box.width, ink: ink, paper: surface, id: id)
+        }
     default:
         // Dokumentum: ikon, kiterjesztés és a Letöltés gomb a doboz közepén (app.css .node-document).
         let ext = ((file.filename ?? file.asset) as NSString).pathExtension.uppercased()
@@ -1411,10 +1458,12 @@ private func controlStyle(dark: Bool) -> (fill: String, line: String, ink: Strin
 private func staticFittedTable(_ node: Idea, text: String?, ink: String, surface: String?) -> String? {
     guard let text else { return nil }
     let document: TableDocument
+    var tabs: (names: [String], index: Int)? = nil
     switch node.type {
     case "table", "xlsx":
-        guard let decoded = try? TableDocument.decode(Data(text.utf8)) else { return nil }
-        document = decoded
+        guard let decoded = activeSheets(text, sheet: node.file?.sheet) else { return nil }
+        document = decoded.document
+        if decoded.names.count > 1 { tabs = (decoded.names, decoded.index) }
     case "csv":
         let ext = (node.file?.filename.map { ($0 as NSString).pathExtension } ?? "").lowercased()
         guard let grid = csvGridDocument(text, ext: ext, fontSize: node.fontSize) else { return nil }
@@ -1424,7 +1473,9 @@ private func staticFittedTable(_ node: Idea, text: String?, ink: String, surface
     }
     // A magasság a rács sormagasságaiból (nagy betűnél a sor a szöveghez nő, mint a szerkesztőben: tableHeight).
     let grid = tableGrid(document, fontSize: node.fontSize, allRows: true)
-    let size = TableHTML.size(document, maxRows: document.size.rows), width = size.width + 1, height = grid.heights.reduce(0, +) + 1
+    // A fülsor a táblával együtt nagyítódik (editor.js fitTableSize): a doboz = (tábla + fülsor) × nagyítás.
+    let tableHeight = grid.heights.reduce(0, +) + 1
+    let size = TableHTML.size(document, maxRows: document.size.rows), width = size.width + 1, height = tableHeight + (tabs == nil ? 0 : sheetTabsHeight)
     let scale = max(0.05, min(8, node.width / width, node.height / height))
     // Legfeljebb 2%-os aránykülönbségnél a tábla mindkét irányban a dobozra feszül, hézag nem marad (editor.js fitStretch, 2026-12-18).
     let sx = node.width / width, sy = node.height / height
@@ -1432,17 +1483,18 @@ private func staticFittedTable(_ node: Idea, text: String?, ink: String, surface
     let scaling = stretched && sx != sy ? "scale(\(number(sx)) \(number(sy)))" : "scale(\(number(stretched ? sx : scale)))"
     let x = node.position.x - node.width / 2, y = node.position.y - node.height / 2
     let clip = "fit-clip-" + escaped(node.id)
+    let sheetTabs = tabs.map { sheetTabsSVG($0.names, active: $0.index, x: 0, y: tableHeight, width: width, ink: ink, paper: surface, id: "fit-" + escaped(node.id)) } ?? ""
     return "<g class=\"table-fit\" transform=\"translate(\(n(x)) \(n(y))) \(scaling)\"><clipPath id=\"\(clip)\"><rect width=\"\(n(width))\" height=\"\(n(height))\"/></clipPath><g clip-path=\"url(#\(clip))\">"
-        + gridSVG(grid, ink: ink, paper: surface, view: (0, 0, width, height), id: "fit-" + escaped(node.id)) + "</g></g>"
+        + gridSVG(grid, ink: ink, paper: surface, view: (0, 0, width, tableHeight), id: "fit-" + escaped(node.id)) + sheetTabs + "</g></g>"
 }
 
 // MARK: - Grafikon (Public/chart.js párja)
 
 private enum ChartValue { case number(Double), text(String), bool(Bool), empty }
 
-private func chartRows(_ source: Idea, text: String) -> [[ChartValue]]? {
+private func chartRows(_ source: Idea, text: String, sheet: String?) -> [[ChartValue]]? {
     if source.type == "table" || source.type == "xlsx" {
-        guard let document = try? TableDocument.decode(Data(text.utf8)) else { return nil }
+        guard let document = activeTable(text, sheet: sheet) else { return nil }
         // Kiírt típusok: a kétszintű lezárás típusának kikövetkeztetése lassú volt (TODO „Fordítási idő”).
         return (0..<document.size.rows).map { (r: Int) -> [ChartValue] in
             (0..<document.size.cols).map { (c: Int) -> ChartValue in
@@ -1802,7 +1854,7 @@ package func staticChartBox(_ node: Idea, source: Idea?, sourceText: String?, ch
     let dark = surface.map { isDarkColor($0) } ?? (hexColor(ink) != nil && !isDarkColor(ink))
     var content: String
     if let source {
-        let rows = sourceText.flatMap { chartRows(source, text: $0) }
+        let rows = sourceText.flatMap { chartRows(source, text: $0, sheet: node.chart?.sheet) }
         content = chartSVG(rows, node.chart ?? ChartSettings(kind: "bar"), width: node.width - 16, height: node.height - 16, ink: ink, surface: surface, dark: dark)
         let width = max(40, (node.width - 16).rounded()), height = max(30, (node.height - 16).rounded())
         content = content.replacingOccurrences(of: "<svg width=", with: "<svg x=\"\(n(node.position.x - width / 2))\" y=\"\(n(node.position.y - height / 2))\" width=")
