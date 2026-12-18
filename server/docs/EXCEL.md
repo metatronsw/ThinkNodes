@@ -167,7 +167,7 @@ A szövegfájlok mintáját követi: **a tartalom egy fájlban van**, nem a munk
 - Számok, szövegek `"…"`-ben, `+ - * /`, `^`, előjel, zárójelek, `&` (összefűzés).
 - Hivatkozások: `A1`, `$A$1`, tartomány `A1:B5`, egész oszlop `B:B`.
 - Függvények: `SUM`. Ha belefér, ugyanabban a körben, mert olcsók: `AVERAGE`, `MIN`, `MAX`, `COUNT`, `ROUND`, `IF`.
-- Magyar Excel-kompatibilitás: a `SZUM`, `ÁTLAG`, `MIN`, `MAX`, `DARAB`, `KEREKÍTÉS`, `HA` nevek is működnek, az argumentumokat `,` és `;` is elválaszthatja.
+- A függvények csak a nemzetközi (angol) nevükkel működnek (2026-12-18: a magyar nevek kikerültek); az argumentumokat `,` és `;` is elválaszthatja.
   Beíráskor a tizedesvessző és a tizedespont is elfogadott.
 - Hibák: `#REF!` (törölt vagy határon kívüli hivatkozás), `#DIV/0!`, `#VALUE!`, `#NAME?` (ismeretlen függvény), `#CIRC!` (körkörös hivatkozás).
 - **Előkészítve:** a parser már most felismeri a másik táblázatra mutató hivatkozást (`'Bevétel'!B5`).
@@ -226,7 +226,7 @@ ha a saját cellájának nincs (pl. `SUM` pénznemes cellákon pénznem lesz), a
 - Képlet kiegészítése elfogadáskor (2026-12-18, `table-formula.js completeFormula`, a táblázatkezelők szokása szerint):
   - csak egy tartományból (`=` után kijelölve vagy beírva: `=A1:B2`, `=B:B`) összeg lesz: `=SUM(A1:B2)` (Numbers);
   - a hiányzó záró zárójelek a végére kerülnek: `=SUM(A1:B2` → `=SUM(A1:B2)` (Excel, LibreOffice);
-  - függvénynév után (`=SUM`, `=átlag`) kijelöléskor a nyitó zárójel magától kerül a hivatkozás elé (`trailingFunction`).
+  - függvénynév után (`=SUM`, `=average`) kijelöléskor a nyitó zárójel magától kerül a hivatkozás elé (`trailingFunction`).
 - Formázás: Ctrl+B / I / U. Az áthúzásnak és a színeknek nincs gyorsbillentyűje, ezek a panelen és a lebegő eszközsoron érhetők el.
 - Vágólap:
   - **Másolás:** TSV és HTML formában is, így Excelbe és Numbersbe is beilleszthető.

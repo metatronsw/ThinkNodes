@@ -3,7 +3,6 @@
 
 import {columnIndex, columnName} from "./table-document.js";
 
-export const aliases = {"SZUM": "SUM", "ÁTLAG": "AVERAGE", "DARAB": "COUNT", "KEREKÍTÉS": "ROUND", "HA": "IF"};
 export const functions = new Set(["SUM", "AVERAGE", "MIN", "MAX", "COUNT", "ROUND", "IF"]);
 const errorCodes = ["#DIV/0!", "#REF!", "#VALUE!", "#NAME?", "#N/A", "#NUM!", "#CIRC!", "#NULL!"];
 
@@ -56,13 +55,13 @@ function sumLooseRanges(text) {
   return out;
 }
 
-// Képlet végén álló függvénynév (operátor, nyitó zárójel vagy elválasztó után), pl. `=SUM`, `=2*átlag`: kijelöléskor
+// Képlet végén álló függvénynév (operátor, nyitó zárójel vagy elválasztó után), pl. `=SUM`, `=2*average`: kijelöléskor
 // a nyitó zárójel magától kerül mögé (`=SUM(A1:B2`), elfogadáskor a záró is (completeFormula).
 export function trailingFunction(text) {
   const found = /(^=|[+\-*/^&(;,<>=])\s*([\p{L}][\p{L}\p{N}_.]*)$/u.exec(text);
   if (!found) return null;
   const name = found[2].toUpperCase();
-  return functions.has(name) || aliases[name] ? found[2] : null;
+  return functions.has(name) ? found[2] : null;
 }
 
 export class FormulaSyntaxError extends Error {}
@@ -201,8 +200,7 @@ export function tokenize(source) {
         continue;
       }
       if (peek() === "(") {
-        const upper = identifier.toUpperCase();
-        add({type: "function", value: aliases[upper] ?? upper}, start);
+        add({type: "function", value: identifier.toUpperCase()}, start);
         continue;
       }
       const ref = parseRef(identifier, peek() === ":" || afterColumnColon());

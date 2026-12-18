@@ -1,4 +1,4 @@
-// Képletírás egérrel valódi Chrome-ban (e-ures): „=”, kijelölés, Enter → =SUM(A1:B2); „=átlag”, kijelölés → a nyitó és a
+// Képletírás egérrel valódi Chrome-ban (e-ures): „=”, kijelölés, Enter → =SUM(A1:B2); „=average”, kijelölés → a nyitó és a
 // záró zárójel magától; „=SUM(”, kijelölés, Enter → a záró zárójel magától; ugyanez nyilakkal (Shift + nyíl: tartomány).
 // Az eredmény a cellában és a képletsorban.
 // Tesztmódú szerver és a próbalap kell: python3 Tests/Perf/make-tablazat.py
@@ -53,8 +53,8 @@ try {
 
   let r = await formula([3, 0], "=", [0, 0], [1, 1]);
   check(r.typed === "=A1:B2" && r.bar === "=SUM(A1:B2)" && r.text === "10", `„=”, kijelölés, Enter → ${r.bar} = ${r.text} (gépelés közben: ${r.typed})`);
-  r = await formula([3, 1], "=átlag", [0, 0], [1, 0]);
-  check(r.typed === "=átlag(A1:A2" && r.bar === "=átlag(A1:A2)" && r.text === "1,5", `„=átlag”, kijelölés, Enter → ${r.bar} = ${r.text} (gépelés közben: ${r.typed})`);
+  r = await formula([3, 1], "=average", [0, 0], [1, 0]);
+  check(r.typed === "=average(A1:A2" && r.bar === "=average(A1:A2)" && r.text === "1,5", `„=average”, kijelölés, Enter → ${r.bar} = ${r.text} (gépelés közben: ${r.typed})`);
   r = await formula([3, 2], "=SUM(", [0, 1], [1, 1]);
   check(r.typed === "=SUM(B1:B2" && r.bar === "=SUM(B1:B2)" && r.text === "7", `„=SUM(”, kijelölés, Enter → ${r.bar} = ${r.text}`);
   // „=”, kijelölés, „-1000”: a műveletben álló tartomány is összeg lesz.

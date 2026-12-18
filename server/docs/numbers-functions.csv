@@ -1,0 +1,356 @@
+Sorszám;Név;Rövid leírás;Nehézség (0-10);Mi kell hozzá
+1;SUM;összeg;0;megvan
+2;IF;feltételtől függően egyik vagy másik érték;0;megvan
+3;AVERAGE;átlag;0;megvan
+4;COUNT;számok darabszáma;0;megvan
+5;MIN;legkisebb érték;0;megvan
+6;MAX;legnagyobb érték;0;megvan
+7;ROUND;kerekítés adott tizedesjegyre;0;megvan
+8;SUMIF;összeg feltétellel;5;feltételolvasó (>5, <>x, alma*) – közös, itt készül el
+9;COUNTIF;darabszám feltétellel;1;feltételolvasó (SUMIF)
+10;IFERROR;hiba esetén megadott érték;1;
+11;AND;igaz, ha minden feltétel igaz;1;
+12;OR;igaz, ha valamelyik feltétel igaz;1;
+13;VLOOKUP;keresés a tartomány első oszlopában;5;a tartomány sor-oszlop alakja (ma lapos lista) – közös, itt készül el, közelítő keresés
+14;CONCATENATE;szövegek összefűzése;1;
+15;COUNTA;nem üres cellák száma;1;
+16;SUMIFS;összeg több feltétellel;1;feltételolvasó (SUMIF)
+17;COUNTIFS;darabszám több feltétellel;1;feltételolvasó (SUMIF)
+18;INDEX;a tartomány adott sorának és oszlopának cellája;2;tartomány alakja (VLOOKUP)
+19;MATCH;az érték helye a tartományban;2;tartomány alakja, közelítő és helyettesítő karakteres keresés
+20;TODAY;mai dátum;3;változó érték: újraszámolás megnyitáskor, dátumformátum az eredményre – közös, itt készül el
+21;XLOOKUP;rugalmas keresés bármely irányban;3;tartomány alakja, keresés hátulról és bináris keresés
+22;AVERAGEIF;átlag feltétellel;1;feltételolvasó (SUMIF)
+23;NOT;logikai tagadás;1;
+24;ROUNDUP;kerekítés nullától el;1;
+25;ROUNDDOWN;kerekítés nulla felé;1;
+26;ISBLANK;üres-e a cella;1;
+27;ISNUMBER;szám-e az érték;1;
+28;MONTH;a dátum hónapja (1–12);1;
+29;YEAR;a dátum éve;1;
+30;DAY;a dátum napja (1–31);1;
+31;DATE;dátum évből, hónapból és napból;2;hónap- és napátvitel, dátumformátum az eredményre
+32;LEFT;a szöveg első karakterei;2;a két motor egyformán számolja a karaktereket (ékezet, emoji) – közös, itt készül el
+33;RIGHT;a szöveg utolsó karakterei;1;
+34;MID;szövegrész adott helytől;1;
+35;LEN;a szöveg hossza;1;
+36;TRIM;felesleges szóközök törlése;1;
+37;SUBTOTAL;részösszeg választható művelettel (a szűrt sorokat kihagyja);3;műveletkód, a beágyazott részösszegek kihagyása
+38;ABS;abszolút érték;1;
+39;NOW;mostani dátum és idő;1;változó érték (TODAY), idő az eredményben
+40;CONCAT;szövegek összefűzése (tartományból is);1;
+41;TEXTJOIN;szövegek összefűzése elválasztóval;2;üres cellák kihagyása, tartományok bejárása
+42;SUBSTITUTE;szövegrész cseréje másikra;2;
+43;UPPER;nagybetűssé alakítás;1;
+44;LOWER;kisbetűssé alakítás;1;
+45;INT;egészrész (lefelé kerekítés egészre);1;
+46;MOD;osztási maradék;1;
+47;SUMPRODUCT;tömbök elemenkénti szorzatainak összege;2;azonos méretű tartományok elemenként
+48;IFS;az első teljesülő feltételhez tartozó érték;1;
+49;AVERAGEIFS;átlag több feltétellel;1;feltételolvasó (SUMIF)
+50;MAXIFS;legnagyobb érték feltétellel;1;feltételolvasó (SUMIF)
+51;MINIFS;legkisebb érték feltétellel;1;feltételolvasó (SUMIF)
+52;WEEKDAY;a hét napjának sorszáma;1;
+53;MEDIAN;medián (középső érték);1;
+54;COUNTBLANK;üres cellák száma;1;
+55;ISERROR;hiba-e az érték;1;
+56;ISTEXT;szöveg-e az érték;1;
+57;VALUE;szöveg számmá alakítása;2;a meglévő számbeolvasóra épül
+58;FIND;szövegrész helye (kis- és nagybetű számít);1;
+59;SEARCH;szövegrész helye (kis- és nagybetű nem számít);2;helyettesítő karakterek
+60;HLOOKUP;keresés a tartomány első sorában;1;tartomány alakja (VLOOKUP)
+61;LOOKUP;keresés rendezett tartományban;2;tartomány alakja, rendezett keresés
+62;EOMONTH;a hónap utolsó napja, hónapokkal eltolva;2;
+63;EDATE;dátum adott számú hónappal eltolva;2;
+64;DATEDIF;két dátum különbsége napban, hónapban vagy évben;2;
+65;DAYS;két dátum között eltelt napok száma;1;
+66;SWITCH;érték kiválasztása az első egyező eset szerint;1;
+67;HYPERLINK;kattintható hivatkozás;4;kattintható cella a szerkesztőben és a nyugalmi képen
+68;OFFSET;sorokkal és oszlopokkal eltolt hivatkozás;7;dinamikus hivatkozás: a függőségkövetés és a sor-oszlop beszúrás átírása nem látja
+69;INDIRECT;hivatkozás szövegből;7;hivatkozás szövegből: mint az OFFSET
+70;NETWORKDAYS;munkanapok száma két dátum között;3;ünnepnapok listája
+71;WORKDAY;dátum adott számú munkanap után;3;ünnepnapok listája
+72;RANK;az érték helyezése a listában;2;
+73;LARGE;a k-adik legnagyobb érték;1;
+74;SMALL;a k-adik legkisebb érték;1;
+75;SQRT;négyzetgyök;1;
+76;POWER;hatványozás;1;
+77;PRODUCT;szorzat;1;
+78;STDEV;szórás mintából;1;
+79;PMT;hitel vagy járadék időszakos részlete;2;
+80;TRUNC;tizedesjegyek levágása kerekítés nélkül;1;
+81;CEILING;felfelé kerekítés adott többszörösre;1;
+82;FLOOR;lefelé kerekítés adott többszörösre;1;
+83;MROUND;kerekítés a legközelebbi többszörösre;1;
+84;PROPER;minden szó nagy kezdőbetűvel;2;szóhatár Unicode-szövegben
+85;REPLACE;karakterek cseréje adott helyen;1;
+86;REPT;szöveg ismétlése;1;
+87;EXACT;két szöveg pontosan egyezik-e (kis- és nagybetű is számít);1;
+88;TRUE;az IGAZ érték;1;TRUE() zárójellel (az IGAZ érték már megvan)
+89;FALSE;a HAMIS érték;1;FALSE() zárójellel (a HAMIS érték már megvan)
+90;HOUR;az időpont órája;1;
+91;MINUTE;az időpont perce;1;
+92;SECOND;az időpont másodperce;1;
+93;TIME;időpont órából, percből és másodpercből;2;időformátum az eredményre
+94;DATEVALUE;dátumot jelentő szöveg dátummá alakítása;3;dátumszöveg beolvasása (a cellabeolvasó részben megvan)
+95;TIMEVALUE;időpontot jelentő szöveg időponttá alakítása;2;
+96;WEEKNUM;a hét sorszáma az évben;1;
+97;ISOWEEKNUM;ISO szerinti hét sorszáma;1;
+98;FILTER;a feltételnek megfelelő sorok;8;tömb eredmény (kiömlés több cellába): új alap a motorban, a szerkesztőben és a nyugalmi képen – itt készül el
+99;UNIQUE;egyedi értékek;2;tömb eredmény (FILTER)
+100;SORT;tömb rendezése;2;tömb eredmény, a szövegrendezés egyezzen a két motorban
+101;SORTBY;tömb rendezése másik tömb szerint;2;tömb eredmény (FILTER)
+102;SEQUENCE;számsorozat tömbként;1;tömb eredmény (FILTER)
+103;TRANSPOSE;sorok és oszlopok felcserélése;1;tömb eredmény (FILTER)
+104;XMATCH;rugalmas helykeresés;2;tartomány alakja
+105;CHOOSE;érték kiválasztása sorszám alapján;1;
+106;ROW;a hivatkozás sorának száma;1;
+107;COLUMN;a hivatkozás oszlopának száma;1;
+108;ROWS;a tartomány sorainak száma;1;
+109;COLUMNS;a tartomány oszlopainak száma;1;
+110;RAND;véletlenszám 0 és 1 között;3;szerver és böngésző más értéket adna: csak a böngésző számolja, az érték mentve
+111;RANDBETWEEN;véletlen egész két érték között;1;mint a RAND
+112;FV;befektetés jövőbeli értéke;2;
+113;PV;jelenérték;2;
+114;NPV;nettó jelenérték;1;
+115;IRR;belső megtérülési ráta;4;iteratív gyökkeresés, a két motorban azonos eredménnyel – közös, itt készül el
+116;RATE;időszakonkénti kamatláb;2;iteráció (IRR)
+117;NPER;időszakok száma (hány részlet kell);2;
+118;IPMT;törlesztőrészlet kamatrésze adott időszakban;1;
+119;PPMT;törlesztőrészlet tőkerésze adott időszakban;1;
+120;STDEVP;szórás a teljes sokaságra;1;
+121;VAR;szórásnégyzet mintából;1;
+122;VARP;szórásnégyzet a teljes sokaságra;1;
+123;MODE;módusz (leggyakoribb érték);1;
+124;PERCENTILE;percentilis;2;
+125;QUARTILE;kvartilis;1;
+126;CORREL;korrelációs együttható;2;
+127;FORECAST;előrejelzés lineáris trend alapján;2;
+128;SLOPE;a regressziós egyenes meredeksége;1;
+129;INTERCEPT;a regressziós egyenes tengelymetszete;1;
+130;RSQ;a regresszió R² értéke;1;
+131;GEOMEAN;mértani közép;1;
+132;TEXTSPLIT;szöveg darabolása elválasztó szerint;2;tömb eredmény (FILTER)
+133;TEXTBEFORE;szöveg az elválasztó előtt;1;
+134;TEXTAFTER;szöveg az elválasztó után;1;
+135;TEXTBETWEEN;szöveg két elválasztó között;1;
+136;CHAR;karakter kódszámból;2;kódtábla (Unicode vagy Windows-1252)
+137;CODE;az első karakter kódszáma;1;
+138;CLEAN;nem nyomtatható karakterek törlése;1;
+139;T;a szöveg, nem szöveg esetén üres;1;
+140;FIXED;szám adott tizedesjeggyel szövegként;2;számkiírás a meglévő formázóval
+141;DOLLAR;szám pénzösszegként szövegben;2;pénznem-kiírás a meglévő formázóval
+142;ISEVEN;páros-e a szám;1;
+143;ISODD;páratlan-e a szám;1;
+144;XOR;kizáró VAGY;1;
+145;ISDATE;dátum-e az érték;2;a dátum nálunk dátumformátumú szám
+146;ISNUMBERORDATE;szám vagy dátum-e az érték;1;
+147;LET;részeredmények elnevezése a képleten belül;5;nevek a képletben: beolvasó és kiértékelő bővítése
+148;ADDRESS;cellacím szövegként sorból és oszlopból;2;
+149;FORMULATEXT;a cella képlete szövegként;2;
+150;COUNTMATCHES;hányszor fordul elő a minta a szövegben;3;regex nélkül egyszerű szövegkeresés
+151;REGEX;reguláris kifejezés más szövegfüggvényekben való használatra;8;a Swift és a JS regex eltér: közös, ellenőrzött részhalmaz kell
+152;REGEX.EXTRACT;reguláris kifejezéssel talált rész kiemelése;2;regex (REGEX)
+153;PI;a pí értéke;1;
+154;EXP;e hatványa;1;
+155;LN;természetes alapú logaritmus;1;
+156;LOG;logaritmus adott alapra;1;
+157;LOG10;tízes alapú logaritmus;1;
+158;SIGN;előjel (-1, 0, 1);1;
+159;EVEN;felfelé kerekítés a legközelebbi páros egészre;1;
+160;ODD;felfelé kerekítés a legközelebbi páratlan egészre;1;
+161;QUOTIENT;egészosztás hányadosa;1;
+162;GCD;legnagyobb közös osztó;1;
+163;LCM;legkisebb közös többszörös;1;
+164;FACT;faktoriális;1;
+165;COMBIN;kombinációk száma;1;
+166;PERMUT;variációk száma;1;
+167;ROMAN;szám római számként;2;
+168;SUMSQ;négyzetösszeg;1;
+169;AVEDEV;átlagos abszolút eltérés;1;
+170;DEVSQ;az átlagtól vett eltérések négyzetösszege;1;
+171;HARMEAN;harmonikus közép;1;
+172;PERCENTRANK;érték százalékos rangja;2;
+173;STANDARDIZE;standardizált érték (z-érték);1;
+174;AVERAGEA;átlag a szövegekkel és logikai értékekkel együtt;1;
+175;MAXA;legnagyobb érték a szövegekkel és logikai értékekkel együtt;1;
+176;MINA;legkisebb érték a szövegekkel és logikai értékekkel együtt;1;
+177;STDEVA;szórás mintából, szövegekkel és logikai értékekkel;1;
+178;STDEVPA;szórás a teljes sokaságra, szövegekkel és logikai értékekkel;1;
+179;VARA;szórásnégyzet mintából, szövegekkel és logikai értékekkel;1;
+180;VARPA;szórásnégyzet a teljes sokaságra, szövegekkel és logikai értékekkel;1;
+181;YEARFRAC;két dátum közti idő az év törtrészeként;3;napszámítási szabályok (közös a kötvényfüggvényekkel)
+182;DAYS360;napok száma 360 napos év szerint;2;
+183;DAYNAME;a hét napjának neve;2;magyar napnevek, nyelvi beállítás
+184;MONTHNAME;a hónap neve;1;nyelvi beállítás (DAYNAME)
+185;SLN;lineáris értékcsökkenés;1;
+186;DB;értékcsökkenés állandó csökkenő egyenleggel;2;
+187;DDB;értékcsökkenés kétszeres csökkenő egyenleggel;2;
+188;SYD;értékcsökkenés az évek számjegyeinek összegével;1;
+189;VDB;értékcsökkenés változó csökkenő egyenleggel;3;
+190;XNPV;nettó jelenérték szabálytalan időközű pénzáramokra;1;
+191;XIRR;belső megtérülési ráta szabálytalan időközű pénzáramokra;2;iteráció (IRR)
+192;MIRR;módosított belső megtérülési ráta;1;
+193;EFFECT;tényleges éves kamatláb;1;
+194;NOMINAL;névleges éves kamatláb;1;
+195;CUMIPMT;hitel kamatrésze több időszakra összesítve;2;
+196;CUMPRINC;hitel tőkerésze több időszakra összesítve;1;
+197;ISPMT;kamat adott időszakban egyenletes tőketörlesztésnél;1;
+198;SIN;szinusz;1;
+199;COS;koszinusz;1;
+200;TAN;tangens;1;
+201;ASIN;arkusz szinusz;1;
+202;ACOS;arkusz koszinusz;1;
+203;ATAN;arkusz tangens;1;
+204;ATAN2;arkusz tangens x és y koordinátából;1;
+205;DEGREES;radián fokba;1;
+206;RADIANS;fok radiánba;1;
+207;SINH;szinusz hiperbolikusz;1;
+208;COSH;koszinusz hiperbolikusz;1;
+209;TANH;tangens hiperbolikusz;1;
+210;ASINH;area szinusz hiperbolikusz;1;
+211;ACOSH;area koszinusz hiperbolikusz;1;
+212;ATANH;area tangens hiperbolikusz;1;
+213;COT;kotangens;1;
+214;SEC;szekáns;1;
+215;CSC;koszekáns;1;
+216;ACOT;arkusz kotangens;1;
+217;COTH;kotangens hiperbolikusz;1;
+218;SECH;szekáns hiperbolikusz;1;
+219;CSCH;koszekáns hiperbolikusz;1;
+220;ACOTH;area kotangens hiperbolikusz;1;
+221;NORMDIST;normális eloszlás;3;speciális függvények (erf, gamma, béta) – közös, itt készül el
+222;NORMSDIST;standard normális eloszlás;1;
+223;NORMINV;normális eloszlás inverze;3;inverz számolás iterációval
+224;NORMSINV;standard normális eloszlás inverze;1;
+225;BINOMDIST;binomiális eloszlás;2;
+226;POISSON;Poisson-eloszlás;1;
+227;EXPONDIST;exponenciális eloszlás;1;
+228;CONFIDENCE;konfidenciaintervallum félszélessége;1;
+229;TTEST;t-próba;3;t-eloszlás (béta)
+230;TDIST;Student-féle t-eloszlás;2;
+231;TINV;t-eloszlás inverze;2;
+232;CHIDIST;khi-négyzet eloszlás jobb oldali valószínűsége;2;
+233;CHIINV;khi-négyzet eloszlás inverze;2;
+234;CHITEST;khi-négyzet próba;2;
+235;FDIST;F-eloszlás;2;
+236;FINV;F-eloszlás inverze;2;
+237;ZTEST;z-próba;1;
+238;LOGNORMDIST;lognormális eloszlás;1;
+239;LOGINV;lognormális eloszlás inverze;1;
+240;GAMMA;gamma-függvény;2;
+241;GAMMALN;a gamma-függvény természetes logaritmusa;1;
+242;GAMMADIST;gamma-eloszlás;2;
+243;GAMMAINV;gamma-eloszlás inverze;2;
+244;BETADIST;béta-eloszlás;3;
+245;BETAINV;béta-eloszlás inverze;2;
+246;NEGBINOMDIST;negatív binomiális eloszlás;1;
+247;CRITBINOM;legkisebb érték, ahol a binomiális eloszlás eléri a küszöböt;2;
+248;WEIBULL;Weibull-eloszlás;1;
+249;FISHER;Fisher-transzformáció;1;
+250;FISHERINV;Fisher-transzformáció inverze;1;
+251;PHI;standard normális sűrűségfüggvény;1;
+252;PROB;annak valószínűsége, hogy az érték egy sávba esik;2;
+253;COVAR;kovariancia;1;
+254;PEARSON;Pearson-féle korrelációs együttható;1;
+255;LINEST;lineáris regresszió együtthatói;3;tömb eredmény (FILTER), regressziószámítás
+256;FREQUENCY;gyakorisági eloszlás (hány érték esik egy-egy sávba);2;tömb eredmény (FILTER)
+257;PERMUTATIONA;ismétléses variációk száma;1;
+258;COMBINA;ismétléses kombinációk száma;1;
+259;FACTDOUBLE;kettős faktoriális;1;
+260;MULTINOMIAL;multinomiális együttható;1;
+261;SQRTPI;a szám és a pí szorzatának négyzetgyöke;1;
+262;SERIESSUM;hatványsor összege;1;
+263;POLYNOMIAL;polinom értéke adott helyen;1;
+264;SUMX2MY2;x² - y² összege;1;
+265;SUMX2PY2;x² + y² összege;1;
+266;SUMXMY2;(x - y)² összege;1;
+267;RANDARRAY;véletlenszámok tömbje;1;tömb eredmény (FILTER), mint a RAND
+268;MDETERM;mátrix determinánsa;3;
+269;MMULT;mátrixszorzás;2;tömb eredmény (FILTER)
+270;MINVERSE;mátrix inverze;3;tömb eredmény (FILTER)
+271;MUNIT;egységmátrix;1;tömb eredmény (FILTER)
+272;CHOOSECOLS;megadott oszlopok kiválasztása;1;tömb eredmény (FILTER)
+273;CHOOSEROWS;megadott sorok kiválasztása;1;tömb eredmény (FILTER)
+274;TAKE;sorok vagy oszlopok a tömb széléről;1;tömb eredmény (FILTER)
+275;DROP;sorok vagy oszlopok elhagyása a tömb széléről;1;tömb eredmény (FILTER)
+276;EXPAND;tömb kiegészítése adott méretre;1;tömb eredmény (FILTER)
+277;HSTACK;tömbök egymás mellé;1;tömb eredmény (FILTER)
+278;VSTACK;tömbök egymás alá;1;tömb eredmény (FILTER)
+279;TOCOL;tömb egyetlen oszlopba;1;tömb eredmény (FILTER)
+280;TOROW;tömb egyetlen sorba;1;tömb eredmény (FILTER)
+281;WRAPCOLS;lista tördelése oszlopokba;1;tömb eredmény (FILTER)
+282;WRAPROWS;lista tördelése sorokba;1;tömb eredmény (FILTER)
+283;ARRAYTOTEXT;tömb szövegként;2;
+284;PLAINTEXT;formázott szöveg sima szöveggé;1;nálunk a cella szövege nem formázott: a szöveget adja vissza
+285;LAMBDA;saját, újrahasználható függvény megadása;8;saját függvény: függvény mint érték, paraméterek, zárt környezet (LET után)
+286;LAMBDA.APPLY;LAMBDA meghívása értékekkel;1;LAMBDA
+287;MAP;LAMBDA alkalmazása elemenként;2;LAMBDA, tömb eredmény
+288;REDUCE;tömb összevonása egy értékké LAMBDA-val;2;LAMBDA
+289;SCAN;futó összevonás tömbön LAMBDA-val (részeredmények);2;LAMBDA, tömb eredmény
+290;BYROW;LAMBDA alkalmazása soronként;2;LAMBDA, tömb eredmény
+291;BYCOL;LAMBDA alkalmazása oszloponként;1;LAMBDA, tömb eredmény
+292;MAKEARRAY;tömb előállítása LAMBDA-val;2;LAMBDA, tömb eredmény
+293;ISOMITTED;kimaradt-e a LAMBDA paramétere;1;LAMBDA
+294;DEC2BIN;tízesből kettes számrendszerbe;2;közös számrendszer-átalakító – itt készül el
+295;DEC2HEX;tízesből tizenhatos számrendszerbe;1;
+296;DEC2OCT;tízesből nyolcas számrendszerbe;1;
+297;BIN2DEC;kettesből tízes számrendszerbe;1;
+298;BIN2HEX;kettesből tizenhatos számrendszerbe;1;
+299;BIN2OCT;kettesből nyolcas számrendszerbe;1;
+300;HEX2BIN;tizenhatosból kettes számrendszerbe;1;
+301;HEX2DEC;tizenhatosból tízes számrendszerbe;1;
+302;HEX2OCT;tizenhatosból nyolcas számrendszerbe;1;
+303;OCT2BIN;nyolcasból kettes számrendszerbe;1;
+304;OCT2DEC;nyolcasból tízes számrendszerbe;1;
+305;OCT2HEX;nyolcasból tizenhatos számrendszerbe;1;
+306;BASETONUM;adott számrendszerbeli szám tízes számrendszerbe;1;
+307;NUMTOBASE;szám szövegként adott számrendszerben;1;
+308;BITAND;bitenkénti ÉS;1;
+309;BITOR;bitenkénti VAGY;1;
+310;BITXOR;bitenkénti kizáró VAGY;1;
+311;BITLSHIFT;bitek eltolása balra;1;
+312;BITRSHIFT;bitek eltolása jobbra;1;
+313;DELTA;két szám egyenlő-e (1 vagy 0);1;
+314;GESTEP;eléri-e a szám a küszöböt (1 vagy 0);1;
+315;ERF;hibafüggvény;1;speciális függvények (NORMDIST)
+316;ERFC;komplementer hibafüggvény;1;speciális függvények (NORMDIST)
+317;CONVERT;mértékegység-átváltás (pl. km → mérföld);6;nagy mértékegység-táblázat előtagokkal
+318;BESSELJ;elsőfajú Bessel-függvény;4;numerikus sorfejtés, a két motorban azonos pontossággal
+319;BESSELY;másodfajú Bessel-függvény;3;
+320;PRICE;kötvény ára 100 névértékre;5;kötvény-napszámítás és szelvénynaptár – közös, itt készül el
+321;YIELD;kötvény hozama;3;iteráció (IRR)
+322;PRICEDISC;leszámítolt értékpapír ára;2;
+323;PRICEMAT;lejáratkor kamatozó értékpapír ára;2;
+324;YIELDDISC;leszámítolt értékpapír éves hozama;2;
+325;YIELDMAT;lejáratkor kamatozó értékpapír hozama;2;
+326;DISC;értékpapír leszámítolási kamatlába;2;
+327;INTRATE;teljesen befektetett értékpapír kamatlába;2;
+328;RECEIVED;lejáratkor kapott összeg;2;
+329;ACCRINT;időszakosan kamatozó értékpapír felhalmozott kamata;3;
+330;ACCRINTM;lejáratkor kamatozó értékpapír felhalmozott kamata;2;
+331;COUPDAYBS;napok a szelvényidőszak elejétől a kiegyenlítésig;2;
+332;COUPDAYS;napok a szelvényidőszakban;1;
+333;COUPDAYSNC;napok a kiegyenlítéstől a következő szelvényig;1;
+334;COUPNUM;hátralévő kamatszelvények száma;1;
+335;BONDDURATION;kötvény átlagos hátralévő futamideje (Macaulay);3;
+336;BONDMDURATION;kötvény módosított átlagideje;1;
+337;DURATION;időtartam hetekből, napokból, órákból, percekből;6;új értéktípus (időtartam) saját kiírással mindkét motorban, import és export
+338;DUR2DAYS;időtartam napokban;1;időtartam típus (DURATION)
+339;DUR2HOURS;időtartam órákban;1;időtartam típus (DURATION)
+340;DUR2MINUTES;időtartam percekben;1;időtartam típus (DURATION)
+341;DUR2SECONDS;időtartam másodpercekben;1;időtartam típus (DURATION)
+342;DUR2MILLISECONDS;időtartam ezredmásodpercekben;1;időtartam típus (DURATION)
+343;DUR2WEEKS;időtartam hetekben;1;időtartam típus (DURATION)
+344;STRIPDURATION;időtartam sima számmá alakítása (napokban);1;időtartam típus (DURATION)
+345;REFERENCE.NAME;a hivatkozás szövegként;2;
+346;AREAS;hány területből áll a hivatkozás;5;több részből álló hivatkozás: a motor ma nem ismeri
+347;INTERSECT.RANGES;tartományok metszete;2;több részből álló hivatkozás (AREAS)
+348;UNION.RANGES;tartományok egyesítése;2;több részből álló hivatkozás (AREAS)
+349;CURRENCY;összeg adott pénznemben;3;pénznemformátum az eredményre
+350;CURRENCYCODE;a pénznemmel formázott érték pénznemkódja;2;
+351;CURRENCYCONVERT;átváltás pénznemek között (aktuális árfolyam, internetről);10;élő árfolyam internetről: külső szolgáltatás a szerveren és a böngészőben
+352;CURRENCYH;korábbi napi árfolyamadat (internetről);3;árfolyam-szolgáltatás (CURRENCYCONVERT)
+353;STOCK;részvény adata (árfolyam stb., internetről);10;élő tőzsdei adat internetről: külső szolgáltatás
+354;STOCKH;részvény korábbi napi adata (internetről);3;tőzsdei szolgáltatás (STOCK)
+355;GETPIVOTDATA;érték kiolvasása kimutatásból (pivot);10;kimutatás (pivot) nincs a rendszerben

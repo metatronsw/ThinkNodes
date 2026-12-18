@@ -1,3 +1,5 @@
+- 2026-12-18 · Táblázat: a függvények csak a nemzetközi nevükkel működnek, a magyar nevek (SZUM, ÁTLAG, DARAB, KEREKÍTÉS, HA) kikerültek mindkét motorból.
+- 2026-12-18 · Felmérés: server/docs/tabla-fuggvenyek-plan.md (meglévő függvények, más rendszerek, leggyakoribb függvények, bővítési sorrend).
 - 2026-12-18 · Táblázat: MakeSnapshoot a cellás menüben – a kijelölt képletek helyére a mostani értékük kerül (a képlet fx-ként a súgóban marad), visszavonható.
 - 2026-12-18 · Táblázat képletírás: a „=” után kijelölt tartomány művelettel is összeg lesz (=A1:D4-1000 → =SUM(A1:D4)-1000); a =SUM(A1:D4)-1000 és a =(SUM(A1:D4)-1000) mindkét motorban helyes volt, közös fixtúra lett belőle.
 - 2026-12-18 · Táblázat: cellás helyi menü szerkesztés közben (a vászon menüjének gombjaival): vágólap, színek, betűstílus, igazítás, számformátum, Σ, keret (a vastagság / stílus / szín a meglévő keretet is átállítja), sorok és oszlopok (chrome-tablamenu.mjs).

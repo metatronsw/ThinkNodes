@@ -123,7 +123,7 @@ check("képlet: automatikus SUM és zárójelezés", () => {
     ["=\"A1:B2\"&A1", "=\"A1:B2\"&A1"], ["=SUM(A1:A2)+(B1:B2)*2", "=SUM(A1:A2)+(SUM(B1:B2))*2"]];
   for (const [input, output] of cases) assert.equal(completeFormula(input), output, input);
   assert.equal(trailingFunction("=SUM"), "SUM");
-  assert.equal(trailingFunction("=2*átlag"), "átlag");
+  assert.equal(trailingFunction("=2*average"), "average");
   assert.equal(trailingFunction("=A1"), null);
   assert.equal(trailingFunction("=SUMMA"), null);
   const doc = emptyTable("T", 4, 3), edit = new TableEditor(doc, {});
@@ -138,13 +138,13 @@ check("képlet: automatikus SUM és zárójelezés", () => {
   edit.commitDraft();
   assert.equal(doc.cells.A4.f, "SUM(A1:B2)");
   assert.equal(doc.cells.A4.v, 6);
-  // „=átlag”, kijelölés → nyitó zárójel magától, Enter → záró is.
-  edit.select(3, 1); edit.startDraft("=átlag");
+  // „=average”, kijelölés → nyitó zárójel magától, Enter → záró is.
+  edit.select(3, 1); edit.startDraft("=average");
   assert.ok(edit.pointing);
   edit.insertReference(0, 0); edit.insertReference(0, 0, 1, 0);
-  assert.equal(edit.draft, "=átlag(A1:A2");
+  assert.equal(edit.draft, "=average(A1:A2");
   edit.commitDraft();
-  assert.equal(doc.cells.B4.f, "átlag(A1:A2)");
+  assert.equal(doc.cells.B4.f, "average(A1:A2)");
   assert.equal(doc.cells.B4.v, 1.5);
   // Egyetlen cella hivatkozás marad.
   edit.select(3, 2); edit.startDraft("="); edit.insertReference(0, 1); edit.commitDraft();

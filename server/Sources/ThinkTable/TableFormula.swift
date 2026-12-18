@@ -50,10 +50,6 @@ public struct LocatedToken: Equatable, Sendable {
 }
 
 public enum TableFormula {
-    /// Magyar függvénynevek → belső név.
-    public static let aliases: [String: String] = [
-        "SZUM": "SUM", "ÁTLAG": "AVERAGE", "DARAB": "COUNT", "KEREKÍTÉS": "ROUND", "HA": "IF",
-    ]
     static let errorCodes = ["#DIV/0!", "#REF!", "#VALUE!", "#NAME?", "#N/A", "#NUM!", "#CIRC!", "#NULL!"]
 
     public struct SyntaxError: Error, Equatable {}
@@ -75,7 +71,7 @@ public enum TableFormula {
         }
         func advance(_ n: Int = 1) { for _ in 0..<n where i < source.endIndex { i = source.index(after: i) } }
         func add(_ token: FormulaToken, from start: String.Index) { tokens.append(LocatedToken(token: token, start: start, end: i)) }
-        // Zárójelek: függvényhívásé-e (`SZUM(`). Függvényhíváson kívül a számjegyek közötti vessző tizedesvessző
+        // Zárójelek: függvényhívásé-e (`SUM(`). Függvényhíváson kívül a számjegyek közötti vessző tizedesvessző
         // (`=1,5*2`), belül elválasztó (`SUM(1,5)` = 6); pontosvesszős képletben mindig tizedesvessző.
         var calls: [Bool] = []
 
@@ -176,8 +172,7 @@ public enum TableFormula {
                     continue
                 }
                 if peek() == "(" {
-                    let upper = identifier.uppercased()
-                    add(.function(aliases[upper] ?? upper), from: start)
+                    add(.function(identifier.uppercased()), from: start)
                     continue
                 }
                 if let ref = parseRef(identifier, columnOnlyAllowed: peek() == ":" || afterColumnColon()) {

@@ -60,7 +60,7 @@ export function generate() {
     const forms = [
       "=" + a.replace(",", ".") + op + b.replace(",", "."),
       "=ROUND(" + a.replace(",", ".") + ";" + int(-2, 6) + ")",
-      "=SZUM(" + a + ";" + b + ")",
+      "=SUM(" + a + ";" + b + ")",
       "=(" + a + ")" + op + "(" + b + ")",
       "=AVERAGE(" + a.replace(",", ".") + "," + b.replace(",", ".") + ")",
     ];

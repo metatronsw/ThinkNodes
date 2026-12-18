@@ -2,6 +2,7 @@
 
 ## 2026-12-18 – Táblázat a szerkesztőben
 
+- **Függvénynevek:** a képletekben a függvények csak a nemzetközi (angol) nevükkel működnek (`SUM`, `AVERAGE`, `COUNT`, `ROUND`, `IF`); a magyar nevek (`SZUM`, `ÁTLAG`, `DARAB`, `KEREKÍTÉS`, `HA`) `#NAME?` hibát adnak.
 - **Egyenközű betű:** a táblázat és a CSV cellái (szöveg és szám) egyenközű betűvel jelennek meg; a nyugalmi kép, a kijelölt és a szerkesztett állapot képpontra egyezik, a sorok és a szöveg nem csúsznak el módváltáskor.
 - **Rács és keret:** a táblázat maga a rács, a sarka szögletes; a doboz kerete és a kijelölés teljesen kívül áll, csak a külső íve kerek.
 - **Fejléc:** tömör háttérszín, rács nélküli táblán sincs varrat. A hibás (`#VALUE!`) és a színes szövegű cella nem színezi a rácsvonalakat.
