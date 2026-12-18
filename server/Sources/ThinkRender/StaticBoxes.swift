@@ -1247,7 +1247,7 @@ package func staticFileBox(_ node: Idea, file: CanvasFile, url: String, download
         output += plainText(time, x: node.position.x, y: y + 42 + 8.15 + 11.667 * 0.35, size: 11.667, color: ink, anchor: "middle")
     case "text":
         let fontSize = node.fontSize
-        let grid = node.type == "table" || node.type == "csv"
+        let grid = node.type == "table" || node.type == "csv" || node.type == "xlsx"
         // .node-note: 8 px a doboz belső margója, utána a jegyzet saját belső margója.
         let notebook = paper == "notebook"
         // Táblázat és CSV (app.css .node-grid, döntés: 2026-12-08): nincs belső margó, a táblázat bal széle és teteje a doboz kerete.
@@ -1286,10 +1286,10 @@ package func staticFileBox(_ node: Idea, file: CanvasFile, url: String, download
         } else if let text {
             let preview = String(text.prefix(filePreviewLimit))
             switch node.type {
-            case "table", "csv":
+            case "table", "csv", "xlsx":
                 let made: Grid?
                 var scrollY = scroll.y
-                if node.type == "table" { made = (try? TableDocument.decode(Data(text.utf8))).map { tableGrid($0, fontSize: fontSize, allRows: true) } }
+                if node.type == "table" || node.type == "xlsx" { made = (try? TableDocument.decode(Data(text.utf8))).map { tableGrid($0, fontSize: fontSize, allRows: true) } }
                 else {
                     let lines = parseCSVLines(preview, separator: TableCSV.detectSeparator(preview, ext: ext))
                     // A szerkeszthető CSV (a táblázat korlátain belül) olvasó nézete a szerkesztő rácsa (csvGridDocument, minden
@@ -1412,7 +1412,7 @@ private func staticFittedTable(_ node: Idea, text: String?, ink: String, surface
     guard let text else { return nil }
     let document: TableDocument
     switch node.type {
-    case "table":
+    case "table", "xlsx":
         guard let decoded = try? TableDocument.decode(Data(text.utf8)) else { return nil }
         document = decoded
     case "csv":
@@ -1441,7 +1441,7 @@ private func staticFittedTable(_ node: Idea, text: String?, ink: String, surface
 private enum ChartValue { case number(Double), text(String), bool(Bool), empty }
 
 private func chartRows(_ source: Idea, text: String) -> [[ChartValue]]? {
-    if source.type == "table" {
+    if source.type == "table" || source.type == "xlsx" {
         guard let document = try? TableDocument.decode(Data(text.utf8)) else { return nil }
         // Kiírt típusok: a kétszintű lezárás típusának kikövetkeztetése lassú volt (TODO „Fordítási idő”).
         return (0..<document.size.rows).map { (r: Int) -> [ChartValue] in

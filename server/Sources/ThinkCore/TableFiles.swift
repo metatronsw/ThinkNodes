@@ -31,10 +31,93 @@ package enum TableFiles {
             var document = imported.document
             TableEngine.recalculate(&document)
             return [(document, imported.truncated)]
+        case "xlsx":
+            let archive = FileManager.default.temporaryDirectory.appendingPathComponent("thinknodes-xlsx-" + UUID().uuidString + ".xlsx")
+            try data.write(to: archive)
+            defer { try? FileManager.default.removeItem(at: archive) }
+            let sheets = try workbook(archive, name: stem)
+            // Egy munkalapnál a táblázat neve a fájlé (a „Munka1” semmitmondó), többnél a munkalapé.
+            return sheets.map { sheet in
+                var document = sheet.document
+                if sheets.count == 1 { document.name = stem }
+                return (document, sheet.truncated)
+            }
         default:
             throw Abort(.unsupportedMediaType, reason: "Ebből a fájltípusból még nem készíthető táblázat.")
         }
     }
+
+    /// Munkalapnévből fájlnévrész: a fájlnévben tiltott jelek helyén szóköz, legfeljebb 60 karakter.
+    static func safeName(_ name: String) -> String {
+        let cleaned = String(name.unicodeScalars.map { CharacterSet.controlCharacters.contains($0) || "/\\:*?\"<>|".unicodeScalars.contains($0) ? " " : Character($0) })
+            .trimmingCharacters(in: .whitespaces.union(CharacterSet(charactersIn: ".")))
+        return cleaned.isEmpty ? "Munkalap" : String(cleaned.prefix(60))
+    }
+
+    // MARK: Excel-munkafüzet (docs/xlsx-import-plan.md)
+
+    /// Csak nézhető Excel-doboz (`xlsx` típus) mérethatára: a feltöltött melléklet legfeljebb 12 MiB.
+    package static let workbookLimit = 12 * 1024 * 1024
+
+    /// A munkafüzet munkalapjai. A ZIP a webcsomagokéval azonos ellenőrzéssel bomlik ki egy ideiglenes mappába
+    /// (bejegyzések száma, kicsomagolt méret, útvonalak, szimbolikus link), a feldolgozás után a mappa törlődik.
+    static func workbook(_ archive: URL, name: String) throws -> [TableXLSX.Sheet] {
+        let files = FileManager.default
+        let folder = files.temporaryDirectory.appendingPathComponent("thinknodes-xlsx-" + UUID().uuidString)
+        defer { try? files.removeItem(at: folder) }
+        do {
+            try WebArchive.extractSafely(archive, into: folder, maximumEntries: 10_000, maximumExtracted: 300 * 1024 * 1024,
+                                         sizeMessage: "A kicsomagolt munkafüzet legfeljebb 300 MiB lehet.")
+        } catch let error as AbortError where error.status == .unprocessableEntity {
+            throw Abort(.unprocessableEntity, reason: "A fájl nem olvasható Excel-munkafüzet (.xlsx).")
+        }
+        do {
+            return try TableXLSX.read(name: name) { part in
+                let url = folder.appendingPathComponent(part)
+                return url.standardizedFileURL.path.hasPrefix(folder.standardizedFileURL.path + "/") ? try? Data(contentsOf: url) : nil
+            }
+        } catch TableXLSX.Problem.notWorkbook {
+            throw Abort(.unprocessableEntity, reason: "A fájl nem Excel-munkafüzet (.xlsx).")
+        } catch {
+            throw Abort(.unprocessableEntity, reason: "A munkafüzetben nincs látható munkalap.")
+        }
+    }
+
+    /// A munkafüzet egy munkalapja a csak nézhető dobozhoz: név, méret és a táblázat-JSON.
+    package struct WorkbookSheet: Sendable {
+        package var name: String
+        package var rows: Int
+        package var cols: Int
+        package var json: Data
+    }
+
+    /// A csak nézhető doboz tartalma: a munkafüzet munkalapjai táblázat-JSON-ként (a szerkesztő és a nyugalmi kép a
+    /// `.tntable` fájléval azonos módon rajzolja). A legutóbbi munkafüzetek átalakítása a fájl útvonala, módosítási
+    /// ideje és mérete szerint gyorsítótárban marad.
+    package static func workbookSheets(_ file: URL) throws -> [WorkbookSheet] {
+        let info = try file.resourceValues(forKeys: [.contentModificationDateKey, .fileSizeKey])
+        guard (info.fileSize ?? 0) <= workbookLimit else { throw Abort(.payloadTooLarge, reason: "A munkafüzet túl nagy (legfeljebb 12 MiB).") }
+        let key = file.standardizedFileURL.path + "\u{0}" + String(info.contentModificationDate?.timeIntervalSince1970 ?? 0) + "\u{0}" + String(info.fileSize ?? 0)
+        if let known = workbookCache.withLock({ cache in cache.first { $0.key == key }?.sheets }) { return known }
+        let stem = (file.lastPathComponent as NSString).deletingPathExtension
+        let sheets = try workbook(file, name: stem).map { sheet in
+            WorkbookSheet(name: sheet.name, rows: sheet.document.size.rows, cols: sheet.document.size.cols, json: try sheet.document.encoded())
+        }
+        workbookCache.withLock { cache in
+            cache.removeAll { $0.key == key }
+            cache.append((key, sheets))
+            if cache.count > 8 { cache.removeFirst(cache.count - 8) }
+        }
+        return sheets
+    }
+
+    /// A munkafüzet `sheet`. (0-tól számolt, látható) munkalapja táblázat-JSON-ként; nem létező munkalapnál nil.
+    package static func sheetJSON(_ file: URL, sheet: Int) throws -> Data? {
+        let sheets = try workbookSheets(file)
+        return sheets.indices.contains(sheet) ? sheets[sheet].json : nil
+    }
+
+    private static let workbookCache = Locked<[(key: String, sheets: [WorkbookSheet])]>([])
 }
 
 extension WorksheetStore {
@@ -73,7 +156,7 @@ package func registerTableRoutes(_ app: any RoutesBuilder, store: WorksheetStore
                          identity: @escaping @Sendable (Request) throws -> (user: User?, unlocks: Set<String>),
                          verify: @escaping @Sendable (Request) throws -> Void,
                          changed: @escaping @Sendable (WorksheetPath) -> Void) {
-    app.on(.POST, "api", "table", "**", body: .collect(maxSize: "12mb")) { req async throws -> TableImportResult in
+    app.on(.POST, "api", "table", "**", body: .collect(maxSize: "12mb")) { req async throws -> Response in
         let who = try identity(req)
         try verify(req)
         let path = try await store.sheetPath(req)
@@ -82,7 +165,9 @@ package func registerTableRoutes(_ app: any RoutesBuilder, store: WorksheetStore
         let body = req.body.data.map { Data($0.readableBytesView) }
         let into = req.query[String.self, at: "into"]
         let mode = TableImportMode(rawValue: req.query[String.self, at: "mode"] ?? "partial") ?? .partial
-        let result = try await req.application.threadPool.runIfActive { () throws -> TableImportResult in
+        // `all=1`: több munkalapos fájlból (xlsx) munkalaponként egy táblázat, a válasz ezek listája.
+        let all = req.query[String.self, at: "all"] == "1" && into == nil
+        let results = try await req.application.threadPool.runIfActive { () throws -> [TableImportResult] in
             let data: Data, sourceName: String
             if let from {
                 data = try store.attachmentData(path, named: from, user: who.user, unlocks: who.unlocks)
@@ -91,30 +176,35 @@ package func registerTableRoutes(_ app: any RoutesBuilder, store: WorksheetStore
                 data = body
                 sourceName = (uploadName as NSString).lastPathComponent
             } else { throw Abort(.badRequest) }
-            guard let (document, truncated) = try TableFiles.convert(data, filename: sourceName).first else { throw Abort(.unprocessableEntity) }
+            let converted = try TableFiles.convert(data, filename: sourceName)
+            guard let (document, truncated) = converted.first else { throw Abort(.unprocessableEntity) }
             if let into {
                 let filename = try store.attachmentFilename(path, named: into, user: who.user, unlocks: who.unlocks)
                 guard TableFiles.isTable(filename) else { throw Abort(.badRequest, reason: "A cél csak táblázat lehet.") }
                 let old = try TableDocument.decode(store.attachmentData(path, named: into, user: who.user, unlocks: who.unlocks))
                 let merged = TableMerge.reimport(old, with: document, mode: mode)
                 try store.storeAttachment(merged.encoded(), named: into, at: path, user: who.user, unlocks: who.unlocks, replaceText: true)
-                return TableImportResult(asset: into, filename: filename, name: merged.name, rows: merged.size.rows,
-                                         cols: merged.size.cols, truncated: truncated)
+                return [TableImportResult(asset: into, filename: filename, name: merged.name, rows: merged.size.rows,
+                                          cols: merged.size.cols, truncated: truncated)]
             }
             let stem = (sourceName as NSString).deletingPathExtension
-            let bytes = try document.encoded()
-            for attempt in 1...50 {
-                let filename = (attempt == 1 ? stem : stem + " " + String(attempt)) + "." + TableFiles.fileExtension
-                do {
-                    let asset = try store.storeAttachment(bytes, named: filename, at: path, user: who.user, unlocks: who.unlocks)
-                    return TableImportResult(asset: asset, filename: filename, name: document.name, rows: document.size.rows,
-                                             cols: document.size.cols, truncated: truncated)
-                } catch let error as AbortError where error.status == .conflict { continue }
+            // Több munkalapnál a fájlnév a munkalap nevével bővül („Költségvetés – Január.tntable”).
+            return try (all ? converted : [converted[0]]).map { document, truncated in
+                let base = converted.count > 1 ? stem + " – " + TableFiles.safeName(document.name ?? "") : stem
+                let bytes = try document.encoded()
+                for attempt in 1...50 {
+                    let filename = (attempt == 1 ? base : base + " " + String(attempt)) + "." + TableFiles.fileExtension
+                    do {
+                        let asset = try store.storeAttachment(bytes, named: filename, at: path, user: who.user, unlocks: who.unlocks)
+                        return TableImportResult(asset: asset, filename: filename, name: document.name, rows: document.size.rows,
+                                                 cols: document.size.cols, truncated: truncated)
+                    } catch let error as AbortError where error.status == .conflict { continue }
+                }
+                throw Abort(.conflict, reason: "Nem található szabad fájlnév a táblázatnak.")
             }
-            throw Abort(.conflict, reason: "Nem található szabad fájlnév a táblázatnak.")
         }
         changed(path)
-        return result
+        return all ? try await results.encodeResponse(for: req) : try await results[0].encodeResponse(for: req)
     }
 
     // Letöltés: `GET /api/table-export/<lap>?name=<x.tntable>&format=csv` (a második körben xlsx, xls).

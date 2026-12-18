@@ -10,8 +10,9 @@ import {recalculate} from "./table-engine.js";
 import {closeHeader} from "../panel-close.js";
 import {defaultColumnWidth, leastRowHeight, rowHeight} from "./table-view.js";
 
-// Táblázattá alakítható kiterjesztések (első kör; a második körben xlsx, xls, ods).
-export const importableExtensions = new Set(["csv", "tsv"]);
+// Táblázattá alakítható kiterjesztések (az xlsx munkalaponként egy táblázat; később xls, ods).
+export const importableExtensions = new Set(["csv", "tsv", "xlsx"]);
+export const importableLabel = "CSV, TSV, XLSX";
 export const extensionOf = name => name.includes(".") ? name.split(".").pop().toLowerCase() : "";
 
 async function failure(response, fallback) {
@@ -25,13 +26,29 @@ async function failure(response, fallback) {
 // és a rács között nem marad hézag, és a teljes rács látható marad. (Ha a beolvasott oszlopok szélessége más, a kijelölt
 // doboz a táblázathoz igazodik: editor.js followGrid.)
 export const newTableFont = 20;
-export function tableBoxProperties({asset, filename, rows, cols}) {
-  const bar = 11, width = cols * defaultColumnWidth + 1, height = rows * rowHeight({}, 0, leastRowHeight(newTableFont)) + 1;
+function gridBox(rows, cols, fontSize) {
+  const bar = 11, width = cols * defaultColumnWidth + 1, height = rows * rowHeight({}, 0, leastRowHeight(fontSize)) + 1;
   let w = Math.min(760, width), h = Math.min(520, height);
   if (w < width) h = Math.min(520, height + bar);
   if (h < height) w = Math.min(760, width + bar);
   if (w < width) h = Math.min(520, height + bar);
-  return {type: "table", file: {asset, filename, showFilename: true}, fontSize: newTableFont, width: Math.max(64, w), height: Math.max(40, h)};
+  return {width: Math.max(64, w), height: Math.max(40, h)};
+}
+export function tableBoxProperties({asset, filename, rows, cols}) {
+  return {type: "table", file: {asset, filename, showFilename: true}, fontSize: newTableFont, ...gridBox(rows, cols, newTableFont)};
+}
+
+// Csak nézhető Excel-doboz (`xlsx` típus): a feltöltött munkafüzet egy munkalapja (`sheet`, 0-tól; az első nem tárolódik).
+// A betű a táblázat alapmérete (13): a munkafüzetből így több látszik.
+export function workbookBoxProperties({asset, filename, sheet, rows, cols}) {
+  return {type: "xlsx", file: {asset, filename, showFilename: true, ...(sheet ? {sheet} : {})}, ...gridBox(rows, cols, 13)};
+}
+
+// A munkafüzet munkalapjai: [{name, rows, cols}] (a szerver alakítja át; az attachment `sheets=1` kérése).
+export async function workbookSheets(url) {
+  const response = await fetch(url + (url.includes("?") ? "&" : "?") + "sheets=1");
+  if (!response.ok) throw await failure(response, "A munkafüzet nem olvasható");
+  return (await response.json()).sheets ?? [];
 }
 
 // Újraimportálás meglévő táblázatba: {into: a táblázat asset-je, mode: "partial" | "full"}.
@@ -40,6 +57,20 @@ const reimportQuery = ({into, mode} = {}) => into ? "&into=" + encodeURIComponen
 // A lap egy mellékletéből (pl. .csv) új, független táblázat a szerveren (vagy újraimportálás `target`-be).
 export async function tableFromSource(path, csrf, from, target) {
   const response = await fetch("/api/table/" + path + "?from=" + encodeURIComponent(from) + reimportQuery(target), {method: "POST", headers: {"X-CSRF-Token": csrf}});
+  if (!response.ok) throw await failure(response, "A táblázat létrehozása sikertelen");
+  return response.json();
+}
+
+// Több munkalapos fájlból (xlsx) munkalaponként egy táblázat: a szerver válasza a táblázatok listája.
+export async function tablesFromSource(path, csrf, from) {
+  const response = await fetch("/api/table/" + path + "?all=1&from=" + encodeURIComponent(from), {method: "POST", headers: {"X-CSRF-Token": csrf}});
+  if (!response.ok) throw await failure(response, "A táblázat létrehozása sikertelen");
+  return response.json();
+}
+export async function tablesFromUpload(path, csrf, blob, name) {
+  if (blob.size > 12 * 1024 * 1024) throw Error("A fájl legfeljebb 12 MiB lehet.");
+  const response = await fetch("/api/table/" + path + "?all=1&name=" + encodeURIComponent(name), {method: "POST",
+    headers: {"X-CSRF-Token": csrf, "Content-Type": "application/octet-stream"}, body: blob});
   if (!response.ok) throw await failure(response, "A táblázat létrehozása sikertelen");
   return response.json();
 }
@@ -184,17 +215,17 @@ export function askNewTable() {
     fields.addEventListener("keydown", event => { if (event.key === "Enter" && !event.isComposing) { event.preventDefault(); make(); } });
     const go = element("div", "", {className: "table-new-go"});
     go.append(summary, create);
-    // Másolat fájlból (CSV, TSV): utána a fájl és a táblázat független.
+    // Másolat fájlból (CSV, TSV, XLSX): utána a fájl és a táblázat független.
     const copy = element("div", "", {className: "table-new-copy"});
-    const browse = element("button", "Projektfájlból…", {type: "button", className: "button", title: "Önálló másolat egy projektfájlból (CSV, TSV)"});
+    const browse = element("button", "Projektfájlból…", {type: "button", className: "button", title: "Önálló másolat egy projektfájlból (" + importableLabel + ")"});
     browse.addEventListener("click", () => { result = {mode: "browse"}; dialog.close(); });
     const input = element("input", "", {type: "file", accept: [...importableExtensions].map(ext => "." + ext).join(","), hidden: true});
-    const upload = element("button", "A gépről…", {type: "button", className: "button", title: "Önálló másolat egy fájlból a gépről (CSV, TSV)"});
+    const upload = element("button", "A gépről…", {type: "button", className: "button", title: "Önálló másolat egy fájlból a gépről (" + importableLabel + ")"});
     upload.addEventListener("click", () => input.click());
     input.addEventListener("change", () => { if (input.files?.[0]) { result = {mode: "upload", file: input.files[0]}; dialog.close(); } });
     const sources = element("div", "", {className: "table-new-sources"});
     sources.append(browse, upload, input);
-    copy.append(element("span", "Másolat fájlból (CSV, TSV)", {className: "table-new-label"}), sources);
+    copy.append(element("span", "Másolat fájlból (" + importableLabel + ")", {className: "table-new-label"}), sources);
     // Felül a másolat fájlból, alatta az üres táblázat mérete és a Létrehozás.
     dialog.append(copy, element("span", "Üres táblázat", {className: "table-new-label"}), fields, go);
     rows.refresh(); cols.refresh();
@@ -224,10 +255,10 @@ export function askReimport() {
     option("full", "Teljes csere", "Az adat és a formázás is az új fájlé; a táblázat neve és helye marad.", false);
     const mode = () => modes.querySelector("input:checked")?.value ?? "partial";
     const options = element("div", "", {className: "stack table-dialog-options"});
-    const browse = element("button", "Fájl a projektből (CSV, TSV)…", {type: "button", className: "button primary"});
+    const browse = element("button", "Fájl a projektből (" + importableLabel + ")…", {type: "button", className: "button primary"});
     browse.addEventListener("click", () => { result = {mode: mode(), source: "project"}; dialog.close(); });
     const input = element("input", "", {type: "file", accept: [...importableExtensions].map(ext => "." + ext).join(","), hidden: true});
-    const upload = element("button", "Fájl a gépről (CSV, TSV)…", {type: "button", className: "button"});
+    const upload = element("button", "Fájl a gépről (" + importableLabel + ")…", {type: "button", className: "button"});
     upload.addEventListener("click", () => input.click());
     input.addEventListener("change", () => { if (input.files?.[0]) { result = {mode: mode(), source: "upload", file: input.files[0]}; dialog.close(); } });
     options.append(browse, upload, input);
@@ -235,5 +266,33 @@ export function askReimport() {
     dialog.addEventListener("close", () => { dialog.remove(); resolve(result); });
     dialog.showModal();
     browse.focus();
+  });
+}
+
+// Feltöltött Excel-munkafüzet (docs/xlsx-import-plan.md): "table" (szerkeszthető táblázat munkalaponként; az eredeti
+// fájl nem tárolódik), "view" (a fájl feltöltve, csak nézhető táblázatként jelenik meg) vagy null (Mégse, Esc).
+export function askWorkbook(name) {
+  return new Promise(resolve => {
+    const dialog = dialogShell("Excel-munkafüzet");
+    dialog.classList.add("table-workbook-dialog");
+    let result = null;
+    const options = element("div", "", {className: "stack table-dialog-options"});
+    const option = (value, label, hint, primary) => {
+      const button = element("button", "", {type: "button", className: "button table-dialog-choice" + (primary ? " primary" : "")});
+      const text = element("span", "");
+      text.append(element("b", label), element("small", hint));
+      button.append(text);
+      button.addEventListener("click", () => { result = value; dialog.close(); });
+      options.append(button);
+      return button;
+    };
+    const first = option("table", "Szerkeszthető táblázat",
+      "Munkalaponként önálló táblázat készül (értékek, támogatott képletek, formázás). Az eredeti .xlsx fájl nem marad meg.", true);
+    option("view", "Csak feltöltés",
+      "Az .xlsx fájl a lap mappájába kerül, és táblázatként látszik: görgethető, nagyítható, de nem szerkeszthető.", false);
+    dialog.append(element("p", "„" + name + "”"), options);
+    dialog.addEventListener("close", () => { dialog.remove(); resolve(result); });
+    dialog.showModal();
+    first.focus();
   });
 }

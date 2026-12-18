@@ -39,7 +39,7 @@ extension Worksheet {
         case .boxes: test = { $0.isBox && $0.link == nil && !containers.contains($0.id) }
         case .junctions: test = { $0.isJunction }
         case .containers: test = { containers.contains($0.id) }
-        case .tables: test = { $0.type == "table" || $0.type == "csv" }
+        case .tables: test = { $0.type == "table" || $0.type == "csv" || $0.type == "xlsx" }
         case .images: test = { $0.type == "image" }
         case .web: test = { $0.isBox && $0.link?.kind == .web }
         case .code: test = { $0.type == "code" }

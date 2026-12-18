@@ -979,7 +979,7 @@ extension Idea {
     /// A doboz alatti megjegyzés szövege: fájl-, előnézetes és grafikondoboznál a `text`, sima doboznál a `comment`.
     package var commentText: String { hasComment ? text : type == "box" ? comment ?? "" : "" }
     /// Táblázat és CSV: 5 px-es lekerekítésű téglalap; a grafikon adatforrása lehet.
-    package var isGrid: Bool { type == "table" || type == "csv" }
+    package var isGrid: Bool { type == "table" || type == "csv" || type == "xlsx" }
 }
 
 /// A megjegyzés sorai a doboz szélességére tördelve (13 képpontos betű, a közös betűszélességekkel; geometry.js

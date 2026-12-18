@@ -44,6 +44,9 @@ export function classify(filename, bytes) {
   const ext = filename.includes(".") ? filename.split(".").pop().toLowerCase() : "";
   const media = mediaType(ext);
   if (media) return media;
+  // Bináris fájl saját nézettel (xlsx: csak nézhető táblázat; NodeTypes.swift classify).
+  const own = Object.keys(nodeTypes).sort().find(id => id !== "document" && nodeTypes[id].file === "binary" && nodeTypes[id].extensions?.includes(ext));
+  if (own) return own;
   if (nodeTypes.document?.extensions?.includes(ext) || !isPlainText(bytes)) return "document";
   return Object.keys(nodeTypes).sort().find(id => id !== "text" && rootType(id) === "text"
     && nodeTypes[id].extensions?.includes(ext)) ?? "text";

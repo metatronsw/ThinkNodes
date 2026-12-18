@@ -65,7 +65,7 @@ export function objectsOfKind(nodes, edges, kind) {
     boxes: node => boxLike(node) && !node.link && !containers.has(node.id),
     junctions: node => node.type === "junction",
     containers: node => containers.has(node.id),
-    tables: node => node.type === "table" || node.type === "csv",
+    tables: node => node.type === "table" || node.type === "csv" || node.type === "xlsx",
     images: node => node.type === "image",
     web: node => boxLike(node) && node.link?.kind === "web",
     code: node => node.type === "code",

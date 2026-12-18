@@ -2,6 +2,7 @@
 
 ## 2026-12-18 – Táblázat a szerkesztőben
 
+- **Excel-munkafüzet (.xlsx) feltöltése:** a vászonra húzott vagy feltöltött .xlsx-nél választani kell. **Szerkeszthető táblázat:** munkalaponként önálló táblázat készül (értékek, támogatott képletek, formázás, számformátum, oszlopszélesség), az eredeti fájl nem marad meg. **Csak feltöltés:** a fájl a lap mappájába kerül, és munkalaponként egy csak nézhető táblázatdoboz mutatja (görgethető, nagyítható, nem szerkeszthető; panelen munkalapváltás, „Szerkeszthető táblázat készítése”). A nem támogatott képletnél a fájlban tárolt érték marad, „rögzített érték” jellel. Az új táblázat ablak és a „Tartalom cseréje fájlból…” is fogad .xlsx-et; MCP-n a `read_table` a csak nézhető dobozt is olvassa.
 - **Táblázat és CSV messziről:** a tartalom a betű képernyőn látszó mérete szerint tűnik el (13-as betűnél 25% alatt; kisebb betűnél hamarabb, nagyobbnál később). Üres doboz helyett 16 px-es margóval belső keret, táblázatikon és nagy betűs fájlnév látszik; kijelölve a teljes táblázat.
 - **Nagy CSV (300–1000 sor):** a nyugalmi kép, a kijelölt nézet és a szerkesztő ugyanaz a rács, szerkesztésbe lépéskor nem ugrik; a kattintott cella nyílik meg.
 - **200 sornál hosszabb táblázat:** a nyugalmi kép és a kijelölt nézet is minden sort mutat (eddig az első 200-at és „… további N sor”).

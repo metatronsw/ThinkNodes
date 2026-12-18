@@ -21,7 +21,7 @@ const palette = {
 // A fájl tartalma sorokként: táblázatnál a tárolt (a szerver által számolt) értékek, CSV-nél a mezők szövege.
 export function fileRows(type, text, filename = "") {
   if (text == null) return null;
-  if (type === "table") {
+  if (type === "table" || type === "xlsx") {
     let doc;
     try { doc = decodeTable(text); } catch { return null; }
     return tableRows(doc);

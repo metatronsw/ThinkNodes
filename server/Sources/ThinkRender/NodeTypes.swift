@@ -32,11 +32,13 @@ package enum NodeTypes {
         "csv": .init(base: "text", extensions: ["csv", "tsv"]),
         "table": .init(label: "Táblázat", base: "text", extensions: ["tntable"],
                        traits: ["file", "table", "comment", "surface", "elevation", "size"]),
+        "xlsx": .init(label: "Excel-táblázat", base: "text", file: "binary", extensions: ["xlsx"],
+                      traits: ["file", "comment", "surface", "elevation", "size"]),
         "image": .init(file: "media", extensions: ["png", "jpg", "jpeg", "gif", "webp", "svg"],
                        traits: ["file", "comment", "alpha", "surface", "elevation", "size", "link"]),
         "audio": .init(file: "media", extensions: ["mp3", "wav", "ogg", "flac", "m4a", "aac"],
                        traits: ["file", "comment", "player", "surface", "elevation", "size"]),
-        "document": .init(file: "binary", extensions: ["pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "zip"], traits: ["file", "comment", "surface", "elevation", "size"]),
+        "document": .init(file: "binary", extensions: ["pdf", "doc", "docx", "xls", "ppt", "pptx", "zip"], traits: ["file", "comment", "surface", "elevation", "size"]),
         "chart": .init(label: "Grafikon", traits: ["chart", "comment", "surface", "elevation", "size"]),
         "junction": .init(traits: ["label", "diameter", "color"]),
     ]
@@ -75,6 +77,11 @@ package enum NodeTypes {
         let ext = (filename as NSString).pathExtension.lowercased()
         for media in ["image", "audio", "document"] where definitions[media]?.extensions?.contains(ext) == true {
             return media
+        }
+        // Bináris fájl saját nézettel (xlsx: csak nézhető táblázat).
+        for (id, definition) in definitions.sorted(by: { $0.key < $1.key })
+        where id != "document" && definition.file == "binary" && definition.extensions?.contains(ext) == true {
+            return id
         }
         guard isPlainText(bytes) else { return "document" }
         for (id, definition) in definitions.sorted(by: { $0.key < $1.key })

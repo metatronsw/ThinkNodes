@@ -97,6 +97,21 @@
         "size"
       ]
     },
+    "xlsx": {
+      "label": "Excel-táblázat",
+      "base": "text",
+      "file": "binary",
+      "extensions": [
+        "xlsx"
+      ],
+      "traits": [
+        "file",
+        "comment",
+        "surface",
+        "elevation",
+        "size"
+      ]
+    },
     "image": {
       "label": "Kép",
       "file": "media",
@@ -146,7 +161,6 @@
         "doc",
         "docx",
         "xls",
-        "xlsx",
         "ppt",
         "pptx",
         "odt",

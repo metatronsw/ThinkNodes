@@ -301,7 +301,7 @@ Ha a munkalapok egymásra hivatkoznak, a táblázatközi hivatkozás (9. fejezet
 
 | Formátum | Javasolt megoldás |
 |---|---|
-| `.xlsx` | Saját Swift-olvasó (`TableImportXLSX`). A ZIP-et a már használt `unzip` bontja ki, a tartalmat `XMLParser` olvassa: `workbook.xml`, `sharedStrings.xml`, `sheetN.xml`, `styles.xml`. Átjön az érték, a képlet, a tárolt eredmény, a félkövér, dőlt, aláhúzott, a betű- és kitöltőszín, a keret (`<border>`: oldalanként stílus és szín), a számformátum, az oszlopszélesség. |
+| `.xlsx` | **Kész (2026-12-18):** saját Swift-olvasó (`TableXLSX`). A ZIP-et a már használt `unzip` bontja ki, a tartalmat `XMLParser` olvassa: `workbook.xml`, `sharedStrings.xml`, `sheetN.xml`, `styles.xml`. Átjön az érték, a képlet, a tárolt eredmény, a félkövér, dőlt, aláhúzott, a betű- és kitöltőszín, a keret (`<border>`: oldalanként stílus és szín), a számformátum, az oszlopszélesség. Feltöltéskor választható a csak nézhető `xlsx` doboz is. Részletek: `docs/xlsx-import-plan.md`. |
 | `.ods` | Ugyanígy: ZIP + XML (`content.xml`, `styles.xml`). A keret a `fo:border-*` tulajdonságokból jön. |
 | `.xls` | Saját Swift BIFF8-olvasó (`TableImportXLS`), lásd lent. |
 

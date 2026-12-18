@@ -163,6 +163,6 @@ package func stickyColor(_ hex: String) -> String {
 /// a téma szokásos (szabadkézi) dobozán áll, sorvonalak nélkül.
 package func paperKind(_ node: Idea, _ graphics: VisualTheme.Graphics?) -> String? {
     guard let paper = graphics?.paper, node.file != nil, node.resolvedBackgroundMode != .free else { return nil }
-    if node.type == "table" || node.type == "csv" { return paper.grid == "sticky" ? "sticky" : nil }
+    if node.type == "table" || node.type == "csv" || node.type == "xlsx" { return paper.grid == "sticky" ? "sticky" : nil }
     return node.type == "text" && paper.text == "notebook" ? "notebook" : nil
 }

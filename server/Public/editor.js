@@ -1,7 +1,7 @@
 import {openPresentation, setWebPublic, webPresentationURL} from "./web-presentations.js";
 import {fetchPage, onNewBuild, updateSection, watchPageUpdates} from "./page-updates.js";
 import {bindAudioPlayers} from "./audio-player.js";
-import {assetURL, attachmentURL, checkText, displayLevels, displayURL, fileSheet, fileURL, isCommonFile, sharedFileBox, fileName, fileNameParts, importFile, nodeName, objectURL, plainFirstLine, scalesImage, pngForClipboard, validImageStem, writeText} from "./canvas-files.js";
+import {assetURL, attachmentURL, checkText, storeAttachment, displayLevels, displayURL, fileSheet, fileURL, isCommonFile, sharedFileBox, fileName, fileNameParts, importFile, nodeName, objectURL, plainFirstLine, scalesImage, pngForClipboard, validImageStem, writeText} from "./canvas-files.js";
 import {classify, hasTrait, nodeTypes, rootType, traits, typeLabel} from "./node-types.js";
 import {closeIcon, closeProps} from "./panel-close.js";
 import {chooseRemoval, openFileBrowser} from "./file-browser.js";
@@ -39,7 +39,7 @@ import {captureFrame, forgetStoredPreviews, rasterize, selfContained} from "./we
 import {cellName, columnName, decodeTable, encodeTable, limits as tableLimits} from "./table/table-document.js";
 import {TableEditor} from "./table/table-edit.js";
 import {borderModes, copyCells, formatKey, leastRowHeight, numberFormats, pasteCells, peerMark, renderTable, renderTableEditor, revealActive, rowHeight, tableHeight, tableToolbar, tableWidth} from "./table/table-view.js";
-import {askNewTable, askReimport, createEmptyTable, createTableFromTSV, exportURL, extensionOf, importableExtensions, tableBoxProperties, tableFromSource, tableFromUpload} from "./table/table-files.js";
+import {askNewTable, askReimport, askWorkbook, createEmptyTable, createTableFromTSV, exportURL, extensionOf, importableExtensions, importableLabel, tableBoxProperties, tableFromSource, tableFromUpload, tablesFromSource, tablesFromUpload, workbookBoxProperties, workbookSheets} from "./table/table-files.js";
 import {looksTabular} from "./table/table-clipboard.js";
 import {detectSeparator, parseCSVRows, writeCSVRows} from "./table/table-csv.js";
 import {colouredLimit, highlightHTML, highlightTokens, supportsHighlight, tokensHTML} from "./highlight/index.js?v=5";
@@ -5448,8 +5448,10 @@ createApp({
     function placedFile(node, nodes = board.value?.nodes ?? []) {
       if (!node?.file || isImage(node)) return null;
       const place = file => file.source ?? ownSource, name = item => fileName(item.file, isImage(item));
+      // A munkafüzet (xlsx) munkalaponként külön dobozban állhat.
+      const otherSheet = other => node.type === "xlsx" && other.type === "xlsx" && (other.file.sheet ?? 0) !== (node.file.sheet ?? 0);
       return nodes.find(other => other.file && other.id !== node.id && place(other.file) === place(node.file)
-        && (other.file.asset === node.file.asset || name(other) === name(node))) ?? null;
+        && (other.file.asset === node.file.asset || name(other) === name(node)) && !otherSheet(other)) ?? null;
     }
     function addNode(position = worldAtCenter(), properties = {}, write = true) {
       if (readOnly) return null;
@@ -5576,6 +5578,18 @@ createApp({
             await importPackageFile(blob, {x: position.x, y: bottom});
             continue;
           }
+          // Excel-munkafüzet: a felhasználó választ – szerkeszthető táblázat vagy csak nézhető feltöltés (docs/xlsx-import-plan.md).
+          if (/\.xlsx$/i.test(blob.name ?? "") && blob.size <= 12 * 1024 * 1024) {
+            const choice = await askWorkbook(blob.name);
+            if (!choice) continue;
+            if (!online.value) throw Error(connectionLost);
+            for (const properties of choice === "table" ? await workbookTables(blob) : await workbookViews(blob)) {
+              const y = bottom + (belowButton || bottom !== position.y ? properties.height / 2 : 0);
+              add({x: position.x, y}, properties);
+              bottom = y + properties.height / 2 + 46;
+            }
+            continue;
+          }
           // A .csv önálló szöveges dokumentum: táblázat csak kifejezett kérésre készül belőle (docs/EXCEL.md 7. fejezet).
           const properties = await importFile(blob, path, csrf, {source: ownSource});
           if (!properties) continue;
@@ -5586,6 +5600,61 @@ createApp({
         } catch (error) { failures.push((blob.name || "Vágólap") + " · " + error.message); }
       }
       if (failures.length) throw Error(failures.join("\n"));
+    }
+
+    // Szerkeszthető táblázat a feltöltött munkafüzetből, munkalaponként egy. Az .xlsx csak a kérés törzsében megy át,
+    // nem tárolódik: a sikeres átalakítás után az eredetiből nem marad semmi a lapon.
+    async function workbookTables(blob) {
+      const results = await tablesFromUpload(path, csrf, blob, blob.name);
+      if (results.some(result => result.truncated)) problem.value = "A munkafüzet túl nagy volt; a korlát (1000 sor × 100 oszlop) fölötti rész kimaradt.";
+      return results.map(tableBoxProperties);
+    }
+    // Csak nézhető feltöltés: az .xlsx a lap mappájába kerül, munkalaponként egy `xlsx` doboz mutatja. Ha a fájl nem
+    // olvasható munkafüzet, dokumentumdoboz lesz (letölthető marad).
+    async function workbookViews(blob) {
+      const asset = await storeAttachment(blob, path, csrf, blob.name);
+      let sheets;
+      try { sheets = await workbookSheets(assetURL(path, asset)); }
+      catch (error) {
+        problem.value = error.message;
+        return [{type: "document", file: {asset, filename: blob.name, showFilename: true}, width: 260, height: 120}];
+      }
+      return sheets.map((sheet, index) => workbookBoxProperties({asset, filename: blob.name, sheet: index, rows: sheet.rows, cols: sheet.cols}));
+    }
+    // A munkafüzet munkalapjainak listája a panel munkalapválasztójához (fájlváltozatonként egyszer töltődik be).
+    const workbookLists = shallowRef(new Map());
+    function workbookSheetList(node) {
+      const key = JSON.stringify([node.file.source ?? null, node.file.asset]) + "#" + (node.file.rev ?? 0);
+      if (!workbookLists.value.has(key)) {
+        workbookLists.value = new Map(workbookLists.value).set(key, null);
+        workbookSheets(fileURL(path, node.file)).then(list => { workbookLists.value = new Map(workbookLists.value).set(key, list); })
+          .catch(error => { problem.value = error.message; });
+      }
+      return workbookLists.value.get(key);
+    }
+    function changeWorkbookSheet(node, sheet) {
+      const current = nodeMap.value.get(node.id);
+      if (!current || held.value !== current.id || readOnly) return;
+      const file = {...current.file};
+      if (sheet > 0) file.sheet = sheet; else delete file.sheet;
+      updateItem(current, "file", file);
+    }
+    // Csak nézhető munkafüzetből szerkeszthető táblázat(ok) a doboz mellé (jobbra, egymás alá). A munkafüzet és a doboza marad.
+    async function convertWorkbook(node) {
+      if (!online.value || readOnly) return;
+      const own = node.file.source == null;
+      const results = own ? await tablesFromSource(path, csrf, node.file.asset)
+        : await tablesFromUpload(path, csrf, await (await checked(await fetch(fileURL(path, node.file)))).blob(), node.file.filename ?? node.file.asset);
+      if (results.some(result => result.truncated)) problem.value = "A munkafüzet túl nagy volt; a korlát (1000 sor × 100 oszlop) fölötti rész kimaradt.";
+      const current = nodeMap.value.get(node.id) ?? node, placed = [];
+      let top = current.position.y - current.height / 2;
+      for (const result of results) {
+        const properties = tableBoxProperties(result);
+        const made = addNode({x: current.position.x + current.width / 2 + 40 + properties.width / 2, y: top + properties.height / 2}, properties, false);
+        if (made) placed.push(made.id);
+        top += properties.height + 46;
+      }
+      if (placed.length) showPlaced(placed);
     }
 
     // Teljes mappa (ráejtve vagy a „Mappa feltöltése” gombbal; folder-upload.js): weboldalt tartalmazó mappánál a
@@ -8755,7 +8824,9 @@ createApp({
     // Kulcs: asset + változásszámláló; mentés után a `file.rev` nő, a többi kliens ebből tölti újra.
     const fileTexts = shallowRef(new Map());
     const fileSaveState = ref(new Map());
-    const fileTextKey = (node, rev = node.file.rev ?? 0) => JSON.stringify([node.file.source ?? null, node.file.asset]) + "#" + rev;
+    // A csak nézhető Excel-doboz kulcsa a munkalappal bővül: a szöveg a munkalap táblázat-JSON-ja (a szerver alakítja át).
+    const fileTextKey = (node, rev = node.file.rev ?? 0) => JSON.stringify(node.type === "xlsx" ? [node.file.source ?? null, node.file.asset, node.file.sheet ?? 0]
+      : [node.file.source ?? null, node.file.asset]) + "#" + rev;
     const pendingFileSaves = new Map();
     // Egy lapon több doboz is mutathat ugyanarra a fájlra (klón, a táblázat grafikonja). A számláló dobozonként tárolódik,
     // ezért a mentés a fájl dobozai közül a legnagyobb fölé lép, és a csak megjelenítő doboz (grafikon) a legfrissebb
@@ -8766,10 +8837,11 @@ createApp({
     // kívül változik meg (pl. betöltéskor a munkalap frissítésekor), a hiányzó változat így is betöltődik (BUGS.md).
     async function loadFileText(key) {
       if (fileTexts.value.has(key)) return;
-      const [source, asset] = JSON.parse(key.slice(0, key.lastIndexOf("#")));
+      const [source, asset, sheet] = JSON.parse(key.slice(0, key.lastIndexOf("#")));
       fileTexts.value = new Map(fileTexts.value).set(key, null);
       try {
-        const text = await (await checked(await fetch(fileURL(path, {source: source ?? undefined, asset})))).text();
+        const url = fileURL(path, {source: source ?? undefined, asset});
+        const text = await (await checked(await fetch(sheet == null ? url : url + (url.includes("?") ? "&" : "?") + "table=" + sheet))).text();
         fileTexts.value = new Map(fileTexts.value).set(key, text);
         // A szövegre váró struktúra-szinkron (structureText) most futhat le.
         if (awaitedStructureTexts.delete(key)) scheduleStructureSync();
@@ -8865,7 +8937,7 @@ createApp({
     // `at`: a megnyitó dupla kattintás eseménye – a kurzor oda kerül (renderTextEditor onVnodeMounted).
     let entryPoint = null;
     async function startTextEdit(node, {grow = false, at = null, offset = 0} = {}) {
-      if (readOnly) return;
+      if (readOnly || viewOnlyGrid(node)) return;
       growNext = grow ? node.id : null;
       entryPoint = at ? {id: node.id, clientX: at.clientX, clientY: at.clientY} : offset ? {id: node.id, offset} : null;
       if (heldNotice(node.id) || !online.value) return;
@@ -9922,7 +9994,10 @@ createApp({
     }
 
     const tableOf = node => tableEdit.value?.id === node.id ? tableEdit.value.editor.doc : tableDocument(fileTexts.value.get(fileTextKey(node)));
-    const isGrid = node => node?.type === "table" || node?.type === "csv";
+    const isGrid = node => node?.type === "table" || node?.type === "csv" || node?.type === "xlsx";
+    // Csak nézhető táblázat: feltöltött Excel-munkafüzet (`xlsx` típus, docs/xlsx-import-plan.md). Görgethető, nagyítható,
+    // a cellái nem szerkeszthetők; a tartalmát a szerver adja táblázat-JSON-ként (loadFileText `&table=`).
+    const viewOnlyGrid = node => node?.type === "xlsx";
 
     // Önálló CSV a vásznon: a cellái közvetlenül szerkeszthetők (kijelölés, törlés, átírás), formázás és képletek nélkül.
     // A szerkesztő egy ideiglenes táblázatdokumentumon dolgozik; mentéskor a fájl CSV-szövege áll elő belőle, az eredeti
@@ -9986,7 +10061,7 @@ createApp({
     // `at`: a kattintott cella (clickedCell) – ez nyílik meg szerkesztésre, és a képernyőn a helyén marad.
     // Cella nélkül (panel, menü) a szerkesztő az olvasó nézet görgetési helyzetét veszi át.
     async function startTableEdit(node, at = null) {
-      if (readOnly) return;
+      if (readOnly || viewOnlyGrid(node)) return;
       if (heldNotice(node.id) || !online.value) return;
       hideTooltip();
       if (!(await selectNode(node.id))) return;
@@ -10146,13 +10221,15 @@ createApp({
     async function tableFromProject(target) {
       const choice = await browseFiles({mode: "pick", extensions: [...importableExtensions]});
       if (!choice || choice.kind !== "file") return null;
-      if (!importableExtensions.has(extensionOf(choice.name))) throw Error("Ebből a fájltípusból még nem készíthető táblázat (első körben: CSV, TSV).");
+      if (!importableExtensions.has(extensionOf(choice.name))) throw Error("Ebből a fájltípusból még nem készíthető táblázat (" + importableLabel + ").");
+      // Új táblázatnál a munkafüzet minden munkalapja (lista); újraimportálásnál az első.
+      const all = !target && extensionOf(choice.name) === "xlsx";
       const own = folder.split("/").slice(1).map(decodeURIComponent).join("/");
-      if (!choice.common && choice.source === own) return tableFromSource(path, csrf, choice.asset ?? choice.name, target);
+      if (!choice.common && choice.source === own) return all ? tablesFromSource(path, csrf, choice.asset ?? choice.name) : tableFromSource(path, csrf, choice.asset ?? choice.name, target);
       const sheet = choice.common ? "" : [choice.project, ...(choice.source ? choice.source.split("/").map(encodeURIComponent) : [])].join("/");
       const url = choice.common ? fileURL("", {source: choice.source, asset: choice.asset ?? choice.name}) : assetURL(sheet, choice.asset ?? choice.name);
       const blob = await (await checked(await fetch(url))).blob();
-      return tableFromUpload(path, csrf, blob, choice.name, target);
+      return all ? tablesFromUpload(path, csrf, blob, choice.name) : tableFromUpload(path, csrf, blob, choice.name, target);
     }
 
     // Tartalom cseréje fájlból (docs/EXCEL.md 7. fejezet): részleges (adatcsere, a formázás marad) vagy teljes csere.
@@ -10165,7 +10242,7 @@ createApp({
       const target = {into: node.file.asset, mode: choice.mode};
       let result;
       if (choice.source === "upload") {
-        if (!importableExtensions.has(extensionOf(choice.file.name))) throw Error("Most CSV és TSV fájlból lehet importálni.");
+        if (!importableExtensions.has(extensionOf(choice.file.name))) throw Error("Most " + importableLabel + " fájlból lehet importálni.");
         result = await tableFromUpload(path, csrf, choice.file, choice.file.name, target);
       } else result = await tableFromProject(target);
       if (!result) return;
@@ -10174,21 +10251,32 @@ createApp({
       if (result.truncated) problem.value = "A fájl túl nagy volt; a korlát (1000 sor × 100 oszlop) fölötti rész kimaradt.";
     }
 
-    // Új táblázat doboz: üres, vagy egy fájl (CSV, TSV) tartalmából – utána a fájl és a táblázat független.
+    // Új táblázat doboz: üres, vagy egy fájl (CSV, TSV, XLSX) tartalmából – utána a fájl és a táblázat független.
+    // A munkafüzetből munkalaponként egy táblázat, egymás alatt.
     async function newTable(position) {
       const choice = await askNewTable();
       if (!choice || !online.value) return;
       let result;
       if (choice.mode === "empty") result = await createEmptyTable(path, csrf, choice.rows, choice.cols);
       else if (choice.mode === "upload") {
-        if (!importableExtensions.has(extensionOf(choice.file.name))) throw Error("Ebből a fájltípusból még nem készíthető táblázat (első körben: CSV, TSV).");
-        result = await tableFromUpload(path, csrf, choice.file, choice.file.name);
+        if (!importableExtensions.has(extensionOf(choice.file.name))) throw Error("Ebből a fájltípusból még nem készíthető táblázat (" + importableLabel + ").");
+        result = extensionOf(choice.file.name) === "xlsx" ? await tablesFromUpload(path, csrf, choice.file, choice.file.name)
+          : await tableFromUpload(path, csrf, choice.file, choice.file.name);
       } else {
         result = await tableFromProject();
         if (!result) return;
       }
-      addNode(position, tableBoxProperties(result));
-      if (result.truncated) problem.value = "A táblázat túl nagy volt; a korlát (1000 sor × 100 oszlop) fölötti rész kimaradt.";
+      const results = [result].flat(), placed = [];
+      let top = position.y;
+      for (const [index, item] of results.entries()) {
+        const properties = tableBoxProperties(item);
+        if (index) top += properties.height / 2;
+        const made = addNode({x: position.x, y: top}, properties, results.length === 1);
+        if (made) placed.push(made.id);
+        top += properties.height / 2 + 46;
+      }
+      if (results.length > 1 && placed.length) showPlaced(placed);
+      if (results.some(item => item.truncated)) problem.value = "A táblázat túl nagy volt; a korlát (1000 sor × 100 oszlop) fölötti rész kimaradt.";
     }
 
     // A doboz átméretezése a tartalom tényleges méretére. Táblázat, CSV: a kirajzolt táblázat mérete. Szöveg- és
@@ -10202,7 +10290,7 @@ createApp({
       const editing = tableEdit.value?.id === node.id;
       // CSV: a kis fájl olvasó nézete is a táblázatdokumentum (renderFileText), minden sorral.
       const csvDoc = !editing && node.type === "csv" && (csvParsed.get(node.id)?.rows.length ?? Infinity) <= csvVirtualFrom ? fitDocument(node) : null;
-      const doc = editing ? tableEdit.value.editor.doc : node.type === "table" ? tableOf(node) : csvDoc;
+      const doc = editing ? tableEdit.value.editor.doc : node.type === "table" || viewOnlyGrid(node) ? tableOf(node) : csvDoc;
       if (doc) {
         // Olvasó nézetben a kirajzolt tábla mérete (nagy betűnél a sor a szöveghez nő, a becslés néhány képponttal eltérhet).
         const drawn = editing ? null : fileNote(node.id)?.querySelector("table.tn-table");
@@ -10635,7 +10723,7 @@ createApp({
     // Olvasó és szerkesztő nézet ugyanezt a nagyítást kapja (renderTableFit); a szerveroldali pár: Rendering.swift fileBox.
     // CSV-nél a szerkesztő táblázatdokumentuma (csvDocument) rajzolódik, egyszerre a szerkesztéssel is ugyanaz (a szerveroldali
     // pár: Rendering.swift csvGridDocument); a táblázat korlátainál nagyobb CSV marad a sima olvasó nézetben.
-    const fittedTable = node => node?.contentFit === true && (node.type === "table" || (node.type === "csv" && !!fitDocument(node)));
+    const fittedTable = node => node?.contentFit === true && (node.type === "table" || node.type === "xlsx" || (node.type === "csv" && !!fitDocument(node)));
     // A „Tartalom a dobozhoz” táblázat saját mérete (1-es nagyításon, minden sorral): az arányzár és az automatikus méret alapja
     // (ugyanaz, mint tableFitZoom-ban).
     // A kirajzolt tábla mérete (`fitMeasured`, illetve bekapcsoláskor az olvasó tábla): a cellakeretek és a nagy betű a sort
@@ -11490,9 +11578,9 @@ createApp({
           wheel: (event, element) => wheelScroll(event, element, view.value.k), grow: (axis, phase) => growTable(node, axis, phase),
           onScroll: element => { trackScroll(node, element); shareScroll(node, element); }});
       }
-      if (node.type === "table") {
+      if (node.type === "table" || viewOnlyGrid(node)) {
         const doc = tableDocument(text);
-        if (!doc) return h("p", {class: "muted"}, "A táblázat nem olvasható.");
+        if (!doc) return h("p", {class: "muted"}, viewOnlyGrid(node) ? "A munkafüzet nem olvasható." : "A táblázat nem olvasható.");
         // Minden sor, mint a szerkesztőben (2026-12-18; korábban az első 200 és „… további N sor”, szerkesztésbe lépve
         // a kép megváltozott); sok sornál csak a látható sorok és ráhagyás (renderGridWindow).
         if (doc.size.rows > csvVirtualFrom) return renderGridWindow(node, doc);
@@ -13051,7 +13139,7 @@ createApp({
           if (liveWebNode(node) && !event.altKey) { enterLive(node.id); return; }
           if (node.type === "preview" && destination && !event.altKey) { followBoxLink(destination); return; }
           // Táblázat és CSV: dupla kattintás a cellák szerkesztése (docs/EXCEL.md 6. fejezet); Alt-tal a tulajdonságpanel.
-          if (isGrid(node) && !event.altKey) { startTableEdit(node, clickedCell(event, node)); return; }
+          if (isGrid(node) && !viewOnlyGrid(node) && !event.altKey) { startTableEdit(node, clickedCell(event, node)); return; }
           if (isGrid(node) || node.type === "chart") { editObject("node", node.id, true); return; }
           // Szövegfájl: dupla kattintás a dobozon szerkesztés; Alt-tal a tulajdonságpanel.
           if (isTextFile(node) && !event.altKey) { startTextEdit(node, {at: event}); return; }
@@ -15231,7 +15319,8 @@ createApp({
       const type = open.kind;
       const entries = type === "node" && node ? [
         button("Ping", () => ping({node: node.id}), {symbol: "center", disabled: !online.value}),
-        isGrid(node) ? button("Cellák szerkesztése", () => { menu.value = null; startTableEdit(node); }, {symbol: "table-grid", disabled: !!occupied(node.id)}) : null,
+        isGrid(node) && !viewOnlyGrid(node) ? button("Cellák szerkesztése", () => { menu.value = null; startTableEdit(node); }, {symbol: "table-grid", disabled: !!occupied(node.id)}) : null,
+        viewOnlyGrid(node) ? button("Szerkeszthető táblázat készítése", () => { menu.value = null; transfer(() => convertWorkbook(node)); }, {symbol: "table-grid", disabled: !online.value}) : null,
         isGrid(node) ? button("Grafikon létrehozása", () => { menu.value = null; addChartBox(node); }, {symbol: "chart", disabled: !online.value}) : null,
         isBox(node) ? button("Név szerkesztése", () => { menu.value = null; startNameEdit(node); }, {symbol: "title-outside", disabled: !!occupied(node.id)}) : null,
         isStructureFileNode(node) ? button("Doboz-konténer létrehozása", () => { menu.value = null; transfer(() => addStructureBox(node)); }, {symbol: "structure", disabled: !online.value}) : null,
@@ -15599,7 +15688,8 @@ createApp({
           // Adatok, címkék, link, Publikus és hivatkozások: a Tulajdonságok panelen.
           action("properties", "Tulajdonságok", "property-panel", () => showProperties(open));
           // A .csv ceruzája a külső szerkesztő (`edit-text`); a saját táblázat (.table) csak a dobozon szerkeszthető.
-          if (isGrid(node) && node.type !== "csv") action("edit-cells", "Cellák szerkesztése", "edit", () => { menu.value = null; startTableEdit(node); });
+          if (isGrid(node) && node.type !== "csv" && !viewOnlyGrid(node)) action("edit-cells", "Cellák szerkesztése", "edit", () => { menu.value = null; startTableEdit(node); });
+          if (viewOnlyGrid(node)) action("workbook-table", "Szerkeszthető táblázat készítése", "table-grid", () => { menu.value = null; transfer(() => convertWorkbook(node)); }, {disabled: !online.value || readOnly});
           if (isGrid(node)) action("new-chart", "Grafikon létrehozása", "chart", () => { menu.value = null; addChartBox(node); }, {disabled: !online.value});
           if (isStructureFileNode(node)) action("new-structure", "Doboz-konténer létrehozása", "structure", () => { menu.value = null; transfer(() => addStructureBox(node)); }, {disabled: !online.value});
           if (isStructureFileNode(node) && isSchemaFile(node)) action("new-schema", "Séma-konténer létrehozása", "structure", () => { menu.value = null; transfer(() => addStructureBox(node, "schema")); }, {disabled: !online.value});
@@ -16560,6 +16650,28 @@ createApp({
           ),
           h("p", {class: "muted"}, "Cellák szerkesztése: dupla kattintás a táblázaton. A CSV formázás nélküli szöveges dokumentum."),
           propertyTools(button("Grafikon létrehozása", () => addChartBox(single), {symbol: "chart", disabled: !online.value})),
+        ]));
+      }
+
+      // Csak nézhető Excel-munkafüzet (xlsx): munkalapválasztó, betűméret, illesztés; szerkesztéshez táblázat készül belőle.
+      if (single && viewOnlyGrid(single)) {
+        const sheets = workbookSheetList(single), current = single.file.sheet ?? 0;
+        panels.push(group("Excel-munkafüzet", [
+          sheets && sheets.length > 1 ? propertyTools(tool("workbook-sheet", fieldButton("Munkalap: " + (sheets[current]?.name ?? current + 1), {symbol: "table-grid"}, [
+            h("select", {class: "input", "aria-label": "Munkalap", value: current,
+              onChange: event => changeWorkbookSheet(single, Number(event.target.value))},
+              sheets.map((sheet, index) => h("option", {value: index}, sheet.name || "Munkalap " + (index + 1))))]))) : null,
+          propertyTools(
+            tool("font-size", fieldButton("Betűméret", {value: single.fontSize ?? 13},
+              [fontSizeInput(single.fontSize ?? 13, v => change("fontSize", v))])),
+            fitContentButton(single),
+            tool("content-fit", iconToggle("Tartalom a dobozhoz (arányos nagyítás, torzítás nélkül)", single.contentFit === true,
+              () => toggleContentFit(single), icon("aspect"))),
+          ),
+          h("p", {class: "muted"}, "Csak nézhető: az Excel-fájl táblázatként látszik (görgethető, nagyítható). Szerkesztéshez készíts belőle táblázatot."),
+          propertyTools(
+            button("Szerkeszthető táblázat készítése", () => transfer(() => convertWorkbook(single)), {symbol: "table-grid", disabled: !online.value || readOnly}),
+            button("Grafikon létrehozása", () => addChartBox(single), {symbol: "chart", disabled: !online.value})),
         ]));
       }
 

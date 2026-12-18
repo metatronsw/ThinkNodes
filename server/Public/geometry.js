@@ -1315,7 +1315,7 @@ export function arrowTransform(tip, toward, length) {
 
 // Adatvonal: táblázatot (vagy CSV-t) és grafikont, illetve struktúra-forrást (.json) és struktúra-konténert összekötő vonal. Nem tárolt
 // tulajdonság, a két végpont adja (Rendering.swift isDataLink). Nyíl helyett mindkét végén félkorong áll.
-export const isGridType = type => type === "table" || type === "csv";
+export const isGridType = type => type === "table" || type === "csv" || type === "xlsx";
 // Struktúra-forrás: szövegfájl-doboz a struktúra-konténer forrásformátumával (structure-boxes.js `formats`: .json, .swift). Model.swift Idea.isStructureSource párja.
 export const structureSourcePattern = /\.(json|swift)$/i;
 export const isStructureFileNode = node => Boolean(node?.file) && (node.type === "code" || node.type === "text")

@@ -954,7 +954,7 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
         if let nodeID = req.query[String.self, at: "txt"] {
             guard !readOnly else { return redirect(path.address) }
             guard validSlug(nodeID), let node = worksheet.nodes.first(where: { $0.id == nodeID }), let file = node.file,
-                  node.isTextFile, node.type != "table", !file.isCommon else {
+                  node.isTextFile, node.type != "table", node.type != "xlsx", !file.isCommon else {
                 return missingPage(identity, updates: live.pages.subscribe(.index))
             }
             let name = file.displayName(image: false)
@@ -2773,7 +2773,7 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
         let rev = try await req.application.threadPool.runIfActive { () throws -> Int in try textFileSaves.withLock(path.url) {
             var board = try store.load(path, user: user, unlocks: identity.unlocks)
             guard let index = board.nodes.firstIndex(where: { $0.id == id }), let file = board.nodes[index].file,
-                  board.nodes[index].isTextFile, board.nodes[index].type != "table", !file.isCommon,
+                  board.nodes[index].isTextFile, board.nodes[index].type != "table", board.nodes[index].type != "xlsx", !file.isCommon,
                   let owner = file.sheet(from: path) else { throw Abort(.notFound) }
             guard (file.rev ?? 0) == base else {
                 throw Abort(.conflict, reason: "A fájlt közben más is módosította. Töltsd újra, mielőtt mentesz.")
@@ -3056,6 +3056,31 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
             file = match
         } catch let error as any AbortError where error.status == .locked {
             return unlockPage(req, path: path, identity: identity, attachment: name)
+        }
+        // `sheets=1`: Excel-munkafüzet munkalapjainak listája ({"sheets": [{name, rows, cols}]}; a csak nézhető dobozokhoz).
+        if req.query[String.self, at: "sheets"] == "1" {
+            guard file.pathExtension.lowercased() == "xlsx" else { throw Abort(.badRequest) }
+            let source = file
+            let sheets = try await req.application.threadPool.runIfActive { try TableFiles.workbookSheets(source) }
+            let list = sheets.map { ["name": $0.name, "rows": $0.rows, "cols": $0.cols] as [String: Any] }
+            let json = try JSONSerialization.data(withJSONObject: ["sheets": list], options: [.sortedKeys])
+            let result = Response(status: .ok, body: .init(data: json))
+            result.headers.replaceOrAdd(name: .contentType, value: "application/json; charset=utf-8")
+            result.headers.replaceOrAdd(name: .cacheControl, value: "no-store")
+            return result
+        }
+        // `table=<munkalap>`: Excel-munkafüzet (csak nézhető `xlsx` doboz) munkalapja táblázat-JSON-ként (0-tól számolva).
+        if let index = req.query[Int.self, at: "table"] {
+            guard file.pathExtension.lowercased() == "xlsx", index >= 0 else { throw Abort(.badRequest) }
+            let source = file
+            guard let json = try await req.application.threadPool.runIfActive({ try TableFiles.sheetJSON(source, sheet: index) }) else {
+                throw Abort(.notFound, reason: "A munkafüzetben nincs ilyen munkalap.")
+            }
+            let result = Response(status: .ok, body: .init(data: json))
+            result.headers.replaceOrAdd(name: .contentType, value: "application/json; charset=utf-8")
+            result.headers.replaceOrAdd(name: "X-Content-Type-Options", value: "nosniff")
+            result.headers.replaceOrAdd(name: .cacheControl, value: "no-store")
+            return result
         }
         // `highlight=<kiterjesztés>`: a kódfájl vásznon megjelenő eleje színezett HTML-ként (a szerkesztő doboza kéri).
         // 204: a kiterjesztéshez nincs nyelv, vagy a fájl nem szöveg – a doboz színezetlen marad.

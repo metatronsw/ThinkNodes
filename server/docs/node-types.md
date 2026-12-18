@@ -22,6 +22,7 @@ A 2-es sémájú munkalap megnyitáskor és importáláskor a 3-as objektummodel
 | Szöveges fájl | `text` | Minden nem bináris fájl (.txt, .md, .json, .css, .js, .mjs, .swift, …) egy viselkedést követ. |
 | Táblázat | `table` | `base: text`, `.tntable` fájl; képletek, formázás, CSV-import. Terv és állapot: `docs/EXCEL.md`. |
 | Kép | `image` | |
+| Excel-táblázat | `xlsx` | `base: text`, `file: binary`, `.xlsx`: csak nézhető táblázat (görgethető, nagyítható), a szerver alakítja át munkalaponként (`file.sheet`). Terv és állapot: `docs/xlsx-import-plan.md`. |
 | Dokumentum | `document` | Minden más (bináris) fájl: .pdf, .doc, .docx, .zip, … |
 | Hang | `audio` | Minden hangfájl egy viselkedést követ; a lejátszó egyelőre csak mp3-at játszik. |
 | Hivatkozás | – | Nem külön típus: linkes `box` (`link` képesség). Fajtái: külső cím, munkalap, .web mappa. |

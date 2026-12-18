@@ -1848,16 +1848,24 @@ struct McpServer: @unchecked Sendable {
         case "write_table", "read_table":
             let path = try sheet()
             /// A táblázatdoboz fájlja (csak a lap saját mappájában lévő táblázat írható).
-            func table(_ id: String) throws -> (file: CanvasFile, document: TableDocument) {
-                guard let node = try store.load(path, user: user, unlocks: []).nodes.first(where: { $0.id == id }), node.type == "table", let file = node.file else {
-                    throw OutlineError("`box` must be the id of a table box on this sheet (read_sheet shows them with type table).")
+            /// Olvasásnál a csak nézhető Excel-doboz (`xlsx`) munkalapja is (a munkafüzetből átalakítva).
+            func table(_ id: String, reading: Bool = false) throws -> (file: CanvasFile, document: TableDocument) {
+                guard let node = try store.load(path, user: user, unlocks: []).nodes.first(where: { $0.id == id }),
+                      node.type == "table" || (reading && node.type == "xlsx"), let file = node.file else {
+                    throw OutlineError(reading ? "`box` must be the id of a table box (type table or xlsx) on this sheet."
+                        : "`box` must be the id of a table box on this sheet (read_sheet shows them with type table; xlsx boxes are view-only).")
                 }
                 guard file.source == nil else { throw OutlineError("This table belongs to another folder (`file_from`); write it on a sheet of that folder.") }
+                if node.type == "xlsx" {
+                    guard let url = try store.contents(path, user: user, unlocks: [], named: file.asset).first,
+                          let json = try TableFiles.sheetJSON(url, sheet: file.sheet ?? 0) else { throw OutlineError("The workbook sheet cannot be read.") }
+                    return (file, try TableDocument.decode(json))
+                }
                 return (file, try TableDocument.decode(try store.attachmentData(path, named: file.asset, user: user, unlocks: [])))
             }
             if name == "read_table" {
                 let id = try text("box")
-                let found = try table(id)
+                let found = try table(id, reading: true)
                 var span: (rows: Range<Int>, cols: Range<Int>)?
                 if let raw = arguments["range"] as? String, !raw.trimmingCharacters(in: .whitespaces).isEmpty {
                     guard let parsed = TableCSV.range(raw) else { throw OutlineError("`range` must look like \"A1:D50\".") }
@@ -1872,6 +1880,14 @@ struct McpServer: @unchecked Sendable {
                 }
                 // CSV-pillanatkép: a szöveg a válaszban (ha belefér), és mindig egy egyszer használható letöltési cím.
                 let csv = TableCSV.export(found.document, rows: span?.rows, cols: span?.cols).dropFirst(3)
+                // Excel-munkafüzet (xlsx doboz): a letöltési jegy a munkalapot nem ismeri, a CSV csak a válaszban jön.
+                if (found.file.asset as NSString).pathExtension.lowercased() == "xlsx" {
+                    var result: [String: Any] = ["box": id, "name": found.document.name ?? "", "rows_count": found.document.size.rows,
+                                                 "columns_count": found.document.size.cols, "bytes": csv.count]
+                    if csv.count <= McpTable.inlineCSV { result["csv"] = String(decoding: csv, as: UTF8.self) }
+                    else { result["note"] = "The CSV is too large for this result: read parts with `range`." }
+                    return result
+                }
                 let ticket = runtime.issue(user: user.name, project: caller.project, folder: path.parts, sheet: path.sheet ?? "", filename: found.file.asset,
                                            kind: "csv", range: span == nil ? nil : arguments["range"] as? String)
                 var result: [String: Any] = ["box": id, "name": found.document.name ?? "", "rows_count": found.document.size.rows, "columns_count": found.document.size.cols,
@@ -1948,7 +1964,7 @@ struct McpServer: @unchecked Sendable {
             let width = min(2000, max(160, (arguments["width"] as? NSNumber)?.doubleValue ?? 380)).rounded()
             let height = min(2000, max(120, (arguments["height"] as? NSNumber)?.doubleValue ?? 260)).rounded()
             return try change(path) { sheet in
-                guard let table = sheet.nodes.first(where: { $0.id == source }), table.type == "table" || table.type == "csv" else {
+                guard let table = sheet.nodes.first(where: { $0.id == source }), table.type == "table" || table.type == "csv" || table.type == "xlsx" else {
                     throw OutlineError("`table` must be the id of a table box on this sheet (create one with write_table).")
                 }
                 guard sheet.nodes.count < 2_000 else { throw OutlineError("The sheet is full (2000 boxes).") }
