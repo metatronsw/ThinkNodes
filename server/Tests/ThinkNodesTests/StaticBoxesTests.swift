@@ -188,13 +188,8 @@ private let at = Point(x: 0, y: 0)
     node.file?.sheet = "sh-2"
     svg = boardSVG(Worksheet(title: "Füzet", nodes: [node]), fileText: { _ in table })
     #expect(svg.contains(">Kettő</text>") && svg.contains("font-weight=\"650\" text-anchor=\"middle\">Kiadás</text>"))
-    // Illesztett táblázatnál a fülsor a skálázott rétegben.
-    node.contentFit = true
-    svg = boardSVG(Worksheet(title: "Füzet", nodes: [node]), fileText: { _ in table })
-    #expect(svg.contains("class=\"table-fit\"") && svg.contains(">Kiadás</text>"))
     // Egy munkalap: nincs fülsor.
     let single = #"{"format":"thinknodes-table","id":"t","styles":[{}],"version":2,"sheets":[{"id":"sh-1","name":"Egyetlen","size":{"rows":1,"cols":1},"cells":{"A1":{"v":1}}}]}"#
-    node.contentFit = nil
     svg = boardSVG(Worksheet(title: "Füzet", nodes: [node]), fileText: { _ in single })
     #expect(!svg.contains(">Egyetlen</text>"))
     // Grafikon: a saját munkalapja (alapból az első), nem a dobozon mutatott. A doboz itt az elsőt mutatja (x), a grafikon

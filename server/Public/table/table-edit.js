@@ -3,9 +3,12 @@
 
 import {attachSheet, cellName, columnName, limits, parseAddress, setCell, styleIndex, styleOf} from "./table-document.js";
 import {display, parseInput, precise} from "./table-format.js";
-import {completeFormula, move, shift, trailingFunction} from "./table-formula.js";
+import {completeFormula, move, sheetPrefix, shift, trailingFunction} from "./table-formula.js";
 import {recalculate} from "./table-engine.js";
 import {copySelection, parseTSV} from "./table-clipboard.js";
+
+// Cellahivatkozás vagy tartomány, munkalap-előtaggal is (`B2`, `A1:C3`, `Költség!B2`, `'Terv 2027'!A1:A9`).
+const SHEET_REF = /(?:(?:'(?:[^']|'')+'|[\p{L}_][\p{L}\p{N}_.]*)!)?\$?[A-Z]{1,3}\$?\d+(?::\$?[A-Z]{1,3}\$?\d+)?/;
 
 const clamp = (value, low, high) => Math.max(low, Math.min(high, value));
 
@@ -119,16 +122,18 @@ export class TableEditor {
   // Gépelés: a rámutatás véget ér (a következő kattintás / nyíl a kurzor helyéről dönt).
   setDraft(text) { this.draft = text; this.pointSpan = null; this.pointRef = null; this.touch(); }
 
-  cancelDraft() { this.draft = null; this.touch(); }
+  cancelDraft() { this.draft = null; this.returnHome(); this.touch(); }
 
   // Képletírás közben kattintott cella hivatkozásként a képletbe kerül: a `pointSpan` helyére (beginPoint, pointByKey),
   // ennek híján a végére (a végén álló hivatkozás helyére). Függvénynév után a nyitó zárójel magától jön.
   insertReference(r, c, r1 = r, c1 = c) {
     if (this.plain || this.draft == null || !this.draft.startsWith("=")) return false;
-    const ref = cellName(Math.min(r, r1), Math.min(c, c1)) + (r1 !== r || c1 !== c ? ":" + cellName(Math.max(r, r1), Math.max(c, c1)) : "");
+    // Másik munkalapon (képletírás közben fülre kattintva, formulaHome) a hivatkozás munkalap-előtagot kap.
+    const prefix = this.formulaHome && this.formulaHome.doc !== this.doc ? sheetPrefix(this.doc.name) : "";
+    const ref = prefix + cellName(Math.min(r, r1), Math.min(c, c1)) + (r1 !== r || c1 !== c ? ":" + cellName(Math.max(r, r1), Math.max(c, c1)) : "");
     let span = this.pointSpan;
     if (!span) {
-      const end = this.draft.length, last = /\$?[A-Z]{1,3}\$?\d+(:\$?[A-Z]{1,3}\$?\d+)?$/i.exec(this.draft);
+      const end = this.draft.length, last = new RegExp(SHEET_REF.source + "$", "iu").exec(this.draft);
       span = {from: last ? last.index : end, to: end};
     }
     let head = this.draft.slice(0, span.from);
@@ -160,7 +165,7 @@ export class TableEditor {
       else if (text[i] === '"' || text[i] === "'") { quote = text[i]; quoted[i] = true; }
     }
     const refs = [];
-    for (const m of text.matchAll(/\$?[A-Z]{1,3}\$?\d+(?::\$?[A-Z]{1,3}\$?\d+)?/gi)) {
+    for (const m of text.matchAll(new RegExp(SHEET_REF.source, "giu"))) {
       const from = m.index, to = from + m[0].length, before = text[from - 1], after = text[to];
       if (quoted[from] || (before && /[\p{L}\p{N}_.$!]/u.test(before)) || (after && /[\p{L}\p{N}_(]/u.test(after))) continue;
       refs.push({from, to});
@@ -186,7 +191,7 @@ export class TableEditor {
   get pointing() {
     if (this.plain || this.draft == null || !this.draft.startsWith("=")) return false;
     const text = this.draft.trimEnd();
-    return /([=+\-*/^&(;,<>:]|\$?[A-Z]{1,3}\$?\d+)$/i.test(text) || !!trailingFunction(text);
+    return /([=+\-*/^&(;,<>:]|\$?[A-Z]{1,3}\$?\d+)$/i.test(text) || !!trailingFunction(text) || (!!this.formulaHome && /!$/.test(text));
   }
 
   // Nyíl képletírás közben (Excel „Rámutatás”): ha a képlet operátorra, nyitó zárójelre, elválasztóra vagy függvénynévre
@@ -213,6 +218,8 @@ export class TableEditor {
     // Képletnél a hiányzó záró zárójel és a magában álló tartomány összege (completeFormula).
     const text = this.plain ? this.draft : completeFormula(this.draft);
     this.draft = null;
+    // Másik munkalapról hivatkozva: a képlet a kiinduló cellába kerül, és újra az a munkalap látszik.
+    this.returnHome();
     if (text === this.draftOriginal) { this.touch(); return true; }
     this.setInput(this.activeName, text);
     return true;
@@ -229,7 +236,16 @@ export class TableEditor {
     const cell = {...(this.doc.cells[name] ?? {})};
     delete cell.f; delete cell.v; delete cell.fx;
     const parsed = parseInput(text);
-    if (parsed.kind === "formula") cell.f = parsed.formula;
+    if (parsed.kind === "formula") {
+      cell.f = parsed.formula;
+      // Dátumot adó képlet (=TODAY(), =DATE(…), =NOW(), =TIME(…)): formátum nélküli cellában dátum- / időformátum.
+      const outer = /^\s*(TODAY|NOW|DATE|TIME|EDATE|EOMONTH)\s*\(/i.exec(parsed.formula)?.[1]?.toUpperCase();
+      const style = styleOf(this.doc, cell);
+      if (outer && !style.fmt) {
+        const pattern = outer === "NOW" ? "yyyy.MM.dd. HH:mm" : outer === "TIME" ? "HH:mm" : "yyyy.MM.dd.";
+        cell.s = styleIndex(this.doc, {...style, fmt: {kind: "date", pattern}});
+      }
+    }
     else if (parsed.kind === "value") {
       cell.v = parsed.value;
       const style = styleOf(this.doc, cell);
@@ -458,10 +474,11 @@ export class TableEditor {
   }
 
   // Sormagasság (a sorszám szélén húzva); `min`: a betű magassága (table-view.js leastRowHeight).
-  setRowHeight(r, height, {record = true, min = 12} = {}) {
+  // `min`: az alsó korlát (table-view.js rowFloor: 13-as betűtől 24 px, kisebb betűnél arányosan kevesebb).
+  setRowHeight(r, height, {record = true, min = 24} = {}) {
     if (record) this.record();
     this.doc.rows ??= {};
-    this.doc.rows[String(r + 1)] = {h: clamp(Math.round(height), Math.max(24, min), 2000)};
+    this.doc.rows[String(r + 1)] = {h: clamp(Math.round(height), min, 2000)};
     if (record) this.changed([]); else this.touch();
   }
 
@@ -567,10 +584,17 @@ export class TableEditor {
   get sheetIndex() { return this.book ? this.book.sheets.indexOf(this.doc) : 0; }
 
   // Munkalapváltás (nem visszavonható lépés, nem mentődik a munkafüzetbe; a doboz `file.sheet` mezőjét az onSheet állítja).
+  // Képletírás közben (a vázlat „=”-rel kezdődik) a vázlat megmarad: a másik munkalap cellájára kattintva a hivatkozás
+  // munkalap-előtaggal kerül a képletbe (`Költség!B2`, `'Terv 2027'!A1`), elfogadáskor a képlet a kiinduló cellába kerül.
   switchSheet(index) {
     const book = this.book;
     if (!book || !book.sheets[index] || book.sheets[index] === this.doc) return false;
-    this.commitDraft();
+    const formula = !this.plain && typeof this.draft === "string" && this.draft.startsWith("=");
+    if (formula) {
+      this.formulaHome ??= {doc: this.doc, active: {...this.active}, anchor: {...this.anchor}, scrollTop: this.scrollTop, scrollLeft: this.scrollLeft};
+      this.pointSpan = null; this.pointRef = null;
+      if (book.sheets[index] === this.formulaHome.doc) { this.returnHome(); return true; }
+    } else this.commitDraft();
     this.doc = book.sheets[index];
     this.active = {r: 0, c: 0};
     this.anchor = {r: 0, c: 0};
@@ -579,6 +603,21 @@ export class TableEditor {
     this.onSheet(this.doc);
     this.touch();
     return true;
+  }
+
+  // Vissza a képlet kiinduló munkalapjára és cellájára (formulaHome), ha másik munkalapról hivatkoztunk.
+  returnHome() {
+    const home = this.formulaHome;
+    if (!home) return;
+    this.formulaHome = null;
+    if (!this.book?.sheets.includes(home.doc)) return;
+    const moved = home.doc !== this.doc;
+    this.doc = home.doc;
+    this.active = home.active;
+    this.anchor = home.anchor;
+    this.scrollTop = home.scrollTop;
+    this.scrollLeft = home.scrollLeft;
+    if (moved) this.onSheet(this.doc);
   }
 
   // Munkalap-művelet (table-workbook.js): visszavonható, utána mentés. `run(book)` igaz / a munkalap: sikerült, szöveg:

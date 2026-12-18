@@ -3,7 +3,7 @@
 
 import {parse, references} from "./table-formula.js";
 import {cellName, parseAddress} from "./table-document.js";
-import {civilFromDays, dateRange, epochOffset, general, parseInput, roundHalfAway} from "./table-format.js";
+import {civilFromDays, dateRange, epochOffset, general, parseInput, roundHalfAway, serial} from "./table-format.js";
 
 const EMPTY = {t: "empty"};
 const num = v => ({t: "number", v});
@@ -898,6 +898,293 @@ function extended(name, args, context) {
       if (!Number.isFinite(value.n) || days < dateRange[0] || days > dateRange[1]) return err("#NUM!");
       const [y, m, d] = civilFromDays(days - epochOffset);
       return num(name === "YEAR" ? y : name === "MONTH" ? m : d);
+    }
+    default: return more(name, args, context);
+  }
+}
+
+// A 2026-12-19-én hozzáadott függvények (numbers-functions.csv sorrendjében; TableFunctions.swift `more` párja).
+// Dátum: sorszám 1899-12-30 óta (a tört rész az idő), a hónap- és napátvitel mint az Excelben.
+const dayOf = (y, m, d) => {
+  const months = y * 12 + (m - 1), year = Math.floor(months / 12), month = months - year * 12 + 1;
+  return serial(year, month, 1) + d - 1;
+};
+const validDate = value => Number.isFinite(value) && Math.floor(value) >= dateRange[0] && Math.floor(value) <= dateRange[1];
+// A dátum napjai és a pontos másodperc (az idő a legközelebbi másodpercre kerekítve, mint az Excelben).
+const clockOf = value => { const total = Math.round((value - Math.floor(value)) * 86400); return {h: Math.floor(total / 3600) % 24, m: Math.floor(total / 60) % 60, s: total % 60}; };
+function argsNumbers(args, context, count) {
+  if (args.length !== count) return {error: err("#VALUE!")};
+  const out = [];
+  for (const arg of args) { const value = numberArg(arg, context); if (value.error) return value; out.push(value.n); }
+  return {values: out};
+}
+// Az argumentumok minden értéke (a tartományoké is) sorban.
+function flatValues(args, context) {
+  const out = [];
+  for (const arg of args) { const value = evaluate(arg, context); if (value.range) out.push(...value.range); else out.push(value); }
+  return out;
+}
+function more(name, args, context) {
+  switch (name) {
+    // MARK: Dátum és idő
+    case "DATE": {
+      const given = argsNumbers(args, context, 3);
+      if (given.error) return given.error;
+      const [y, m, d] = given.values.map(Math.trunc);
+      const result = dayOf(y < 1900 && y >= 0 ? y + 1900 : y, m, d);
+      return validDate(result) ? num(result) : err("#NUM!");
+    }
+    case "TIME": {
+      const given = argsNumbers(args, context, 3);
+      if (given.error) return given.error;
+      const seconds = Math.trunc(given.values[0]) * 3600 + Math.trunc(given.values[1]) * 60 + Math.trunc(given.values[2]);
+      if (seconds < 0) return err("#NUM!");
+      return num((seconds % 86400) / 86400);
+    }
+    case "TODAY": case "NOW": {
+      if (args.length) return err("#VALUE!");
+      const now = new Date();
+      return num(serial(now.getFullYear(), now.getMonth() + 1, now.getDate(), name === "NOW" ? now.getHours() : 0, name === "NOW" ? now.getMinutes() : 0, name === "NOW" ? now.getSeconds() : 0));
+    }
+    case "WEEKDAY": {
+      if (args.length < 1 || args.length > 2) return err("#VALUE!");
+      const value = numberArg(args[0], context);
+      if (value.error) return value.error;
+      if (!validDate(value.n)) return err("#NUM!");
+      let type = 1;
+      if (args.length === 2) { const t = numberArg(args[1], context); if (t.error) return t.error; type = Math.trunc(t.n); }
+      const sunday0 = ((Math.floor(value.n) - 1) % 7 + 7) % 7;   // 0 = vasárnap (1899-12-31 vasárnap)
+      if (type === 1) return num(sunday0 + 1);
+      if (type === 2) return num((sunday0 + 6) % 7 + 1);
+      if (type === 3) return num((sunday0 + 6) % 7);
+      return err("#NUM!");
+    }
+    case "DAYS": {
+      const given = argsNumbers(args, context, 2);
+      if (given.error) return given.error;
+      return num(Math.floor(given.values[0]) - Math.floor(given.values[1]));
+    }
+    case "EDATE": case "EOMONTH": {
+      const given = argsNumbers(args, context, 2);
+      if (given.error) return given.error;
+      if (!validDate(given.values[0])) return err("#NUM!");
+      const [y, m, d] = civilFromDays(Math.floor(given.values[0]) - epochOffset), shift = Math.trunc(given.values[1]);
+      const first = dayOf(y, m + shift, 1), last = dayOf(y, m + shift + 1, 1) - 1;
+      const result = name === "EOMONTH" ? last : Math.min(first + d - 1, last);
+      return validDate(result) ? num(result) : err("#NUM!");
+    }
+    case "HOUR": case "MINUTE": case "SECOND": {
+      if (args.length !== 1) return err("#VALUE!");
+      const value = numberArg(args[0], context);
+      if (value.error) return value.error;
+      if (!(value.n >= 0) || !validDate(value.n)) return err("#NUM!");
+      const clock = clockOf(value.n);
+      return num(name === "HOUR" ? clock.h : name === "MINUTE" ? clock.m : clock.s);
+    }
+
+    // MARK: Szöveg
+    case "TEXTJOIN": {
+      if (args.length < 3) return err("#VALUE!");
+      const separator = text(scalar(args[0], context));
+      if (separator.t !== "text") return separator;
+      const skip = truthValue(scalar(args[1], context));
+      if (skip.t !== "bool") return skip;
+      const pieces = [];
+      for (const value of flatValues(args.slice(2), context)) {
+        if (value.t === "error") return value;
+        const piece = text(value);
+        if (skip.v && piece.v === "") continue;
+        pieces.push(piece.v);
+      }
+      return txt(pieces.join(separator.v));
+    }
+    case "SUBSTITUTE": {
+      if (args.length < 3 || args.length > 4) return err("#VALUE!");
+      const [source, old, fresh] = args.slice(0, 3).map(arg => text(scalar(arg, context)));
+      for (const value of [source, old, fresh]) if (value.t !== "text") return value;
+      if (old.v === "") return source;
+      if (args.length === 3) return txt(source.v.split(old.v).join(fresh.v));
+      const which = numberArg(args[3], context);
+      if (which.error) return which.error;
+      const instance = Math.trunc(which.n);
+      if (instance < 1) return err("#VALUE!");
+      let at = -1;
+      for (let i = 0; i < instance; i++) { at = source.v.indexOf(old.v, at + 1); if (at < 0) return source; }
+      return txt(source.v.slice(0, at) + fresh.v + source.v.slice(at + old.v.length));
+    }
+    case "FIND": case "SEARCH": {
+      if (args.length < 2 || args.length > 3) return err("#VALUE!");
+      const wanted = text(scalar(args[0], context)), within = text(scalar(args[1], context));
+      if (wanted.t !== "text") return wanted;
+      if (within.t !== "text") return within;
+      let start = 1;
+      if (args.length === 3) { const value = numberArg(args[2], context); if (value.error) return value.error; start = Math.trunc(value.n); }
+      const hay = scalars(within.v), needle = scalars(wanted.v);
+      if (start < 1 || start > hay.length + (needle.length ? 0 : 1)) return err("#VALUE!");
+      if (name === "FIND") {
+        for (let i = start - 1; i + needle.length <= hay.length; i++) if (needle.every((ch, k) => hay[i + k] === ch)) return num(i + 1);
+        return err("#VALUE!");
+      }
+      const pattern = wanted.v.toLowerCase(), lower = scalars(within.v.toLowerCase());
+      for (let i = start - 1; i <= lower.length; i++) for (let j = i; j <= lower.length; j++) if (wildcardMatch(pattern, lower.slice(i, j).join(""))) return num(i + 1);
+      return err("#VALUE!");
+    }
+    case "VALUE": {
+      if (args.length !== 1) return err("#VALUE!");
+      const value = scalar(args[0], context);
+      if (value.t === "number" || value.t === "error") return value;
+      if (value.t !== "text") return err("#VALUE!");
+      return number(value);
+    }
+    case "REPLACE": {
+      if (args.length !== 4) return err("#VALUE!");
+      const source = text(scalar(args[0], context)), fresh = text(scalar(args[3], context));
+      if (source.t !== "text") return source;
+      if (fresh.t !== "text") return fresh;
+      const start = numberArg(args[1], context), count = numberArg(args[2], context);
+      if (start.error) return start.error;
+      if (count.error) return count.error;
+      if (!(start.n >= 1) || !(count.n >= 0)) return err("#VALUE!");
+      const chars = scalars(source.v), from = Math.min(chars.length, Math.trunc(start.n) - 1);
+      return txt(chars.slice(0, from).join("") + fresh.v + chars.slice(Math.min(chars.length, from + Math.trunc(count.n))).join(""));
+    }
+    case "REPT": {
+      if (args.length !== 2) return err("#VALUE!");
+      const source = text(scalar(args[0], context));
+      if (source.t !== "text") return source;
+      const times = numberArg(args[1], context);
+      if (times.error) return times.error;
+      const n = Math.trunc(times.n);
+      if (n < 0 || scalars(source.v).length * n > 32767) return err("#VALUE!");
+      return txt(source.v.repeat(n));
+    }
+    case "EXACT": {
+      if (args.length !== 2) return err("#VALUE!");
+      const a = text(scalar(args[0], context)), b = text(scalar(args[1], context));
+      if (a.t !== "text") return a;
+      if (b.t !== "text") return b;
+      return {t: "bool", v: a.v === b.v};
+    }
+
+    // MARK: Számok és statisztika
+    case "SUMPRODUCT": {
+      if (!args.length) return err("#VALUE!");
+      const areas = args.map(arg => area(arg, context));
+      if (areas.some(a => !a)) return err("#VALUE!");
+      const rows = areas[0].rows, cols = areas[0].cols;
+      if (!areas.every(a => a.rows === rows && a.cols === cols)) return err("#VALUE!");
+      let total = 0;
+      for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
+        let product = 1;
+        for (const a of areas) {
+          const value = a.value(r, c, context);
+          if (value.t === "error") return value;
+          product *= value.t === "number" ? value.v : 0;
+        }
+        total += product;
+      }
+      return checked(total);
+    }
+    case "MEDIAN": case "STDEV": case "PRODUCT": {
+      if (!args.length) return err("#VALUE!");
+      const found = numbers(args, context);
+      if (found.error) return err(found.error);
+      const values = found.values;
+      if (name === "PRODUCT") return checked(values.length ? values.reduce((a, b) => a * b, 1) : 0);
+      if (name === "MEDIAN") {
+        if (!values.length) return err("#NUM!");
+        const sorted = [...values].sort((a, b) => a - b), middle = Math.floor(sorted.length / 2);
+        return num(sorted.length % 2 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2);
+      }
+      if (values.length < 2) return err("#DIV/0!");
+      const mean = values.reduce((a, b) => a + b, 0) / values.length;
+      return checked(Math.sqrt(values.reduce((sum, x) => sum + (x - mean) ** 2, 0) / (values.length - 1)));
+    }
+    case "COUNTBLANK": {
+      if (args.length !== 1) return err("#VALUE!");
+      const range = area(args[0], context);
+      if (!range) return err("#VALUE!");
+      let count = 0;
+      for (let r = 0; r < range.rows; r++) for (let c = 0; c < range.cols; c++) {
+        const value = range.value(r, c, context);
+        if (value.t === "empty" || (value.t === "text" && value.v === "")) count++;
+      }
+      return num(count);
+    }
+    case "SQRT": {
+      if (args.length !== 1) return err("#VALUE!");
+      const value = numberArg(args[0], context);
+      if (value.error) return value.error;
+      return value.n < 0 ? err("#NUM!") : checked(Math.sqrt(value.n));
+    }
+    case "POWER": {
+      const given = argsNumbers(args, context, 2);
+      if (given.error) return given.error;
+      const [base, exponent] = given.values;
+      if (base === 0 && exponent < 0) return err("#DIV/0!");
+      const result = Math.pow(base, exponent);
+      return Number.isNaN(result) ? err("#NUM!") : checked(result);
+    }
+    case "TRUNC": {
+      if (args.length < 1 || args.length > 2) return err("#VALUE!");
+      const value = numberArg(args[0], context);
+      if (value.error) return value.error;
+      let digits = 0;
+      if (args.length === 2) { const d = numberArg(args[1], context); if (d.error) return d.error; digits = Math.trunc(d.n); }
+      return checked(roundToward(value.n, Math.max(-308, Math.min(308, digits)), false));
+    }
+    case "CEILING": case "FLOOR": case "MROUND": {
+      const given = argsNumbers(args, context, 2);
+      if (given.error) return given.error;
+      const [x, step] = given.values;
+      if (step === 0) return num(0);
+      if (x > 0 && step < 0) return err("#NUM!");
+      const ratio = x / step, near = Math.round(ratio);
+      const whole = approximatelyEqual(ratio, near) ? near : name === "CEILING" ? Math.ceil(ratio) : name === "FLOOR" ? Math.floor(ratio) : roundHalfAway(ratio, 0);
+      return checked(whole * step);
+    }
+    case "LARGE": case "SMALL": {
+      if (args.length !== 2) return err("#VALUE!");
+      const found = numbers([args[0]], context);
+      if (found.error) return err(found.error);
+      const k = numberArg(args[1], context);
+      if (k.error) return k.error;
+      const index = Math.ceil(k.n) - 1, sorted = [...found.values].sort((a, b) => name === "LARGE" ? b - a : a - b);
+      return index >= 0 && index < sorted.length ? num(sorted[index]) : err("#NUM!");
+    }
+    case "RANK": {
+      if (args.length < 2 || args.length > 3) return err("#VALUE!");
+      const value = numberArg(args[0], context);
+      if (value.error) return value.error;
+      const found = numbers([args[1]], context);
+      if (found.error) return err(found.error);
+      let ascending = false;
+      if (args.length === 3) { const order = numberArg(args[2], context); if (order.error) return order.error; ascending = order.n !== 0; }
+      if (!found.values.some(x => approximatelyEqual(x, value.n))) return err("#N/A");
+      return num(1 + found.values.filter(x => !approximatelyEqual(x, value.n) && (ascending ? x < value.n : x > value.n)).length);
+    }
+
+    // MARK: Logikai
+    case "IFS": {
+      if (!args.length || args.length % 2) return err("#VALUE!");
+      for (let i = 0; i < args.length; i += 2) {
+        const truth = truthValue(scalar(args[i], context));
+        if (truth.t !== "bool") return truth;
+        if (truth.v) return orZero(scalar(args[i + 1], context));
+      }
+      return err("#N/A");
+    }
+    case "SWITCH": {
+      if (args.length < 3) return err("#VALUE!");
+      const value = scalar(args[0], context);
+      if (value.t === "error") return value;
+      const pairs = args.length - 1, fallback = pairs % 2 ? args.at(-1) : null;
+      for (let i = 1; i + 1 < args.length; i += 2) {
+        const candidate = scalar(args[i], context);
+        if (candidate.t === "error") return candidate;
+        if (candidate.t === value.t && compare(value, candidate) === 0) return orZero(scalar(args[i + 1], context));
+      }
+      return fallback ? orZero(scalar(fallback, context)) : err("#N/A");
     }
   }
   return err("#NAME?");

@@ -71,7 +71,9 @@ public enum TableXLSX {
         let relations = Relations.parse(part("xl/_rels/workbook.xml.rels") ?? Data(), base: "xl/")
         let strings = relations.target(type: "sharedStrings").flatMap(part).map(SharedStrings.parse)
             ?? part("xl/sharedStrings.xml").map(SharedStrings.parse) ?? []
-        let styles = (relations.target(type: "styles").flatMap(part) ?? part("xl/styles.xml")).map(Styles.parse) ?? Styles()
+        // Témaszínek (xl/theme/theme1.xml) és az indexelt paletta: a betű-, kitöltő- és keretszín ezekre is hivatkozhat.
+        let theme = (relations.target(type: "theme").flatMap(part) ?? part("xl/theme/theme1.xml")).map(XLSXPalette.themeColors) ?? []
+        let styles = (relations.target(type: "styles").flatMap(part) ?? part("xl/styles.xml")).map { Styles.parse($0, theme: theme) } ?? Styles()
         var sheets: [Sheet] = []
         let names = Set(workbook.sheets.filter { $0.visible && relations.targets[$0.relation] != nil }.map { $0.name.lowercased() })
         for entry in workbook.sheets where entry.visible {
@@ -194,6 +196,97 @@ public enum TableXLSX {
     static func color(_ argb: String?) -> String? {
         guard let argb, argb.count == 8 || argb.count == 6, argb.allSatisfy(\.isHexDigit) else { return nil }
         return "#" + argb.suffix(6).lowercased()
+    }
+}
+
+// MARK: - Színek: RGB, témaszín (árnyalással), indexelt paletta
+
+/// Az Excel színhivatkozása (`<color rgb=…/>`, `theme="4" tint="-0.25"`, `indexed="10"`) → `#rrggbb`. A rendszerszín
+/// (indexed 64, 65) és az ismeretlen hivatkozás elmarad (a cella a doboz színét kapja).
+struct XLSXPalette {
+    var theme: [String]
+    var indexed: [String]
+
+    func color(_ a: [String: String]) -> String? {
+        if let rgb = TableXLSX.color(a["rgb"]) { return rgb }
+        if let index = a["theme"].flatMap(Int.init) {
+            // A cellastílus témaindexe: 0 = lt1, 1 = dk1, 2 = lt2, 3 = dk2 (a témafájlban dk1, lt1, dk2, lt2 a sorrend), 4–9 kiemelő, 10–11 link.
+            let order = [1, 0, 3, 2, 4, 5, 6, 7, 8, 9, 10, 11]
+            guard order.indices.contains(index), theme.indices.contains(order[index]) else { return nil }
+            return XLSXPalette.tinted(theme[order[index]], a["tint"].flatMap(Double.init) ?? 0)
+        }
+        if let index = a["indexed"].flatMap(Int.init), indexed.indices.contains(index) { return indexed[index] }
+        return nil
+    }
+
+    /// A téma 12 színe a témafájl sorrendjében (dk1, lt1, dk2, lt2, accent1–6, hlink, folHlink).
+    static func themeColors(_ data: Data) -> [String] {
+        let names = ["dk1", "lt1", "dk2", "lt2", "accent1", "accent2", "accent3", "accent4", "accent5", "accent6", "hlink", "folHlink"]
+        var found: [String: String] = [:], current: String?, inScheme = false
+        Events.run(data) { events in
+            events.start = { name, a in
+                if name == "clrScheme" { inScheme = true; return }
+                guard inScheme else { return }
+                if names.contains(name) { current = name; return }
+                guard let slot = current, found[slot] == nil else { return }
+                if name == "srgbClr", let value = TableXLSX.color(a["val"]) { found[slot] = value }
+                else if name == "sysClr", let value = TableXLSX.color(a["lastClr"]) { found[slot] = value }
+            }
+            events.end = { name in
+                if name == "clrScheme" { inScheme = false }
+                if name == current { current = nil }
+            }
+        }
+        guard names.allSatisfy({ found[$0] != nil }) else { return [] }
+        return names.map { found[$0]! }
+    }
+
+    /// A stílusfájl saját palettája (`<colors><indexedColors>`), ennek híján az Excel alapértelmezett 64 színe.
+    static func indexedColors(_ data: Data) -> [String] {
+        var custom: [String] = [], inside = false
+        Events.run(data) { events in
+            events.start = { name, a in
+                if name == "indexedColors" { inside = true }
+                else if inside, name == "rgbColor", let value = TableXLSX.color(a["rgb"]) { custom.append(value) }
+            }
+            events.end = { name in if name == "indexedColors" { inside = false } }
+        }
+        return custom.isEmpty ? defaultIndexed : custom
+    }
+
+    static let defaultIndexed = ["000000", "FFFFFF", "FF0000", "00FF00", "0000FF", "FFFF00", "FF00FF", "00FFFF",
+        "000000", "FFFFFF", "FF0000", "00FF00", "0000FF", "FFFF00", "FF00FF", "00FFFF",
+        "800000", "008000", "000080", "808000", "800080", "008080", "C0C0C0", "808080",
+        "9999FF", "993366", "FFFFCC", "CCFFFF", "660066", "FF8080", "0066CC", "CCCCFF",
+        "000080", "FF00FF", "FFFF00", "00FFFF", "800080", "800000", "008080", "0000FF",
+        "00CCFF", "CCFFFF", "CCFFCC", "FFFF99", "99CCFF", "FF99CC", "CC99FF", "FFCC99",
+        "3366FF", "33CCCC", "99CC00", "FFCC00", "FF9900", "FF6600", "666699", "969696",
+        "003366", "339966", "003300", "333300", "993300", "993366", "333399", "333333"].map { "#" + $0.lowercased() }
+
+    /// Árnyalás (Excel `tint`, −1…1): a HSL-világosság a fekete (negatív) vagy a fehér (pozitív) felé tolódik.
+    static func tinted(_ hex: String, _ tint: Double) -> String {
+        guard tint != 0, hex.count == 7, let value = Int(hex.dropFirst(), radix: 16) else { return hex }
+        let r = Double((value >> 16) & 255) / 255, g = Double((value >> 8) & 255) / 255, b = Double(value & 255) / 255
+        let high = max(r, g, b), low = min(r, g, b), delta = high - low
+        var h = 0.0, s = 0.0, l = (high + low) / 2
+        if delta > 0 {
+            s = l > 0.5 ? delta / (2 - high - low) : delta / (high + low)
+            h = high == r ? (g - b) / delta + (g < b ? 6 : 0) : high == g ? (b - r) / delta + 2 : (r - g) / delta + 4
+            h /= 6
+        }
+        l = tint < 0 ? l * (1 + tint) : l * (1 - tint) + tint
+        func channel(_ t: Double, _ p: Double, _ q: Double) -> Double {
+            var t = t
+            if t < 0 { t += 1 }
+            if t > 1 { t -= 1 }
+            if t < 1 / 6 { return p + (q - p) * 6 * t }
+            if t < 1 / 2 { return q }
+            if t < 2 / 3 { return p + (q - p) * (2 / 3 - t) * 6 }
+            return p
+        }
+        let q = l < 0.5 ? l * (1 + s) : l + s - l * s, p = 2 * l - q
+        let rgb = s == 0 ? [l, l, l] : [channel(h + 1 / 3, p, q), channel(h, p, q), channel(h - 1 / 3, p, q)]
+        return "#" + rgb.map { String(format: "%02x", Int(($0 * 255).rounded())) }.joined()
     }
 }
 
@@ -328,8 +421,10 @@ private struct Styles {
     /// Képzett cellastílusok (xf index → stílus), a dátumformátum külön is (a 1904-es dátumrendszerhez).
     var resolved: [Int: (style: CellStyle, date: Bool)] = [:]
 
-    static func parse(_ data: Data) -> Styles {
+    static func parse(_ data: Data, theme: [String] = []) -> Styles {
         var styles = Styles()
+        let palette = XLSXPalette(theme: theme, indexed: XLSXPalette.indexedColors(data))
+        let colorOf = { (a: [String: String]) in palette.color(a) }
         var section = "", font = Font(), fill: String?, solid = false, border = CellBorder(), side = ""
         var format = Format()
         Events.run(data) { events in
@@ -342,10 +437,10 @@ private struct Styles {
                 case "i" where section == "fonts": font.i = a["val"].map(flag) ?? true
                 case "strike" where section == "fonts": font.o = a["val"].map(flag) ?? true
                 case "u" where section == "fonts": font.u = a["val"] != "none"
-                case "color" where section == "fonts": font.color = TableXLSX.color(a["rgb"])
+                case "color" where section == "fonts": font.color = colorOf(a)
                 case "fill": fill = nil; solid = false
                 case "patternFill": solid = a["patternType"] == "solid"
-                case "fgColor" where section == "fills": if solid { fill = TableXLSX.color(a["rgb"]) }
+                case "fgColor" where section == "fills": if solid { fill = colorOf(a) }
                 case "border": border = CellBorder()
                 case "left", "right", "top", "bottom":
                     guard section == "borders" else { break }
@@ -367,7 +462,7 @@ private struct Styles {
                     default: border.bottom = line
                     }
                 case "color" where section == "borders":
-                    let rgb = TableXLSX.color(a["rgb"])
+                    let rgb = colorOf(a)
                     switch side {
                     case "left": border.left?.color = rgb
                     case "right": border.right?.color = rgb

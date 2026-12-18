@@ -54,7 +54,7 @@ szerkesztővel egyezően rajzolja.
 
 - **Táblázat, CSV:** cellánként `<text>` a szerkesztő oszlopszélességeivel és sormagasságaival, rács, fejlécsáv, cellastílus
   (félkövér, dőlt, szín, kitöltés, keret, igazítás), „…”-os rövidítés; csak a dobozba eső (a mentett görgetés szerinti)
-  sorok és oszlopok; a cellaszöveg oszloponként a cellára vágva. „Tartalom a dobozhoz”: ugyanez skálázva.
+  sorok és oszlopok; a cellaszöveg oszloponként a cellára vágva.
 - **Szövegfájl (.md), kódfájl, sima szöveg:** soronként `<text>` a szerkesztő betűjével, sormagasságával és tördelésével;
   a kód színei a `CodeHighlight.colourRules` kiszámolt (oklab) színei.
 - **Grafikon:** a `chart.js` Swift-párja. **Kép:** `<image>` a doboz alakjára vágva. **Hang, dokumentum:** a lejátszó és a
@@ -243,12 +243,11 @@ Importált szöveges fájl: minden nem bináris fájl (UTF-8, NUL bájt nélkül
    - `text` (alap): egyszerű szöveg; `.md` formázva jelenik meg.
    - `code` (`base: text`): `.json`, `.js`, `.mjs`, `.swift`, `.css` … egyenközű betű, nem tördel, vízszintesen görgethető;
      `.json` importkor formázva. Szintaxiskiemelés később.
-   - `csv` (`base: text`): táblázatként jelenik meg (olvasó nézetben legfeljebb 5000 sor × 100 oszlop, a fájl első 1 000 000 karaktere). „Tartalom a dobozhoz”
-     (`contentFit`, mint a táblázatnál): a szerkesztő táblázatdokumentuma arányosan a dobozhoz skálázva (`editor.js fitDocument`,
-     `Rendering.swift csvGridDocument`).
+   - `csv` (`base: text`): táblázatként jelenik meg (olvasó nézetben legfeljebb 5000 sor × 100 oszlop, a fájl első 1 000 000 karaktere).
    - Méretezés (2026-12-08): a táblázat és a CSV bal és felső széle a doboz kerete (nincs belső margó). Sima nézetben a doboz
-     legfeljebb a kirajzolt táblázat mérete; kisebbre véve levág és görgethető. „Tartalom a dobozhoz” esetén arányzár: a doboz a
-     táblázat arányát tartja (bekapcsoláskor is erre áll), így a táblázat mindig teljesen kitölti. Az „Automatikus méret” a dobozt
+     legfeljebb a kirajzolt táblázat mérete; kisebbre véve levág és görgethető. Arányos nagyítás: Alt + sarokhúzás (a doboz
+     és a tartalma együtt nő, elengedéskor a betűméret – táblázatnál az oszlopszélesség és a sormagasság is – átíródik; a
+     „Tartalom a dobozhoz” kapcsoló 2026-12-19-én megszűnt). Az „Automatikus méret” a dobozt
      a táblázat saját méretére állítja (a bal felső sarok helyben marad).
 3. **Fejléc és megjegyzés:** felül a fájlnév (elrejthető), nincs külön cím. Alul megjegyzés: sima szöveg (2026-11-28 előtt markdown),
    balra / középre / jobbra igazítható, elrejthető.

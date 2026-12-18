@@ -93,7 +93,7 @@ def main():
         ("t-tagas", table("tagas", 3, 3, filled(3, 3)), 400, 220, {}),
         ("t-sorok", table("sorok", 5, 4, filled(5, 4), rows={"2": {"h": 40}, "4": {"h": 33}}, cols={"A": {"w": 130}, "D": {"w": 57}}), 337, 170, {"fontSz": 14}),
         ("t-racs-nelkul", table("racsnelkul", 5, 3, filled(5, 3), grid=False), 241, 121, {}),
-        ("t-illesztett", table("illesztett", 8, 5, filled(8, 5)), 300, 145, {"contentFit": True}),
+        ("t-illesztett", table("illesztett", 8, 5, filled(8, 5)), 300, 145, {}),
         ("t-11", table("t11", 8, 4, filled(8, 4)), 321, 193, {"fontSz": 11}),
         # Régi mentés 16 px-es oszloppal: legalább 28 px-re rajzolódik, a tartalma („1…”) látszik.
         ("t-keskeny", table("keskeny", 4, 3, filled(4, 3), cols={"B": {"w": 16}}), 189, 97, {}),
@@ -131,7 +131,7 @@ def main():
     csvs = [
         ("c-csv", 13, 240, 150, {}),
         ("c-csv16", 16, 300, 180, {}),
-        ("c-csv-ill", 13, 300, 160, {"contentFit": True}),
+        ("c-csv-ill", 13, 300, 160, {}),
         # 300 sor fölött a nyugalmi nézet külön ágon rajzolódik (editor.js csvVirtualFrom), de még szerkeszthető.
         ("c-csv400", 13, 300, 200, {}),
         # A felhasználó 420 soros, 11 oszlopos fájlja (projects/publik/report.csv) a saját dobozának betűjével, görgetve;

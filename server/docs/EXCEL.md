@@ -182,6 +182,16 @@ A szövegfájlok mintáját követi: **a tartalom egy fájlban van**, nem a munk
   - szöveg: `LEFT`, `RIGHT`, `MID`, `LEN`, `TRIM`, `UPPER`, `LOWER` (a karaktereket Unicode-kódpontonként számolják, a két
     motorban egyformán);
   - dátum: `YEAR`, `MONTH`, `DAY`.
+- 2026-12-19 (`TableFunctions.swift` / `table-engine.js` `more`):
+  - dátum és idő: `DATE` (hónap- és napátvitel, 0–1899 év = +1900), `TIME` (24 óránál körbefordul), `TODAY`, `NOW` (a helyi
+    idő; csak teljes újraszámoláskor frissül), `WEEKDAY` (1, 2, 3 típus), `DAYS`, `EDATE`, `EOMONTH` (a hónap végére igazít),
+    `HOUR`, `MINUTE`, `SECOND` (a legközelebbi másodpercre kerekítve). A dátumot adó képlet formátum nélküli cellában
+    magától dátum- / időformátumot kap (table-edit.js setInput);
+  - szöveg: `TEXTJOIN`, `SUBSTITUTE` (n-edik előfordulás is), `FIND` (kis- és nagybetű számít), `SEARCH` (`*`, `?`, `~`),
+    `VALUE` (a beírt alakok, pl. `12,5`, `1 200 Ft`), `REPLACE`, `REPT`, `EXACT`;
+  - számok és statisztika: `SUMPRODUCT` (azonos méretű tartományok), `MEDIAN`, `STDEV` (minta), `PRODUCT`, `COUNTBLANK`,
+    `SQRT`, `POWER`, `TRUNC`, `CEILING`, `FLOOR`, `MROUND`, `LARGE`, `SMALL`, `RANK`;
+  - logikai: `IFS`, `SWITCH`.
 - A függvények csak a nemzetközi (angol) nevükkel működnek (2026-12-18: a magyar nevek kikerültek); az argumentumokat `,` és `;` is elválaszthatja.
   Beíráskor a tizedesvessző és a tizedespont is elfogadott.
 - Hibák: `#REF!` (törölt vagy határon kívüli hivatkozás), `#DIV/0!`, `#VALUE!`, `#NAME?` (ismeretlen függvény), `#CIRC!` (körkörös hivatkozás).

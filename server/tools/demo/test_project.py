@@ -268,12 +268,12 @@ def tables(f):
     for q in range(4):
         q_rows.append(["Q%d" % (q + 1)] + [d[q + 1] for d in data])
     quarters = f.add_file("Negyedévek.table", table("tbl-quarters", "Negyedévek", q_rows, [{}, {"b": 1, "fill": "#3e63dd", "color": "#ffffff"}], widths=[90, 90, 100, 100, 90]))
-    s.file("t-quarters", "table", quarters, "Negyedévek.table", 1100, 170, 500, 150, contentFit=True)
+    s.file("t-quarters", "table", quarters, "Negyedévek.table", 1100, 170, 500, 150)
     s.chart("c-bar", 1100, 430, 520, 300, "bar", values=[1, 2, 3, 4], labels=0)
     s.wire("t-quarters", "c-bar", endArrow=False)
     pie_rows = [[{"v": "Platform", "s": 1}, {"v": "Látogató", "s": 1}], ["Asztali", 5400], ["Mobil", 3900], ["Tablet", 1100], ["Egyéb", 300]]
     pie = f.add_file("Látogatók.table", table("tbl-pie", "Látogatók", pie_rows, [{}, {"b": 1, "fill": "#29a383", "color": "#ffffff"}], widths=[120, 100]))
-    s.file("t-pie", "table", pie, "Látogatók.table", 1700, 230, 280, 200, contentFit=True)
+    s.file("t-pie", "table", pie, "Látogatók.table", 1700, 230, 280, 200)
     s.chart("c-pie", 1700, 560, 340, 300, "pie", values=[1], labels=0)
     s.wire("t-pie", "c-pie", endArrow=False)
     lines = ["nap,hőmérséklet,páratartalom,szél"]
@@ -288,7 +288,7 @@ def tables(f):
     s.wire("t-csv", "c-scatter", endArrow=False, type="arc")
     s.note("n1", 380, 610, 660, "**Képletek:** `SUM`, `AVERAGE`, `MIN`, `MAX`, `COUNT`, `ROUND`, `IF` – magyar nevekkel is (`SZUM`, `ÁTLAG`, `HA`). A szerver mentéskor újraszámol. **Formátum:** pénznem, százalék, dátum, tört; félkövér, kitöltés, dupla keret.", ["t-budget"])
     s.note("n2", 1100, 680, 520, "**Adatvonal:** a táblázat és a grafikon közti vonal két végén félkorong áll, és mindig minden objektum mögött fut. Grafikon a táblázat helyi menüjéből: *Grafikon létrehozása*.", ["c-bar"])
-    s.note("n3", 2080, 230, 300, "**Tartalom a dobozhoz** (`contentFit`): a táblázat arányosan kitölti a dobozt.", ["t-pie"], fs=13)
+    s.note("n3", 2080, 230, 300, "**Arányos nagyítás:** Alt + sarokhúzás – a doboz és a tartalma együtt nő, elengedéskor a betűméret is átíródik.", ["t-pie"], fs=13)
     s.note("n4", 700, 1170, 1100, "A **CSV** is táblázatként jelenik meg, és grafikont táplálhat. Egy forrásból több grafikon is készülhet: itt egy vonaldiagram (hőmérséklet, szél) és egy pontdiagram (páratartalom). A grafikonfajta (oszlop, vonal, kör, pont) és az oszlopkiosztás a grafikon panelén állítható.", ["c-line", "c-scatter"])
     s.note("n5", 1000, 1380, 1300, "### Szerkesztés\n\n- **Dupla kattintás** a táblázaton: szerkesztési mód (képletsor, fejlécek)\n- **Enter / Tab**: következő cella · **Esc**: kilépés\n- Kijelölés húzással, másolás és beillesztés Excelből / Numbersből is\n- Az oszlopszélesség a fejléc határán húzható", fill=10)
     return s

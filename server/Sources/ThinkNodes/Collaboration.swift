@@ -233,8 +233,11 @@ final class Collaboration: @unchecked Sendable {
         struct Range: Codable {
             let r0: Int, c0: Int, r1: Int, c1: Int, r: Int, c: Int
             let editing: Bool
+            /// Munkafüzetnél a munkalap azonosítója (a jelölés csak azon a munkalapon látszik; editor.js shareCells).
+            let sheet: String?
             var isValid: Bool {
                 [r0, r1, r].allSatisfy { (0..<1000).contains($0) } && [c0, c1, c].allSatisfy { (0..<100).contains($0) }
+                    && (sheet.map { (1...64).contains($0.count) } ?? true)
             }
         }
         let cells: String

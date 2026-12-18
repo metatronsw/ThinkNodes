@@ -1,5 +1,16 @@
 # Változások
 
+## 2026-12-19 – Arányos nagyítás minden szöveges dobozon, munkafüzet, új függvények
+
+- **Alt + sarokhúzás a sima dobozon és a fájldobozokon is** (CSV, szöveg-, kód-, Markdown-fájl, csak nézhető Excel-munkafüzet): a doboz és a tartalma arányosan nő vagy csökken, a betűméret lépéseiben; elengedéskor a betűméret marad. Sima dobozon a szöveg kicsinyítéskor sem lóghat ki (a doboz annyival nagyobb marad).
+- **„Tartalom a dobozhoz” megszűnt** minden doboztípuson; a régi így beállított doboz a tartalma saját méretén látszik.
+- **Kis betűs táblázat:** 13-asnál kisebb betűnél a beállított sor 24 px-nél alacsonyabb is lehet (legalább a szöveg magassága), így az Alt-os kicsinyítés a sorokat is kicsinyíti.
+- **Munkafüzet fülei:** a nem kijelölt doboz fülére kattintva rögtön vált; a fülek húzással átrendezhetők (visszavonható); ha nem férnek ki, a fülsor jobb végén nyilak görgetnek.
+- **Hivatkozás másik munkalapra képletírás közben:** a fülre kattintva a másik munkalap látszik, a kattintott cella munkalap-előtaggal kerül a képletbe (`=SUM(Költség!B2)`), Enterre a képlet a kiinduló cellába kerül.
+- **Közös szerkesztés:** a többiek cellajelölése csak azon a munkalapon látszik, amelyiken dolgoznak.
+- **Excel-import:** a témaszínek (árnyalással együtt) és az indexelt színek is átjönnek; a csak nézhető munkafüzet oszlopszélessége a betűmérettel arányos; új parancs: `/szerkeszthető` (szerkeszthető táblázat a csak nézhető munkafüzetből).
+- **Új függvények:** DATE, TIME, TODAY, NOW, WEEKDAY, DAYS, EDATE, EOMONTH, HOUR, MINUTE, SECOND, TEXTJOIN, SUBSTITUTE, FIND, SEARCH, VALUE, REPLACE, REPT, EXACT, SUMPRODUCT, MEDIAN, STDEV, PRODUCT, COUNTBLANK, SQRT, POWER, TRUNC, CEILING, FLOOR, MROUND, LARGE, SMALL, RANK, IFS, SWITCH. A dátumot adó képlet (TODAY, NOW, DATE, TIME, EDATE, EOMONTH) formátum nélküli cellában magától dátum- / időformátumot kap.
+
 ## 2026-12-19 – Táblázat: arányos nagyítás, fülsor
 
 - **Arányos nagyítás Alt + sarokhúzással:** a táblázat dobozát egyik sarkánál Alt-tal húzva a doboz és a tartalma együtt, arányosan nő vagy csökken (a betűméret lépéseiben). Elengedéskor a betűméret, az oszlopszélességek és a sormagasságok átíródnak, semmi nem ugrik vissza. Az Alt húzás közben is váltható (lenyomva arányos, felengedve sima átméretezés); egy lépésben visszavonható. A „Tartalom a dobozhoz” kapcsoló a táblázat panelén megszűnt; a régi így beállított táblázat Alt + sarokhúzásra alakul át.

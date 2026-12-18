@@ -87,6 +87,69 @@ try {
     await io.click(back.cx, back.cy); await sleep(1200);
     await io.click(at.x + at.w / 2 + 200, at.y + at.h / 2 + 150); await sleep(1500);
   }
+  const tabNames = () => chrome.js(`[...(document.querySelector('[data-node-part="${id}"] .sheet-tabs')?.querySelectorAll('.sheet-tab') ?? [])].map(t => (t.classList.contains('active') ? '*' : '') + t.title + '@' + t.getBoundingClientRect().left.toFixed(1))`);
+  // Nem kijelölt dobozon a fülre kattintás: egy kattintásra kijelöl és vált.
+  if (only.includes("restclick")) {
+    at = await chrome.js(`__perf.node(${JSON.stringify(id)})`);
+    await io.click(at.x - at.w / 2 + 4, at.y - at.h / 4); await sleep(1500);
+    for (let i = 0; i < 40 && await chrome.js(`!!document.querySelector('[data-node-part="${id}"] .node-rest-handover')`); i++) await sleep(200);
+    const before = await tabNames();
+    const second = await chrome.js(`(() => { const t = [...document.querySelector('[data-node-part="${id}"] .sheet-tabs').querySelectorAll('.sheet-tab')].find(t => !t.classList.contains('active')); const b = t.getBoundingClientRect(); return {name: t.title, x: b.left + b.width / 2, y: b.top + b.height / 2}; })()`);
+    await io.click(at.x + at.w / 2 + 200, at.y + at.h / 2 + 150); await sleep(1800);
+    console.log("nyugalmi kép:", await chrome.js(`!!document.querySelector('[data-node-part="${id}"] img.node-rest')`), "fülek előtte:", JSON.stringify(before));
+    await io.click(second.x, second.y); await sleep(1800);
+    const after = await tabNames();
+    console.log("egy kattintás a(z)", second.name, "fülre →", JSON.stringify(after), after.some(t => t.startsWith("*" + second.name)) ? "VÁLTOTT" : "NEM VÁLTOTT");
+    // vissza
+    const back = before.find(t => t.startsWith("*")).slice(1).split("@")[0];
+    const b = await chrome.js(`(() => { const t = [...document.querySelector('[data-node-part="${id}"] .sheet-tabs').querySelectorAll('.sheet-tab')].find(t => t.title === ${JSON.stringify(back)}); const r = t.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`);
+    await io.click(...b); await sleep(1200);
+    await io.click(at.x + at.w / 2 + 200, at.y + at.h / 2 + 150); await sleep(1500);
+  }
+  // Fül húzása: az első fül a harmadik helyére, majd visszavonás.
+  if (only.includes("dragtab")) {
+    at = await chrome.js(`__perf.node(${JSON.stringify(id)})`);
+    await io.click(at.x - at.w / 2 + 4, at.y - at.h / 4); await sleep(1500);
+    for (let i = 0; i < 40 && await chrome.js(`!!document.querySelector('[data-node-part="${id}"] .node-rest-handover')`); i++) await sleep(200);
+    const rects = await chrome.js(`[...document.querySelector('[data-node-part="${id}"] .sheet-tabs').querySelectorAll('.sheet-tab')].map(t => { const b = t.getBoundingClientRect(); return [b.left, b.top + b.height / 2, b.width]; })`);
+    const order = () => chrome.js(`[...document.querySelector('[data-node-part="${id}"] .sheet-tabs').querySelectorAll('.sheet-tab')].map(t => t.title)`);
+    const before = await order();
+    await io.drag([[rects[0][0] + rects[0][2] / 2, rects[0][1]], [rects[2][0] + rects[2][2] * .75, rects[2][1]]], 12); await sleep(1500);
+    const after = await order();
+    console.log("húzás előtt:", JSON.stringify(before), "után:", JSON.stringify(after));
+    await io.key("z", ["meta"]); await sleep(1200);
+    console.log("visszavonva:", JSON.stringify(await order()));
+    await io.key("Escape"); await sleep(300); await io.key("Escape"); await sleep(300);
+    await io.click(at.x + at.w / 2 + 200, at.y + at.h / 2 + 150); await sleep(1500);
+  }
+  // Képletírás közben fülre kattintva hivatkozás a másik munkalapra; utána visszavonás.
+  if (only.includes("formula")) {
+    at = await chrome.js(`__perf.node(${JSON.stringify(id)})`);
+    await io.click(at.x - at.w / 2 + 4, at.y - at.h / 4); await sleep(1500);
+    for (let i = 0; i < 40 && await chrome.js(`!!document.querySelector('[data-node-part="${id}"] .node-rest-handover')`); i++) await sleep(200);
+    const cell = await chrome.js(`(() => { const td = document.querySelector('[data-node-part="${id}"] table.tn-table tbody tr:nth-child(3) td:nth-child(3)') ?? document.querySelector('[data-node-part="${id}"] table.tn-table tr:nth-child(3) td:nth-child(3)'); const b = td.getBoundingClientRect(); return [b.left + b.width / 2, b.top + b.height / 2]; })()`);
+    // Egy kattintás a cellára, utána gépelés: a beírás új vázlatot indít (a cella szövege nem marad benne).
+    // Dupla kattintás: szerkesztés; Esc: a cella vázlata elvész, a szerkesztés marad; utána gépelés új vázlatot indít.
+    await io.click(...cell, {count: 2}); await sleep(800);
+    await io.key("Escape"); await sleep(300);
+    for (const ch of "=SUM(") { await io.key(ch); await sleep(40); }
+    await sleep(300);
+    console.log("vázlat:", JSON.stringify(await chrome.js(`document.querySelector('[data-node-part="${id}"] .tn-formula')?.value`)));
+    const tab = await chrome.js(`(() => { const t = [...document.querySelectorAll('[data-node-part="${id}"] .sheet-tab')].find(t => !t.classList.contains('active')); const b = t.getBoundingClientRect(); return {name: t.title, x: b.left + b.width / 2, y: b.top + b.height / 2}; })()`);
+    await io.click(tab.x, tab.y); await sleep(1000);
+    const bar = await chrome.js(`[document.querySelector('[data-node-part="${id}"] .tn-name')?.textContent, document.querySelector('[data-node-part="${id}"] .tn-formula')?.value, document.activeElement?.className]`);
+    console.log("másik munkalapon:", tab.name, JSON.stringify(bar));
+    const other = await chrome.js(`(() => { const td = document.querySelector('[data-node-part="${id}"] table.tn-table tr:nth-child(2) td:nth-child(2)'); const b = td.getBoundingClientRect(); return [b.left + b.width / 2, b.top + b.height / 2]; })()`);
+    await io.click(...other); await sleep(600);
+    console.log("hivatkozás után:", JSON.stringify(await chrome.js(`document.querySelector('[data-node-part="${id}"] .tn-formula')?.value`)));
+    await io.key("Enter"); await sleep(1200);
+    const result = await chrome.js(`[document.querySelector('[data-node-part="${id}"] .sheet-tab.active')?.title, document.querySelector('[data-node-part="${id}"] .tn-formula')?.value]`);
+    console.log("Enter után (aktív munkalap, képletsor):", JSON.stringify(result));
+    await io.key("z", ["meta"]); await sleep(1000);
+    console.log("visszavonva:", JSON.stringify(await chrome.js(`document.querySelector('[data-node-part="${id}"] .tn-formula')?.value`)));
+    await io.key("Escape"); await sleep(300); await io.key("Escape"); await sleep(300);
+    await io.click(at.x + at.w / 2 + 200, at.y + at.h / 2 + 150); await sleep(1500);
+  }
   // Húzás közbeni képek: a sarok fogása, majd lépésenként kép.
   const dragShots = async (name, alt, dx, dy) => {
     at = await chrome.js(`__perf.node(${JSON.stringify(id)})`);

@@ -870,5 +870,254 @@
    "B6": 18,
    "B7": 2
   }
+ },
+ {
+  "name": "DATE, TIME, WEEKDAY, DAYS",
+  "cells": {
+   "A1": "2026.12.18.",
+   "A2": "46374,75",
+   "B1": "=DATE(2026;12;18)",
+   "B2": "=DATE(2026;13;1)",
+   "B3": "=DATE(2026;1;0)",
+   "B4": "=DATE(-1;1;1)",
+   "B5": "=TIME(12;30;0)",
+   "B6": "=TIME(25;0;0)",
+   "B7": "=TIME(-1;0;0)",
+   "C1": "=WEEKDAY(A1)",
+   "C2": "=WEEKDAY(A1;2)",
+   "C3": "=WEEKDAY(A1;3)",
+   "C4": "=WEEKDAY(A1;9)",
+   "C5": "=DAYS(DATE(2027;1;1);A1)",
+   "C6": "=HOUR(A2)",
+   "C7": "=MINUTE(TIME(12;30;0))",
+   "C8": "=SECOND(TIME(1;2;3))"
+  },
+  "expect": {
+   "B1": 46374,
+   "B2": 46388,
+   "B3": 46022,
+   "B4": {
+    "err": "#NUM!"
+   },
+   "B5": 0.5208333333333334,
+   "B6": 0.041666666666666664,
+   "B7": {
+    "err": "#NUM!"
+   },
+   "C1": 6,
+   "C2": 5,
+   "C3": 4,
+   "C4": {
+    "err": "#NUM!"
+   },
+   "C5": 14,
+   "C6": 18,
+   "C7": 30,
+   "C8": 3
+  }
+ },
+ {
+  "name": "EDATE, EOMONTH",
+  "cells": {
+   "A1": "2026.12.18.",
+   "B1": "=EDATE(DATE(2026;1;31);1)",
+   "B2": "=EOMONTH(A1;0)",
+   "B3": "=EOMONTH(A1;-1)",
+   "B4": "=EDATE(A1;12)"
+  },
+  "expect": {
+   "B1": 46081,
+   "B2": 46387,
+   "B3": 46356,
+   "B4": 46739
+  }
+ },
+ {
+  "name": "TEXTJOIN, SUBSTITUTE, FIND, SEARCH",
+  "cells": {
+   "A1": "a",
+   "A3": "b",
+   "B1": "=TEXTJOIN(\"-\";TRUE;A1:A3)",
+   "B2": "=TEXTJOIN(\"-\";FALSE;A1:A3)",
+   "B3": "=TEXTJOIN(\", \";TRUE;\"x\";1;TRUE)",
+   "B4": "=SUBSTITUTE(\"alma alma\";\"a\";\"o\")",
+   "B5": "=SUBSTITUTE(\"alma alma\";\"a\";\"o\";2)",
+   "B6": "=SUBSTITUTE(\"alma\";\"\";\"x\")",
+   "C1": "=FIND(\"a\";\"Alma\")",
+   "C2": "=SEARCH(\"a\";\"Alma\")",
+   "C3": "=SEARCH(\"l?a\";\"Alma\")",
+   "C4": "=FIND(\"x\";\"Alma\")",
+   "C5": "=SEARCH(\"*m\";\"Alma\")",
+   "C6": "=FIND(\"a\";\"Alma\";5)"
+  },
+  "expect": {
+   "B1": "a-b",
+   "B2": "a--b",
+   "B3": "x, 1, IGAZ",
+   "B4": "olmo olmo",
+   "B5": "almo alma",
+   "B6": "alma",
+   "C1": 4,
+   "C2": 1,
+   "C3": 2,
+   "C4": {
+    "err": "#VALUE!"
+   },
+   "C5": 1,
+   "C6": {
+    "err": "#VALUE!"
+   }
+  }
+ },
+ {
+  "name": "VALUE, REPLACE, REPT, EXACT",
+  "cells": {
+   "B1": "=VALUE(\"12,5\")",
+   "B2": "=VALUE(\"abc\")",
+   "B3": "=REPLACE(\"abcdef\";2;3;\"X\")",
+   "B4": "=REPT(\"ab\";3)",
+   "B5": "=EXACT(\"a\";\"A\")",
+   "B6": "=EXACT(\"á\";\"á\")",
+   "B7": "=REPT(\"x\";-1)"
+  },
+  "expect": {
+   "B1": 12.5,
+   "B2": {
+    "err": "#VALUE!"
+   },
+   "B3": "aXef",
+   "B4": "ababab",
+   "B5": false,
+   "B6": true,
+   "B7": {
+    "err": "#VALUE!"
+   }
+  }
+ },
+ {
+  "name": "SUMPRODUCT, MEDIAN, STDEV, PRODUCT, COUNTBLANK",
+  "cells": {
+   "A1": "1",
+   "A2": "2",
+   "A3": "3",
+   "B1": "4",
+   "B2": "5",
+   "B3": "6",
+   "C2": "x",
+   "D1": "=SUMPRODUCT(A1:A3;B1:B3)",
+   "D2": "=SUMPRODUCT(A1:A3;B1:B2)",
+   "D3": "=MEDIAN(1;3;2;4)",
+   "D4": "=MEDIAN(5;1;3)",
+   "D5": "=STDEV(1;3)",
+   "D6": "=STDEV(1)",
+   "D7": "=PRODUCT(2;3;4)",
+   "D8": "=COUNTBLANK(C1:C3)",
+   "D9": "=PRODUCT(A1:A3;C2)"
+  },
+  "expect": {
+   "D1": 32,
+   "D2": {
+    "err": "#VALUE!"
+   },
+   "D3": 2.5,
+   "D4": 3,
+   "D5": 1.4142135623730951,
+   "D6": {
+    "err": "#DIV/0!"
+   },
+   "D7": 24,
+   "D8": 2,
+   "D9": 6
+  }
+ },
+ {
+  "name": "SQRT, POWER, TRUNC, CEILING, FLOOR, MROUND",
+  "cells": {
+   "B1": "=SQRT(16)",
+   "B2": "=SQRT(-1)",
+   "B3": "=POWER(2;10)",
+   "B4": "=POWER(0;-1)",
+   "B5": "=TRUNC(-3.7)",
+   "B6": "=TRUNC(3.14159;2)",
+   "C1": "=CEILING(4.3;1)",
+   "C2": "=FLOOR(4.7;1)",
+   "C3": "=MROUND(10;3)",
+   "C4": "=CEILING(-4.3;-1)",
+   "C5": "=CEILING(4.3;-1)",
+   "C6": "=CEILING(1.5;0)",
+   "C7": "=MROUND(7.5;5)"
+  },
+  "expect": {
+   "B1": 4,
+   "B2": {
+    "err": "#NUM!"
+   },
+   "B3": 1024,
+   "B4": {
+    "err": "#DIV/0!"
+   },
+   "B5": -3,
+   "B6": 3.14,
+   "C1": 5,
+   "C2": 4,
+   "C3": 9,
+   "C4": -5,
+   "C5": {
+    "err": "#NUM!"
+   },
+   "C6": 0,
+   "C7": 10
+  }
+ },
+ {
+  "name": "LARGE, SMALL, RANK",
+  "cells": {
+   "A1": "1",
+   "A2": "2",
+   "A3": "3",
+   "A4": "2",
+   "B1": "=LARGE(A1:A4;1)",
+   "B2": "=SMALL(A1:A4;2)",
+   "B3": "=RANK(2;A1:A4)",
+   "B4": "=RANK(2;A1:A4;1)",
+   "B5": "=RANK(9;A1:A4)",
+   "B6": "=LARGE(A1:A4;9)"
+  },
+  "expect": {
+   "B1": 3,
+   "B2": 2,
+   "B3": 2,
+   "B4": 2,
+   "B5": {
+    "err": "#N/A"
+   },
+   "B6": {
+    "err": "#NUM!"
+   }
+  }
+ },
+ {
+  "name": "IFS, SWITCH",
+  "cells": {
+   "A1": "1",
+   "B1": "=IFS(A1>2;\"nagy\";A1>0;\"kicsi\")",
+   "B2": "=IFS(FALSE;1)",
+   "B3": "=SWITCH(2;1;\"egy\";2;\"kettő\";\"más\")",
+   "B4": "=SWITCH(9;1;\"egy\";\"más\")",
+   "B5": "=SWITCH(9;1;\"egy\")",
+   "B6": "=SWITCH(\"a\";\"A\";1;2)"
+  },
+  "expect": {
+   "B1": "kicsi",
+   "B2": {
+    "err": "#N/A"
+   },
+   "B3": "kettő",
+   "B4": "más",
+   "B5": {
+    "err": "#N/A"
+   },
+   "B6": 1
+  }
  }
 ]

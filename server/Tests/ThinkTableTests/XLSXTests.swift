@@ -239,3 +239,31 @@ private func read(_ parts: [String: Data]) throws -> [TableXLSX.Sheet] { try Tab
     #expect(a.cols?["A"]?.w == 180 && a.rows?["2"]?.h == 40)
     #expect(b.cells["A1"]?.f == "'Bevétel 2024'!A3*2" && b.cells["A1"]?.v == .number(94469))
 }
+
+/// Témaszín (árnyalással) és indexelt szín a betű-, kitöltő- és keretszínben (2026-12-19).
+@Test func xlsxThemeAndIndexedColors() throws {
+    let styles = """
+        <fonts count="3"><font><sz val="11"/></font><font><color theme="4"/></font><font><color indexed="10"/></font></fonts>
+        <fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>
+        <fill><patternFill patternType="solid"><fgColor theme="5" tint="0.5"/></patternFill></fill></fills>
+        <borders count="2"><border/><border><bottom style="thin"><color theme="1"/></bottom></border></borders>
+        <cellXfs count="4"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/><xf fontId="1"/><xf fontId="2" fillId="2"/><xf borderId="1"/></cellXfs>
+        """
+    var parts = workbook(sheets: [("Színek", "<sheetData><row r=\"1\"><c r=\"A1\" s=\"1\"><v>1</v></c><c r=\"B1\" s=\"2\"><v>2</v></c><c r=\"C1\" s=\"3\"><v>3</v></c></row></sheetData>", nil)], styles: styles)
+    parts["xl/theme/theme1.xml"] = Data("""
+        <a:theme xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:themeElements><a:clrScheme name="Office">
+        <a:dk1><a:sysClr val="windowText" lastClr="000000"/></a:dk1><a:lt1><a:sysClr val="window" lastClr="FFFFFF"/></a:lt1>
+        <a:dk2><a:srgbClr val="44546A"/></a:dk2><a:lt2><a:srgbClr val="E7E6E6"/></a:lt2>
+        <a:accent1><a:srgbClr val="4472C4"/></a:accent1><a:accent2><a:srgbClr val="ED7D31"/></a:accent2><a:accent3><a:srgbClr val="A5A5A5"/></a:accent3>
+        <a:accent4><a:srgbClr val="FFC000"/></a:accent4><a:accent5><a:srgbClr val="5B9BD5"/></a:accent5><a:accent6><a:srgbClr val="70AD47"/></a:accent6>
+        <a:hlink><a:srgbClr val="0563C1"/></a:hlink><a:folHlink><a:srgbClr val="954F72"/></a:folHlink>
+        </a:clrScheme></a:themeElements></a:theme>
+        """.utf8)
+    let sheet = try #require(try read(parts).first).document
+    let style = { (key: String) in sheet.cells[key]?.s.map { sheet.styles[$0] } ?? CellStyle() }
+    #expect(style("A1").color == "#4472c4")
+    #expect(style("B1").color == "#ff0000")
+    // accent2 (ED7D31) 50%-kal világosítva.
+    #expect(style("B1").fill == "#f6beab" || style("B1").fill == "#f6bea9" || style("B1").fill?.hasPrefix("#f6be") == true)
+    #expect(style("C1").border?.bottom?.color == "#000000")
+}

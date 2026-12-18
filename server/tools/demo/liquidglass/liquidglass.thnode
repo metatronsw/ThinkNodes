@@ -1029,7 +1029,6 @@
     {
       "align" : "center",
       "backgroundMode" : "translucent",
-      "contentFit" : true,
       "file" : {
         "asset" : "file-3b64ee44-ea59-527f-96bf-e077d9991aec",
         "filename" : "Paletták.table",

@@ -284,7 +284,6 @@ input[type="color"] { height: 37px; padding: 3px; cursor: pointer; }
 .node-html-origin { position: absolute; width: 0; height: 0; }
 .html-part { position: absolute; overflow: hidden; pointer-events: auto; }
 /* „Tartalom a dobozhoz”: a táblázat nagyítása CSS-transzform (editor.js renderTableFit). */
-.html-part.table-fit { width: 0; height: 0; overflow: visible; transform-origin: 0 0; pointer-events: none; }
 /* A vonal- és csomópont-előnézet (húzott vonal) minden fölött: az élő ablakok és a jelenet `z-index`-es elemei fölött is
    (editor.js withLiveFrames), különben kötés közben a vonal a doboz alá kerülne. */
 /* A `.world > .upper` (z-index: 2) után is érvényes: erősebb választó. Élő ablakos lapon a dobozok saját rétegszámot kapnak
@@ -1444,7 +1443,7 @@ img.avatar-photo { border-radius: 50%; object-fit: cover; box-sizing: border-box
 /* md-kép */
 .node-note { letter-spacing: var(--ls, normal); font-variation-settings: var(--opsz, normal); }
 /* A táblázat egyenközű: a rendszerbetű betűköz-javítása nem vonatkozik rá. */
-.node-note :is(.tn-table, .node-csv), .table-fit-body .tn-table { letter-spacing: normal; font-variation-settings: normal; }
+.node-note :is(.tn-table, .node-csv) { letter-spacing: normal; font-variation-settings: normal; }
 .node-note :is(.node-code, .node-plain), .md-github :is(code, pre) { letter-spacing: normal; }
 /* md-kép vége */
 /* md-kép */
@@ -1982,7 +1981,7 @@ svg text { text-rendering: geometricPrecision; }
 .tn-table { border-collapse: collapse; table-layout: fixed; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .9em; line-height: 1.3; font-variant-numeric: tabular-nums; }
 /* A cella szövegének színe (hibás érték, színes szöveg) `-webkit-text-fill-color`, nem `color`: a rács a `currentColor`-ból
    keveredik, a cella saját színével a vonalai pirosasak / színesek lettek, a nyugalmi kép rácsa pedig egyszínű (2026-12-18). */
-.tn-table :is(th, td) { padding: 2px 6px; height: 24px; box-sizing: border-box; border: 1px solid color-mix(in srgb, currentColor 22%, var(--tn-paper, #fff));
+.tn-table :is(th, td) { padding: 2px 6px; height: var(--tn-floor, 24px); box-sizing: border-box; border: 1px solid color-mix(in srgb, currentColor 22%, var(--tn-paper, #fff));
   overflow: hidden; white-space: nowrap; text-overflow: ellipsis; text-align: left; font-weight: inherit; }
 .tn-table.no-grid :is(th, td) { border-color: transparent; }
 /* A fejléc háttere a soron, nem a cellákon, és nem áttetsző, hanem a felülettel kevert (--tn-paper) szín: az áttetsző háttér a
@@ -2484,19 +2483,26 @@ dialog.panel:not(.table-dialog) > .panel-head { margin-bottom: 12px; }
 .tn-table-scroll.own-scroll { overflow: hidden; }
 .tn-table-scroll.own-scroll.bar-y { border-right: 11px solid transparent; }
 .tn-table-scroll.own-scroll.bar-x { border-bottom: 11px solid transparent; }
-/* „Tartalom a dobozhoz” (editor.js renderTableFit, Rendering.swift fileBox): a táblázat CSS-transzformmal kicsinyedik
-   (.html-part.table-fit); itt skálázatlanul rendeződik. Szerkesztéskor a sorszámok és az oszlopbetűk 4 px-re a táblázattól. */
-.table-fit-body { box-sizing: border-box; width: max-content; font-family: system-ui, sans-serif; line-height: 1.4; pointer-events: auto; }
-.table-fit-body:not(.table-editing) .table-fit-note { overflow: clip; }
 /* Munkafüzet fülsora a doboz alján (editor.js renderSheetTabs, StaticBoxes.swift sheetTabsSVG; docs/munkalapok-plan.md):
    egy munkalapnál nincs. A mérete a doboz betűméretével arányos (`--u` = betűméret / 13: 26 × u magas, 12 × u-s felirat),
    a vonalak képpontosak. A fülek kerete az alaprács: 1 px, a rács színe (csak az aktívé látszik); az első fül a táblázat
    bal szélénél kezdődik, a bal vonala a rács bal szélső vonalának folytatása. Sok fülnél vízszintesen görgethető
    (görgetősáv nélkül, kerékkel). A nyugalmi kép ugyanígy rajzolja: a módváltás nem mozdítja a füleket. */
-.sheet-tabs { --u: 1; flex: none; box-sizing: border-box; display: flex; align-items: flex-start; gap: calc(2px * var(--u)); padding: 0; overflow: hidden; overflow-x: auto;
-  scrollbar-width: none; border-top: 1px solid color-mix(in srgb, currentColor 22%, var(--tn-paper, #fff));
+.sheet-tabs-wrap { --u: 1; flex: none; position: relative; box-sizing: border-box; border-top: 1px solid color-mix(in srgb, currentColor 22%, var(--tn-paper, #fff));
   background: color-mix(in srgb, currentColor 6%, var(--tn-paper, #fff)); font: calc(12px * var(--u))/1 system-ui, sans-serif; pointer-events: auto;
   letter-spacing: var(--ls, normal); font-variation-settings: var(--opsz, normal); }
+.sheet-tabs { box-sizing: border-box; height: 100%; display: flex; align-items: flex-start; gap: calc(2px * var(--u)); padding: 0; overflow: hidden; overflow-x: auto;
+  scrollbar-width: none; }
+/* Sok fülnél a jobb végén két nyíl (36 × u), a fülsor hátterén, bal oldalt a rács vonalával. */
+.sheet-tab-arrows { position: absolute; top: 0; right: 0; bottom: 0; display: flex; background: color-mix(in srgb, currentColor 6%, var(--tn-paper, #fff));
+  border-left: 1px solid color-mix(in srgb, currentColor 22%, var(--tn-paper, #fff)); }
+.sheet-tab-arrow { display: block; width: calc(18px * var(--u)); height: 100%; margin: 0; padding: 0; border: 0; background: transparent; color: inherit; opacity: .75; cursor: pointer; }
+.sheet-tab-arrow:hover { opacity: 1; background: color-mix(in srgb, currentColor 8%, transparent); }
+.sheet-tab-arrow svg { display: block; }
+/* Fül húzása: a húzott fül halványabb, a cél előtt / mögött jelölő vonal. */
+.sheet-tab.dragged { opacity: .45; }
+.sheet-tab.drop-before { box-shadow: inset 2px 0 0 var(--accent, #3e63dd); }
+.sheet-tab.drop-after { box-shadow: inset -2px 0 0 var(--accent, #3e63dd); }
 .sheet-tabs::-webkit-scrollbar { display: none; }
 .sheet-tab, .sheet-tab-add, .sheet-tab-input { flex: none; box-sizing: border-box; height: calc(21px * var(--u)); margin: 0; padding: 0 calc(10px * var(--u));
   border: 1px solid transparent; border-top: 0; border-radius: 0 0 calc(5px * var(--u)) calc(5px * var(--u)); background: transparent;
@@ -2507,31 +2513,6 @@ dialog.panel:not(.table-dialog) > .panel-head { margin-bottom: 12px; }
 .sheet-tab-add { display: grid; place-items: center; padding: 0 calc(6px * var(--u)); }
 .sheet-tab-add .ui-icon { width: calc(13px * var(--u)); height: calc(13px * var(--u)); }
 .sheet-tab-input { width: calc(120px * var(--u)); opacity: 1; cursor: text; background: var(--tn-paper, #fff); border-color: currentColor; outline: none; }
-.table-fit-note > .sheet-tabs { width: 100%; }
-/* A fejlécsávok és a képletsor nem kicsinyednek a táblázattal: a `--tn-inv` (editor.js renderTableFit: 1 / illesztési
-   arány) visszanagyítja őket, így a képernyőn akkorák, mint a skálázatlan táblázat szerkesztésekor (a doboz margóján túl
-   is nyúlhatnak). Az oszlopfejlécek szélessége és a sorfejlécek magassága a táblázaté marad. */
-.table-fit-note .tn-table-editor { --tn-out-left: calc(36px * var(--tn-inv, 1)); --tn-out-top: calc(56px * var(--tn-inv, 1)); --tn-grow: calc(20px * var(--tn-inv, 1)); }
-.table-fit-note .tn-table-editor > .tn-grid { grid-template: calc(24px * var(--tn-inv, 1)) minmax(0, 1fr) var(--tn-grow) / calc(36px * var(--tn-inv, 1)) minmax(0, 1fr) var(--tn-grow); }
-.table-fit-note .tn-table-editor > .tn-formula-bar { margin-bottom: calc(4px * var(--tn-inv, 1)); }
-.table-fit-note .tn-grow { font-size: calc(11px * var(--tn-inv, 1)); border-width: calc(1px * var(--tn-inv, 1)); }
-.table-fit-note .tn-grow-col { border-left-width: 0; border-radius: 0 calc(5px * var(--tn-inv, 1)) calc(5px * var(--tn-inv, 1)) 0; }
-.table-fit-note .tn-grow-row { border-top-width: 0; border-radius: 0 0 calc(5px * var(--tn-inv, 1)) calc(5px * var(--tn-inv, 1)); }
-.table-fit-note .tn-grid > .tn-corner { width: calc(36px * var(--tn-inv, 1)); height: calc(24px * var(--tn-inv, 1)); }
-.table-fit-note .tn-col-inner { height: calc(22px * var(--tn-inv, 1)); }
-.table-fit-note .tn-table.tn-editing :is(.tn-colhead th, .tn-rowhead) { font-size: calc(11px * var(--tn-inv, 1)); }
-/* A sorszám a sorában marad: a betűje legfeljebb 14 egység (a sor legalább 24), belső margó nélkül. A visszanagyított 11 px kis
-   nagyításon magasabb volt a sornál, és a sorszámsáv sorai elcsúsztak a rács soraitól (2026-12-18). */
-.table-fit-note .tn-table.tn-editing .tn-rowhead { font-size: min(calc(11px * var(--tn-inv, 1)), 14px); line-height: 1; padding: 0; }
-.table-fit-note .tn-formula-bar { gap: calc(4px * var(--tn-inv, 1)); padding: calc(3px * var(--tn-inv, 1)) calc(4px * var(--tn-inv, 1)); border-bottom-width: calc(1px * var(--tn-inv, 1)); }
-/* A képletsor magassága is visszanagyodik (a felső kinyúlás 28 px-e): különben a táblázat szerkesztésre nyitva lejjebb állt. */
-.table-fit-note .tn-table-editor > .tn-formula-bar { height: calc(28px * var(--tn-inv, 1)); border-width: calc(1px * var(--tn-inv, 1)); border-radius: calc(6px * var(--tn-inv, 1)); }
-.table-fit-note :is(.tn-name, .tn-formula) { padding: calc(2px * var(--tn-inv, 1)) calc(5px * var(--tn-inv, 1)); border-width: calc(1px * var(--tn-inv, 1)); border-radius: calc(4px * var(--tn-inv, 1)); font-size: calc(12px * var(--tn-inv, 1)); }
-.table-fit-note .tn-name { min-width: calc(46px * var(--tn-inv, 1)); }
-.table-fit-note :is(.tn-fx, .tn-problem) { font-size: calc(12px * var(--tn-inv, 1)); }
-.table-fit-note .tn-table-scroll { padding: 0; overflow: clip; border-radius: 0; }
-.table-fit-note .tn-colstrip { padding-left: 0; }
-.table-fit-note .tn-rowstrip { padding-top: 0; }
 
 /* ===== Tartalom-animációk a szerkesztőben (doboz: node.animation; vonal: edge.animated) =====
    CSS-animáció 20 lépés/mp-re korlátozva (steps, minden szakasz 50 ms egész többszöröse), a szerkesztő a közös idővonal
@@ -3071,7 +3052,7 @@ body:has(> .site-footer) > * { flex-shrink: 0; }
 /* Táblázat, CSV: a tartalom a betű képernyőn látszó mérete szerint tűnik el (editor.js farGrid, `data-grid-far`), nem a
    lap részletességi szintjével; helyette belső keret, táblázatikon és a fájlnév (renderGridFar). */
 .grid-far { display: none; }
-.node-html[data-grid-far]:not(.own-selected) :is(.node-rest, .node-rest-handover, .node-note, .note-bars, .table-fit) { display: none; }
+.node-html[data-grid-far]:not(.own-selected) :is(.node-rest, .node-rest-handover, .node-note, .note-bars) { display: none; }
 .node-html[data-grid-far]:not(.own-selected) .grid-far { display: flex; flex: 1; min-height: 0; box-sizing: border-box; }
 .grid-far-frame { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; box-sizing: border-box;
   border: solid color-mix(in srgb, currentColor 45%, transparent); overflow: hidden; }

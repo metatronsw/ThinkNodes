@@ -169,6 +169,7 @@ export const commands = [
     args: [{word: "új", value: "add", summary: "új, üres munkalap a mutatott után"}, {word: "másolat", value: "duplicate", summary: "a mutatott munkalap másolata"},
       {word: "törlés", value: "delete", summary: "a mutatott munkalap törlése"}, {word: "balra", value: "left", summary: "a mutatott munkalap eggyel balra"},
       {word: "jobbra", value: "right", summary: "a mutatott munkalap eggyel jobbra"}, {word: "átnevezés", value: "rename", summary: "a mutatott munkalap átnevezése a fülön"}]},
+  {name: "szerkeszthető", symbol: "table-grid", edits: true, summary: "Szerkeszthető táblázat a kijelölt, csak nézhető Excel-munkafüzetből (a munkafüzet és a doboza marad)"},
   {name: "grafikon", symbol: "chart", edits: true, mcp: ["add_chart"], summary: "Grafikon a kijelölt táblázatból",
     args: [["bar", "oszlop"], ["line", "vonal"], ["pie", "kör"], ["scatter", "pont"]].map(([value, word]) => ({word, value, summary: word + "diagram"}))},
   {name: "konténer", symbol: "structure", edits: true, mcp: ["add_structure"], summary: "Doboz-konténer a kijelölt .json / .yaml fájlból",

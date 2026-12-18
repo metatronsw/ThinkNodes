@@ -1003,52 +1003,23 @@ func polygonBoxesRoundTrip(shape: Shape, corners: Int, borderX: String) throws {
     #expect(!boardSVG(plain, fileText: text).contains("<style>"))
 }
 
-/// „Tartalom a dobozhoz” táblázat: saját, SVG-vel skálázott foreignObject (torzítás nélkül), a jegyzet üres; a beállítás
-/// mentés után is megmarad.
-@Test func contentFitTableIsScaledAsAWhole() throws {
+/// A régi „Tartalom a dobozhoz” beállítás (contentFit, 2026-12-19-én kivezetve) olvasáskor elmarad, a táblázat a saját méretén
+/// rajzolódik.
+@Test func legacyContentFitIsIgnored() throws {
+    let json = #"{"schemaVersion":3,"revision":1,"title":"T","nodes":[{"id":"tb","type":"table","text":"","pos":{"x":0,"y":0},"w":420,"h":260,"contentFit":true,"file":{"asset":"file-tb","filename":"t.table"}}],"edges":[]}"#
+    let sheet = try JSONDecoder().decode(Worksheet.self, from: Data(json.utf8))
+    let encoded = String(decoding: try JSONEncoder().encode(sheet), as: UTF8.self)
+    #expect(sheet.nodes.count == 1 && !encoded.contains("contentFit"))
     let text = #"{"format":"thinknodes-table","id":"tbl-fit","sheets":[{"cells":{},"grid":true,"id":"sh-1","name":"Munka1","size":{"cols":5,"rows":20}}],"styles":[{}],"version":2}"#
-    var node = Idea(id: "tb", type: "table", file: CanvasFile(asset: "file-tb", filename: "t.table"), position: Point(x: 0, y: 0))
-    node.width = 420
-    node.height = 260
-    node.contentFit = true
-    let saved = try JSONDecoder().decode(Worksheet.self, from: JSONEncoder().encode(Worksheet(title: "Táblázat", nodes: [node])))
-    #expect(saved.nodes[0].contentFit == true)
-    let svg = boardSVG(saved, fileText: { _ in text })
-    // Margó nélkül, a doboz bal felső sarkából (2026-12-08): 20 sor × 24 px + 1 = 481 magas; 260 / 481 = 0,5405 (a
-    // szélesség: 420 / 401 = 1,047 – a kisebb számít).
-    #expect(svg.contains(#"<g class="table-fit" transform="translate(-210 -130) scale(0.541)">"#))
-    // Legfeljebb 2%-os aránykülönbség (pl. kerekítés, más által módosított tábla): a tábla mindkét irányban a dobozra feszül.
-    var near = saved.nodes[0]
-    near.width = 401; near.height = 485
-    let stretched = boardSVG(Worksheet(title: "Táblázat", nodes: [near]), fileText: { _ in text })
-    #expect(stretched.contains(#"scale(1 1.008)"#) || stretched.contains(#"scale(1.000 1.008)"#))
-    // A tábla mérete a vágásban: 5 × 80 + 1 széles, 481 magas.
-    #expect(svg.contains(#"<rect width="401" height="481"/>"#))
-    node.contentFit = nil
-    #expect(!boardSVG(Worksheet(title: "Táblázat", nodes: [node]), fileText: { _ in text }).contains("table-fit"))
+    #expect(!boardSVG(sheet, fileText: { _ in text }).contains("table-fit"))
 }
 
-/// „Tartalom a dobozhoz” CSV: a szerkesztő táblázatdokumentuma (editor.js csvDocument, Rendering.swift csvGridDocument)
-/// skálázva. A sorok a szerkesztőével egyeznek (table-csv.js parseCSVRows: a záró üres sor is sor), az oszlopszélesség a
-/// leghosszabb mező 13 px-es szélessége + 20 (48 és 420 között).
-@Test func contentFitCSVUsesTheEditorTable() throws {
+/// A CSV a szerkesztő soraival (table-csv.js parseCSVRows: a záró üres sor is sor).
+@Test func csvEditorRowsMatchTheEditor() {
     #expect(csvEditorRows("név,érték\nalma,1\nkörte,22\n\n", separator: ",") == [["név", "érték"], ["alma", "1"], ["körte", "22"], [""]])
     #expect(csvEditorRows("a,\"b,\"\"c\"\"\"\r\n1,2", separator: ",") == [["a", "b,\"c\""], ["1", "2"]])
     #expect(csvEditorRows("\"\",x\n", separator: ",") == [["", "x"]])
     #expect(csvEditorRows("a;b\r\n\r\n", separator: ";") == [["a", "b"], [""]])
-    let text = "név,érték\nalma,1\nkörte,22\n\n"
-    var node = Idea(id: "cv", type: "csv", file: CanvasFile(asset: "file-cv", filename: "adat.csv"), position: Point(x: 0, y: 0))
-    node.width = 300
-    node.height = 200
-    node.contentFit = true
-    let svg = boardSVG(Worksheet(title: "CSV", nodes: [node]), fileText: { _ in text })
-    // 4 sor × 24 + 1 = 97 magas; 2 × 65 + 1 = 131 széles (5 egyenközű betű a 16-os doboz 0,9-es betűjével:
-    // 5 × 14,4 × 0,618 + 20, felfelé kerekítve); 200 / 97 = 2,062 (a szélesség: 300 / 131 = 2,29).
-    #expect(svg.contains(#"<rect width="131" height="97"/>"#))
-    #expect(svg.contains(#"scale(2.062)"#) && svg.contains(">körte</text>"))
-    node.contentFit = nil
-    let plain = boardSVG(Worksheet(title: "CSV", nodes: [node]), fileText: { _ in text })
-    #expect(!plain.contains("table-fit") && plain.contains(">körte</text>"))
 }
 
 /// A kis CSV (legfeljebb 300 adatsor) olvasó nézete a szerver képén a szerkesztő rácsa (csvGridDocument; 2026-12-08):
@@ -1121,7 +1092,6 @@ func polygonBoxesRoundTrip(shape: Shape, corners: Int, borderX: String) throws {
         Idea(id: "audio", type: "audio", file: CanvasFile(asset: "hang.mp3", filename: "hang.mp3"), position: Point(x: 0, y: 600)),
         Idea(id: "doc", type: "document", file: CanvasFile(asset: "leiras.pdf", filename: "leiras.pdf"), position: Point(x: 300, y: 600)),
     ]
-    nodes[6].contentFit = true
     nodes[0].text += "\n\n[link](https://example.com)"
     let table = #"{"format":"thinknodes-table","id":"tbl-xml","sheets":[{"cells":{"A1":{"v":"<b>&</b>"},"B2":{"v":1500}},"grid":true,"id":"sh-1","name":"Munka1","size":{"cols":3,"rows":4}}],"styles":[{}],"version":2}"#
     let texts = ["md": "# Cím\nsor<br>\n\n- a\n- b\n\n---\n\n&nbsp; <i>x</i>", "txt": "a < b & c", "code": "if (a < b) { x = \"&\"; }",

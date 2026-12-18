@@ -49,7 +49,14 @@ const columnWidth = (doc, c) => Math.max(leastColumnWidth, Math.min(doc.cols?.[c
 // a tört sormagasság a rácsvonalat és a szöveget soronként más képpontra tette, a tartalomhoz nőtt sor pedig üres
 // táblázatnál (24 px) és kitöltöttnél (nagy betűvel több) más volt. A sor legalább 24 px (app.css .tn-table td `height`:
 // a böngésző ennél alacsonyabbra nem rajzolja; a 12 px-es alsó korláttal a doboz a rácsnál kisebb lett, 2026-12-18).
-export const rowHeight = (doc, r, least = 0) => Math.max(least && least + borderExtra(doc, r), Math.max(defaultRowHeight, Math.min(doc.rows?.[String(r + 1)]?.h ?? defaultRowHeight, 2000)));
+// `floor`: a beállított sormagasság alsó korlátja (rowFloor; a beállítatlan sor mindig 24 px).
+export const rowHeight = (doc, r, least = 0, floor = defaultRowHeight) => Math.max(least && least + borderExtra(doc, r), Math.max(floor, Math.min(doc.rows?.[String(r + 1)]?.h ?? defaultRowHeight, 2000)));
+// A beállított sormagasság alsó korlátja a betűméret szerint: 13-as betűtől 24 px, kisebb betűnél arányosan kevesebb (de
+// legalább a szöveg magassága) – az arányos kicsinyítés (Alt + sarok) így a sorokat is kicsinyíti (2026-12-19;
+// StaticBoxes.swift tableGrid ugyanígy).
+export const rowFloor = fontSize => fontSize && fontSize < 13 ? Math.max(leastRowHeight(fontSize), Math.round(defaultRowHeight * fontSize / 13)) : defaultRowHeight;
+// A cella CSS-magassága (app.css .tn-table td: var(--tn-floor)) a sor alsó korlátja.
+const floorStyle = fontSize => rowFloor(fontSize) === defaultRowHeight ? null : {"--tn-floor": rowFloor(fontSize) + "px"};
 // Saját cellakeret vastagsága (borderCSS; nincs: 0).
 const lineWidth = line => !(line?.w > 0) ? 0 : line.style === "double" ? 3 : Math.min(Math.max(line.w, 1), 3);
 // A cella felső és alsó vonalának vastagsága az összevont keretben: a cella saját és a szomszéd sor cellájának kerete
@@ -91,9 +98,9 @@ export function usedExtent(doc, axis) {
 export const leastRowHeight = fontSize => fontSize ? Math.ceil(fontSize * .9 * 1.3 + 5 - 1e-6) : 0;
 // A táblázat teljes magassága (legfeljebb `maxRows` sor); a „Tartalom a dobozhoz” skálájához (editor.js tableFitZoom).
 export function tableHeight(doc, maxRows = Infinity, fontSize = 0) {
-  const least = leastRowHeight(fontSize);
+  const least = leastRowHeight(fontSize), floor = rowFloor(fontSize);
   let height = 0;
-  for (let r = 0; r < Math.min(doc.size.rows, maxRows); r++) height += rowHeight(doc, r, least);
+  for (let r = 0; r < Math.min(doc.size.rows, maxRows); r++) height += rowHeight(doc, r, least, floor);
   return height;
 }
 
@@ -113,7 +120,7 @@ function colgroup(h, doc, withHeader) {
   return h("colgroup", cols);
 }
 
-const rowHeightOf = (doc, r, least) => rowHeight(doc, r, least);
+const rowHeightOf = (doc, r, least, floor) => rowHeight(doc, r, least, floor);
 
 // Más résztvevők cellakijelölése egy cellán (olvasó nézet): `marks` = [{color, range: {r0, c0, r1, c1, r, c, editing}}].
 // A kijelölt tartomány a résztvevő színével árnyalt, az aktív cella keretes; szerkesztés közben a keret szaggatott.
@@ -132,7 +139,8 @@ export function peerMark(marks, r, c) {
 // (renderTableEditor `spacer`) – a nagy CSV olvasó nézete (editor.js renderGridWindow, 2026-12-18), így a szerkesztésbe lépve
 // semmi sem mozdul. A fejlécsorok mindig kirajzolódnak.
 export function renderTable(h, doc, {maxRows = previewRows, marks = null, fontSize = 0, range = null} = {}) {
-  const rows = Math.min(doc.size.rows, maxRows), headerRows = Math.min(doc.header?.rows ?? 0, rows), least = leastRowHeight(fontSize);
+  const rows = Math.min(doc.size.rows, maxRows), headerRows = Math.min(doc.header?.rows ?? 0, rows), least = leastRowHeight(fontSize), floor = rowFloor(fontSize);
+  const rowHeight = (doc, r, least) => rowHeightOf(doc, r, least, floor);
   const from = range ? clamp(range.first, headerRows, rows) : headerRows, to = range ? clamp(range.last, from, rows) : rows;
   let above = 0, below = 0;
   if (range) { for (let r = headerRows; r < from; r++) above += rowHeight(doc, r, least); for (let r = to; r < rows; r++) below += rowHeight(doc, r, least); }
@@ -145,7 +153,7 @@ export function renderTable(h, doc, {maxRows = previewRows, marks = null, fontSi
         display(cell?.v, style.fmt));
     }));
   return h("div", {class: "tn-table-wrap"}, [
-    h("table", {class: ["tn-table", {"no-grid": doc.grid === false}], style: {width: tableWidth(doc) + "px"}}, [
+    h("table", {class: ["tn-table", {"no-grid": doc.grid === false}], style: {width: tableWidth(doc) + "px", ...floorStyle(fontSize)}}, [
       colgroup(h, doc, false),
       headerRows ? h("thead", Array.from({length: headerRows}, (_, r) => row(r, "th"))) : null,
       h("tbody", [...spacer("top", above), ...Array.from({length: Math.max(0, to - from)}, (_, i) => row(from + i, "td")), ...spacer("bottom", below)]),
@@ -249,16 +257,19 @@ export function tableToolbar(h, edit, {compact = false, icon = null} = {}) {
 const windowAbove = 480, windowBelow = 640, windowStep = 320;
 
 // `onScroll(el)`: a rács görgetésekor hívódik (a görgetési helyzet megosztásához).
-// `fontSize`: a doboz betűmérete (legkisebb sormagasság); `fitted`: „Tartalom a dobozhoz” (nincs görgetés); `wheel(event, el)`:
+// `fontSize`: a doboz betűmérete (legkisebb sormagasság); `wheel(event, el)`:
 // görgő a saját görgetésű rácson (a vászon nagyításával, editor.js); `grow(axis, phase)`: a sor / oszlop fogó húzása.
 // `contextMenu(event)`: jobb kattintás cellán, sor- vagy oszlopfejlécen (a kattintott cella / sor / oszlop kijelölődik, ha
 // nincs a kijelölésben), a cellás helyi menü megnyitása (editor.js cellMenu). A cellában szerkesztett szövegen a böngésző
 // saját szövegmenüje marad.
-export function renderTableEditor(h, edit, {onExit = () => {}, focusGrid = false, onScroll = null, fontSize = 0, fitted = false, wheel = null, grow = null, contextMenu = null} = {}) {
-  const doc = edit.doc, sel = edit.sel, draft = edit.draft, least = leastRowHeight(fontSize), own = ownScroll && !fitted;
-  const narrowest = narrowestColumn(fontSize || 13), leastCell = leastRowHeight(13);
-  const rowHeight = (doc, r) => rowHeightOf(doc, r, least);
-  const highlighted = referencedRanges(draft, doc);
+export function renderTableEditor(h, edit, {onExit = () => {}, focusGrid = false, onScroll = null, fontSize = 0, wheel = null, grow = null, contextMenu = null} = {}) {
+  const doc = edit.doc, sel = edit.sel, draft = edit.draft, least = leastRowHeight(fontSize), own = ownScroll;
+  const narrowest = narrowestColumn(fontSize || 13);
+  const floor = rowFloor(fontSize), rowHeight = (doc, r) => rowHeightOf(doc, r, least, floor);
+  // Képletírás közben másik munkalapon (TableEditor.formulaHome): a vázlat a képletsorban áll, a kattintott cella
+  // munkalap-előtagos hivatkozás lesz; a név mezőben a kiinduló cella.
+  const home = edit.formulaHome, away = !!home && home.doc !== doc;
+  const highlighted = away ? [] : referencedRanges(draft, doc);
   const inRange = (range, r, c) => r >= range.r0 && r <= range.r1 && c >= range.c0 && c <= range.c1;
   edit.scrollTop ??= 0; edit.viewport ??= 400;
 
@@ -330,7 +341,7 @@ export function renderTableEditor(h, edit, {onExit = () => {}, focusGrid = false
     const move = e => {
       if (e.pointerId !== pointer) return;
       const size = start + ((row ? e.clientY : e.clientX) - from) / scale;
-      if (row) edit.setRowHeight(index, size, {record: false, min: least || leastCell});
+      if (row) edit.setRowHeight(index, size, {record: false, min: floor});
       else edit.setColumnWidth(index, size, {record: false, min: narrowest});
       grow?.(axis, "move");
     };
@@ -409,7 +420,7 @@ export function renderTableEditor(h, edit, {onExit = () => {}, focusGrid = false
         style: cellStyle(style), title: cell?.fx ? "Rögzített érték (az eredeti képlet: " + cell.fx + ")" : undefined,
         onPointerdown: e => pressCell(e, r, c), onPointerenter: e => enterCell(e, r, c), onContextmenu: e => openMenu(e, r, c),
         onDblclick: e => { e.stopPropagation(); edit.select(r, c); edit.startDraft(); },
-      }, isActive && draft != null ? [cellInput(r)] : display(cell?.v, style.fmt)));
+      }, isActive && draft != null && !away ? [cellInput(r)] : display(cell?.v, style.fmt)));
     }
     // A fejlécsor háttere a soron (app.css .tn-table thead tr), mint az olvasó nézetben.
     const head = r < (doc.header?.rows ?? 0) ? {class: "header"} : null;
@@ -458,23 +469,24 @@ export function renderTableEditor(h, edit, {onExit = () => {}, focusGrid = false
       onInput: e => { const text = e.target.value; e.target.value = ""; if (text && edit.draft == null) edit.startDraft(text); },
       onPointerdown: stop}),
     h("div", {class: "tn-formula-bar"}, [
-      h("span", {class: "tn-name"}, edit.activeName),
+      h("span", {class: "tn-name"}, away ? home.doc.name + "!" + cellName(home.active.r, home.active.c) : edit.activeName),
       edit.plain ? null : h("span", {class: "tn-fx"}, "fx"),
       lineField(h, {class: "tn-formula", spellcheck: false, "aria-label": edit.plain ? "Cella tartalma" : "Képletsor", value: draft ?? edit.rawText(edit.activeName),
         onFocus: () => { if (edit.draft == null) edit.startDraft(); },
-        onVnodeUpdated: placeCaret,
+        onVnodeMounted: ({el}) => { if (away) el.focus({preventScroll: true}); },
+        onVnodeUpdated: vnode => { if (away && vnode.el.ownerDocument.activeElement !== vnode.el) vnode.el.focus({preventScroll: true}); placeCaret(vnode); },
         onInput: e => edit.setDraft(e.target.value), onPointerdown: stop}),
     ]),
     edit.problem ? h("p", {class: "tn-problem", role: "alert"}, edit.problem) : null,
     h("div", {class: "tn-grid"}, [
       h("div", {class: "tn-corner", title: "Minden cella kijelölése", onPointerdown: selectAll}),
       h("div", {class: "tn-colstrip"}, [h("div", {style: {width: tableWidth(doc) + headSlack + "px"}}, [
-        h("table", {class: ["tn-table", "tn-editing", {"no-grid": doc.grid === false}], style: {width: tableWidth(doc) + "px"}}, [
+        h("table", {class: ["tn-table", "tn-editing", {"no-grid": doc.grid === false}], style: {width: tableWidth(doc) + "px", ...floorStyle(fontSize)}}, [
           colgroup(h, doc, false), h("thead", [headerRow])]),
       ])]),
       growHandle(h, edit, "col", grow, least),
       h("div", {class: "tn-rowstrip"}, [
-        h("table", {class: ["tn-table", "tn-editing", {"no-grid": doc.grid === false}], style: {width: rowHeadWidth + "px"}}, [h("tbody", headRows)]),
+        h("table", {class: ["tn-table", "tn-editing", {"no-grid": doc.grid === false}], style: {width: rowHeadWidth + "px", ...floorStyle(fontSize)}}, [h("tbody", headRows)]),
       ]),
       growHandle(h, edit, "row", grow, least),
       // A görgethető rács külön tartóban áll, pontosan a doboz belsejében. A görgetés és a sáv a sajátunk (own-scroll.js),
@@ -493,7 +505,7 @@ export function renderTableEditor(h, edit, {onExit = () => {}, focusGrid = false
           edit.viewport = el.clientHeight || 400;
           if (Math.abs(el.scrollTop - edit.scrollTop) > windowStep) { edit.scrollTop = el.scrollTop; edit.touch(); }
         }}, [
-        h("table", {class: ["tn-table", "tn-editing", {"no-grid": doc.grid === false}], style: {width: tableWidth(doc) + "px"}}, [
+        h("table", {class: ["tn-table", "tn-editing", {"no-grid": doc.grid === false}], style: {width: tableWidth(doc) + "px", ...floorStyle(fontSize)}}, [
           colgroup(h, doc, false),
           h("tbody", bodyRows),
         ]),

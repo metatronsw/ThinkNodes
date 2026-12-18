@@ -3,34 +3,28 @@ Jelölés – minden tétel ezzel kezdődik:
 - AI által megoldható vagy ellenőrizhető
 * mindenképpen megbeszélendő (döntés, igény, terv)
 
-# Táblázatfüggvények (`excel` ág, `server/docs/numbers-functions.csv`, 2026-12-18)
-- TODAY, NOW, DATE: változó érték (újraszámolás megnyitáskor, a nyugalmi képen a mentés napja), az eredmény kapjon dátumformátumot.
-- Tömb eredmény (kiömlés több cellába): FILTER, UNIQUE, SORT, SEQUENCE, TRANSPOSE; utána INDEX / XLOOKUP sort vagy oszlopot is adhat.
-- A numbers-functions.csv következő tételei sorrendben (TEXTJOIN, SUBSTITUTE, SUMPRODUCT, IFS, MEDIAN, WEEKDAY, …).
-- Böngészőben kipróbálni az új függvényeket (képletírás, automatikus zárójel a függvénynév után).
+# Táblázatfüggvények (`server/docs/numbers-functions.csv`)
+- Tömb eredmény (kiömlés több cellába): FILTER, UNIQUE, SORT, SORTBY, SEQUENCE, TRANSPOSE; utána INDEX / XLOOKUP sort vagy oszlopot is adhat (új alap a motorban, a szerkesztőben és a nyugalmi képen).
+- A numbers-functions.csv további tételei sorrendben (SUBTOTAL, DATEDIF, NETWORKDAYS, WORKDAY, PMT, PROPER, WEEKNUM, …); HYPERLINK, OFFSET, INDIRECT külön terv.
+- A TODAY / NOW csak teljes újraszámoláskor frissül (megnyitás, mentés); a nyugalmi képen a mentés pillanata.
+- Böngészőben kipróbálni az új függvényeket (képletírás, automatikus dátumformátum).
 * A SUMIF / AVERAGEIF kisebb összegzendő tartománya nem nyúlik túl a megadotton (Excel kinyújtja): maradjon így, vagy a függőségkövetés is kövesse.
 
-# Arányos nagyítás Alt + sarokhúzással (2026-12-19, a táblázat „Tartalom a dobozhoz” kapcsolója helyett)
-* Táblázaton kész (`editor.js` scalesContent / finishContentScale): kipróbálás után kiterjeszteni a sima dobozra, CSV-re, szöveg- és kódfájlra, Markdownra, xlsx-re; a CSV és az xlsx „Tartalom a dobozhoz” kapcsolója még megvan.
-* Kicsinyítésnél (Alt + sarok) a sor 24 px alá nem mehet (a böngésző sem rajzolja kisebbre): kis betűnél a tábla elengedés után magasabb lesz, mint húzás közben látszott. Megoldás lehet a betűmérethez igazodó legkisebb sormagasság.
-* Eltérő méretű munkalapok egy dobozban: most a doboz marad, a kisebb munkalap mellett üres hely látszik, sima átméretezésnél a mutatott munkalap mérete a felső korlát (ötletek a 2026-12-19-i válaszban).
-- A régi „Tartalom a dobozhoz” táblázatok (contentFit) Alt + sarokkal alakulnak át; sima átméretezésnél a régi viselkedés marad – később a contentFit teljes kivezetése (szerkesztő, StaticBoxes, MCP).
+# Arányos nagyítás Alt + sarokhúzással (2026-12-19)
+* Félretéve (2026-12-19): eltérő méretű munkalapok egy dobozban: most a doboz marad, a kisebb munkalap mellett üres hely látszik, sima átméretezésnél a mutatott munkalap mérete a felső korlát (ötletek a 2026-12-19-i válaszban).
+- A többi doboztípus (kép, hang, weboldal, grafikon, link-előnézet) Alt + sarokkal még sima átméretezés: kell-e nekik arányos nagyítás.
+- Régi, illesztett („Tartalom a dobozhoz”) dobozok: a beállítás megszűnt, a doboz a tartalma saját méretén látszik (görgethető); élesben ellenőrizni, hány ilyen doboz van.
 
-# Munkafüzet munkalapokkal (`server/docs/munkalapok-plan.md`, `munkalapok` ág, 2026-12-18)
-- WebKit-próba (fej nélküli WebKit 18: `~/X-Code/RunTime/WebKit`, Playwright 1.48 – macOS 13-ra az utolsó): a fülsor és az Alt-os átméretezés (Tests/Perf/zz-tabla-fulek.mjs mintájára).
-- Böngészőben kipróbálni (próbalap: `test/munkalapok`): fülsor (váltás, „+”, átnevezés, helyi menü, visszavonás), illesztett táblázat fülekkel, grafikon munkalapválasztója, xlsx feltöltés mindhárom választással, teljes munkafüzet cseréje, xlsx letöltés.
-* Nem kijelölt táblázat fülére kattintva az első kattintás csak kijelöl (a nyugalmi kép nem kattintható), a váltás a második kattintásra jön: váltson-e rögtön.
-- Képlet írásakor fülre kattintva hivatkozás a másik munkalapra.
-- Fülek húzással rendezése; nyilak sok fülnél (most kerékkel görgethető).
-- A többi résztvevő cellajelölése munkalap szerint (most minden munkalapon látszik).
+# Munkafüzet munkalapokkal (`server/docs/munkalapok-plan.md`)
+- WebKit-próba (fej nélküli WebKit 18: `~/X-Code/RunTime/WebKit`, Playwright 1.48 – macOS 13-ra az utolsó): a fülsor, a nyilak, a fülhúzás és az Alt-os átméretezés (Tests/Perf/zz-tabla-fulek.mjs mintájára).
+- Böngészőben kipróbálni (próbalap: `test/munkalapok`): „+”, átnevezés, helyi menü, grafikon munkalapválasztója, xlsx feltöltés mindhárom választással, teljes munkafüzet cseréje, xlsx letöltés.
 + A letöltött .xlsx megnyitása valódi Excelben, Numbersben, LibreOffice-ban.
-* A régi `.tntable` fájlok az éles szerveren elvesznek (döntés: nincs átalakító) – beolvasztás és release előtt még egyszer jelezni.
+* A régi `.tntable` fájlok az éles szerveren elvesznek (döntés: nincs átalakító) – release előtt még egyszer jelezni.
 
-# Excel-import (`server/docs/xlsx-import-plan.md`, 2026-12-18)
-- Böngészőben kipróbálni: feltöltéskor a kérdés, mindhárom választás, a csak nézhető doboz görgetése / nagyítása / munkalapváltása, „Szerkeszthető táblázat készítése”.
-+ Valódi (Excelből, Numbersből, LibreOffice-ból mentett) munkafüzetekkel kipróbálni.
-- `/` parancs a „Szerkeszthető táblázat készítése” művelethez (commands.js).
-- Témaszínek és az indexelt színpaletta, egyesített cellák (a munkalapos formátummal együtt).
+# Excel-import (`server/docs/xlsx-import-plan.md`)
+- Böngészőben kipróbálni: feltöltéskor a kérdés, mindhárom választás, a csak nézhető doboz görgetése / nagyítása / munkalapváltása, `/szerkeszthető`.
++ Valódi (Excelből, Numbersből, LibreOffice-ból mentett) munkafüzetekkel kipróbálni, témaszínekkel.
+* Egyesített cellák: a táblázatmodellben nincs ilyen; a rajzolást (szerkesztő, nyugalmi kép), a szerkesztést, az MCP-t és az xlsx exportot is érinti – terv kell (most az importban a bal felső cella értéke marad).
 
 # Markdown csak a .md fájldobozban (2026-12-17)
 * A ThinkDemo, a Manual és a Test generált lapjainak dobozaiban Markdown-jelek vannak (`Tools/demo`), ezek most nyersen látszanak: a generátor és a lapok átírása (címsor külön, nagyobb betűs dobozba), vagy maradjanak így.

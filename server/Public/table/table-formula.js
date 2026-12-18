@@ -13,6 +13,11 @@ export const functions = new Set([
   "VLOOKUP", "HLOOKUP", "INDEX", "MATCH", "XLOOKUP",
   "LEFT", "RIGHT", "MID", "LEN", "TRIM", "UPPER", "LOWER",
   "YEAR", "MONTH", "DAY",
+  // 2026-12-19
+  "DATE", "TIME", "TODAY", "NOW", "WEEKDAY", "DAYS", "EDATE", "EOMONTH", "HOUR", "MINUTE", "SECOND",
+  "TEXTJOIN", "SUBSTITUTE", "FIND", "SEARCH", "VALUE", "REPLACE", "REPT", "EXACT",
+  "SUMPRODUCT", "MEDIAN", "STDEV", "PRODUCT", "COUNTBLANK", "SQRT", "POWER", "TRUNC", "CEILING", "FLOOR", "MROUND", "LARGE", "SMALL", "RANK",
+  "IFS", "SWITCH",
 ]);
 const errorCodes = ["#DIV/0!", "#REF!", "#VALUE!", "#NAME?", "#N/A", "#NUM!", "#CIRC!", "#NULL!"];
 

@@ -18,7 +18,7 @@ Sorszám;Név;Rövid leírás;Nehézség (0-10);Mi kell hozzá
 17;COUNTIFS;darabszám több feltétellel;0;megvan (excel ág, 2026-12-18)
 18;INDEX;a tartomány adott sorának és oszlopának cellája;0;megvan (excel ág, 2026-12-18)
 19;MATCH;az érték helye a tartományban;0;megvan (excel ág, 2026-12-18)
-20;TODAY;mai dátum;3;változó érték: újraszámolás megnyitáskor, dátumformátum az eredményre – közös, itt készül el
+20;TODAY;mai dátum;0;megvan (2026-12-19)
 21;XLOOKUP;rugalmas keresés bármely irányban;0;megvan (excel ág, 2026-12-18)
 22;AVERAGEIF;átlag feltétellel;0;megvan (excel ág, 2026-12-18)
 23;NOT;logikai tagadás;0;megvan (excel ág, 2026-12-18)
@@ -29,7 +29,7 @@ Sorszám;Név;Rövid leírás;Nehézség (0-10);Mi kell hozzá
 28;MONTH;a dátum hónapja (1–12);0;megvan (excel ág, 2026-12-18)
 29;YEAR;a dátum éve;0;megvan (excel ág, 2026-12-18)
 30;DAY;a dátum napja (1–31);0;megvan (excel ág, 2026-12-18)
-31;DATE;dátum évből, hónapból és napból;2;hónap- és napátvitel, dátumformátum az eredményre
+31;DATE;dátum évből, hónapból és napból;0;megvan (2026-12-19)
 32;LEFT;a szöveg első karakterei;0;megvan (excel ág, 2026-12-18)
 33;RIGHT;a szöveg utolsó karakterei;0;megvan (excel ág, 2026-12-18)
 34;MID;szövegrész adott helytől;0;megvan (excel ág, 2026-12-18)
@@ -37,61 +37,61 @@ Sorszám;Név;Rövid leírás;Nehézség (0-10);Mi kell hozzá
 36;TRIM;felesleges szóközök törlése;0;megvan (excel ág, 2026-12-18)
 37;SUBTOTAL;részösszeg választható művelettel (a szűrt sorokat kihagyja);3;műveletkód, a beágyazott részösszegek kihagyása
 38;ABS;abszolút érték;0;megvan (excel ág, 2026-12-18)
-39;NOW;mostani dátum és idő;1;változó érték (TODAY), idő az eredményben
+39;NOW;mostani dátum és idő;0;megvan (2026-12-19)
 40;CONCAT;szövegek összefűzése (tartományból is);0;megvan (excel ág, 2026-12-18)
-41;TEXTJOIN;szövegek összefűzése elválasztóval;2;üres cellák kihagyása, tartományok bejárása
-42;SUBSTITUTE;szövegrész cseréje másikra;2;
+41;TEXTJOIN;szövegek összefűzése elválasztóval;0;megvan (2026-12-19)
+42;SUBSTITUTE;szövegrész cseréje másikra;0;megvan (2026-12-19)
 43;UPPER;nagybetűssé alakítás;0;megvan (excel ág, 2026-12-18)
 44;LOWER;kisbetűssé alakítás;0;megvan (excel ág, 2026-12-18)
 45;INT;egészrész (lefelé kerekítés egészre);0;megvan (excel ág, 2026-12-18)
 46;MOD;osztási maradék;0;megvan (excel ág, 2026-12-18)
-47;SUMPRODUCT;tömbök elemenkénti szorzatainak összege;2;azonos méretű tartományok elemenként
-48;IFS;az első teljesülő feltételhez tartozó érték;1;
+47;SUMPRODUCT;tömbök elemenkénti szorzatainak összege;0;megvan (2026-12-19)
+48;IFS;az első teljesülő feltételhez tartozó érték;0;megvan (2026-12-19)
 49;AVERAGEIFS;átlag több feltétellel;0;megvan (excel ág, 2026-12-18)
 50;MAXIFS;legnagyobb érték feltétellel;0;megvan (excel ág, 2026-12-18)
 51;MINIFS;legkisebb érték feltétellel;0;megvan (excel ág, 2026-12-18)
-52;WEEKDAY;a hét napjának sorszáma;1;
-53;MEDIAN;medián (középső érték);1;
-54;COUNTBLANK;üres cellák száma;1;
+52;WEEKDAY;a hét napjának sorszáma;0;megvan (2026-12-19)
+53;MEDIAN;medián (középső érték);0;megvan (2026-12-19)
+54;COUNTBLANK;üres cellák száma;0;megvan (2026-12-19)
 55;ISERROR;hiba-e az érték;0;megvan (excel ág, 2026-12-18)
 56;ISTEXT;szöveg-e az érték;0;megvan (excel ág, 2026-12-18)
-57;VALUE;szöveg számmá alakítása;2;a meglévő számbeolvasóra épül
-58;FIND;szövegrész helye (kis- és nagybetű számít);1;
-59;SEARCH;szövegrész helye (kis- és nagybetű nem számít);2;helyettesítő karakterek
+57;VALUE;szöveg számmá alakítása;0;megvan (2026-12-19)
+58;FIND;szövegrész helye (kis- és nagybetű számít);0;megvan (2026-12-19)
+59;SEARCH;szövegrész helye (kis- és nagybetű nem számít);0;megvan (2026-12-19)
 60;HLOOKUP;keresés a tartomány első sorában;0;megvan (excel ág, 2026-12-18)
 61;LOOKUP;keresés rendezett tartományban;2;tartomány alakja, rendezett keresés
-62;EOMONTH;a hónap utolsó napja, hónapokkal eltolva;2;
-63;EDATE;dátum adott számú hónappal eltolva;2;
+62;EOMONTH;a hónap utolsó napja, hónapokkal eltolva;0;megvan (2026-12-19)
+63;EDATE;dátum adott számú hónappal eltolva;0;megvan (2026-12-19)
 64;DATEDIF;két dátum különbsége napban, hónapban vagy évben;2;
-65;DAYS;két dátum között eltelt napok száma;1;
-66;SWITCH;érték kiválasztása az első egyező eset szerint;1;
+65;DAYS;két dátum között eltelt napok száma;0;megvan (2026-12-19)
+66;SWITCH;érték kiválasztása az első egyező eset szerint;0;megvan (2026-12-19)
 67;HYPERLINK;kattintható hivatkozás;4;kattintható cella a szerkesztőben és a nyugalmi képen
 68;OFFSET;sorokkal és oszlopokkal eltolt hivatkozás;7;dinamikus hivatkozás: a függőségkövetés és a sor-oszlop beszúrás átírása nem látja
 69;INDIRECT;hivatkozás szövegből;7;hivatkozás szövegből: mint az OFFSET
 70;NETWORKDAYS;munkanapok száma két dátum között;3;ünnepnapok listája
 71;WORKDAY;dátum adott számú munkanap után;3;ünnepnapok listája
-72;RANK;az érték helyezése a listában;2;
-73;LARGE;a k-adik legnagyobb érték;1;
-74;SMALL;a k-adik legkisebb érték;1;
-75;SQRT;négyzetgyök;1;
-76;POWER;hatványozás;1;
-77;PRODUCT;szorzat;1;
-78;STDEV;szórás mintából;1;
+72;RANK;az érték helyezése a listában;0;megvan (2026-12-19)
+73;LARGE;a k-adik legnagyobb érték;0;megvan (2026-12-19)
+74;SMALL;a k-adik legkisebb érték;0;megvan (2026-12-19)
+75;SQRT;négyzetgyök;0;megvan (2026-12-19)
+76;POWER;hatványozás;0;megvan (2026-12-19)
+77;PRODUCT;szorzat;0;megvan (2026-12-19)
+78;STDEV;szórás mintából;0;megvan (2026-12-19)
 79;PMT;hitel vagy járadék időszakos részlete;2;
-80;TRUNC;tizedesjegyek levágása kerekítés nélkül;1;
-81;CEILING;felfelé kerekítés adott többszörösre;1;
-82;FLOOR;lefelé kerekítés adott többszörösre;1;
-83;MROUND;kerekítés a legközelebbi többszörösre;1;
+80;TRUNC;tizedesjegyek levágása kerekítés nélkül;0;megvan (2026-12-19)
+81;CEILING;felfelé kerekítés adott többszörösre;0;megvan (2026-12-19)
+82;FLOOR;lefelé kerekítés adott többszörösre;0;megvan (2026-12-19)
+83;MROUND;kerekítés a legközelebbi többszörösre;0;megvan (2026-12-19)
 84;PROPER;minden szó nagy kezdőbetűvel;2;szóhatár Unicode-szövegben
-85;REPLACE;karakterek cseréje adott helyen;1;
-86;REPT;szöveg ismétlése;1;
-87;EXACT;két szöveg pontosan egyezik-e (kis- és nagybetű is számít);1;
+85;REPLACE;karakterek cseréje adott helyen;0;megvan (2026-12-19)
+86;REPT;szöveg ismétlése;0;megvan (2026-12-19)
+87;EXACT;két szöveg pontosan egyezik-e (kis- és nagybetű is számít);0;megvan (2026-12-19)
 88;TRUE;az IGAZ érték;1;TRUE() zárójellel (az IGAZ érték már megvan)
 89;FALSE;a HAMIS érték;1;FALSE() zárójellel (a HAMIS érték már megvan)
-90;HOUR;az időpont órája;1;
-91;MINUTE;az időpont perce;1;
-92;SECOND;az időpont másodperce;1;
-93;TIME;időpont órából, percből és másodpercből;2;időformátum az eredményre
+90;HOUR;az időpont órája;0;megvan (2026-12-19)
+91;MINUTE;az időpont perce;0;megvan (2026-12-19)
+92;SECOND;az időpont másodperce;0;megvan (2026-12-19)
+93;TIME;időpont órából, percből és másodpercből;0;megvan (2026-12-19)
 94;DATEVALUE;dátumot jelentő szöveg dátummá alakítása;3;dátumszöveg beolvasása (a cellabeolvasó részben megvan)
 95;TIMEVALUE;időpontot jelentő szöveg időponttá alakítása;2;
 96;WEEKNUM;a hét sorszáma az évben;1;

@@ -14,6 +14,11 @@ extension TableEngine {
         "VLOOKUP", "HLOOKUP", "INDEX", "MATCH", "XLOOKUP",
         "LEFT", "RIGHT", "MID", "LEN", "TRIM", "UPPER", "LOWER",
         "YEAR", "MONTH", "DAY",
+        // 2026-12-19
+        "DATE", "TIME", "TODAY", "NOW", "WEEKDAY", "DAYS", "EDATE", "EOMONTH", "HOUR", "MINUTE", "SECOND",
+        "TEXTJOIN", "SUBSTITUTE", "FIND", "SEARCH", "VALUE", "REPLACE", "REPT", "EXACT",
+        "SUMPRODUCT", "MEDIAN", "STDEV", "PRODUCT", "COUNTBLANK", "SQRT", "POWER", "TRUNC", "CEILING", "FLOOR", "MROUND", "LARGE", "SMALL", "RANK",
+        "IFS", "SWITCH",
     ]
 
     static func extended(_ name: String, _ args: [FormulaExpr], _ context: Context) -> Value {
@@ -291,7 +296,335 @@ extension TableEngine {
             return .number(Double(name == "YEAR" ? y : name == "MONTH" ? m : d))
 
         default:
+            return more(name, args, context)
+        }
+    }
+
+    // MARK: A 2026-12-19-én hozzáadott függvények (table-engine.js `more` párja)
+
+    /// Dátum évből, hónapból, napból, a hónap- és napátvitellel (Excel).
+    static func dayOf(_ y: Int, _ m: Int, _ d: Int) -> Double {
+        let months = y * 12 + (m - 1), year = Int((Double(months) / 12).rounded(.down)), month = months - year * 12 + 1
+        return TableFormat.serial(year: year, month: month, day: 1) + Double(d - 1)
+    }
+    static func validDate(_ value: Double) -> Bool { value.isFinite && TableFormat.dateRange.contains(value.rounded(.down)) }
+    static func clockOf(_ value: Double) -> (h: Int, m: Int, s: Int) {
+        let total = Int(((value - value.rounded(.down)) * 86400).rounded())
+        return (total / 3600 % 24, total / 60 % 60, total % 60)
+    }
+    /// Pontosan `count` szám argumentum.
+    static func numberArgs(_ args: [FormulaExpr], _ context: Context, _ count: Int) -> Result<[Double], ValueError> {
+        guard args.count == count else { return .failure(ValueError(code: "#VALUE!")) }
+        var out: [Double] = []
+        for argument in args {
+            switch number(scalar(argument, context)) {
+            case .number(let n): out.append(n)
+            case .error(let code): return .failure(ValueError(code: code))
+            default: return .failure(ValueError(code: "#VALUE!"))
+            }
+        }
+        return .success(out)
+    }
+    static func numberArg(_ arg: FormulaExpr, _ context: Context) -> Result<Double, ValueError> {
+        switch number(scalar(arg, context)) {
+        case .number(let n): return .success(n)
+        case .error(let code): return .failure(ValueError(code: code))
+        default: return .failure(ValueError(code: "#VALUE!"))
+        }
+    }
+    static func flatValues(_ args: [FormulaExpr], _ context: Context) -> [Value] {
+        args.flatMap { argument -> [Value] in
+            switch evaluate(argument, context) {
+            case .range(let values): return values
+            case .scalar(let value): return [value]
+            }
+        }
+    }
+    static func trunc(_ n: Double) -> Int { Int(max(-1e9, min(1e9, n.rounded(.towardZero)))) }
+
+    static func more(_ name: String, _ args: [FormulaExpr], _ context: Context) -> Value {
+        switch name {
+        // MARK: Dátum és idő
+        case "DATE":
+            switch numberArgs(args, context, 3) {
+            case .failure(let e): return .error(e.code)
+            case .success(let v):
+                let y = trunc(v[0]), result = dayOf(y < 1900 && y >= 0 ? y + 1900 : y, trunc(v[1]), trunc(v[2]))
+                return validDate(result) ? .number(result) : .error("#NUM!")
+            }
+        case "TIME":
+            switch numberArgs(args, context, 3) {
+            case .failure(let e): return .error(e.code)
+            case .success(let v):
+                let seconds = trunc(v[0]) * 3600 + trunc(v[1]) * 60 + trunc(v[2])
+                guard seconds >= 0 else { return .error("#NUM!") }
+                return .number(Double(seconds % 86400) / 86400)
+            }
+        case "TODAY", "NOW":
+            guard args.isEmpty else { return .error("#VALUE!") }
+            let parts = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute, .second], from: Date())
+            let now = name == "NOW"
+            return .number(TableFormat.serial(year: parts.year ?? 1970, month: parts.month ?? 1, day: parts.day ?? 1,
+                                              hour: now ? parts.hour ?? 0 : 0, minute: now ? parts.minute ?? 0 : 0, second: now ? parts.second ?? 0 : 0))
+        case "WEEKDAY":
+            guard (1...2).contains(args.count) else { return .error("#VALUE!") }
+            let value: Double
+            switch numberArg(args[0], context) { case .failure(let e): return .error(e.code); case .success(let n): value = n }
+            guard validDate(value) else { return .error("#NUM!") }
+            var type = 1
+            if args.count == 2 { switch numberArg(args[1], context) { case .failure(let e): return .error(e.code); case .success(let n): type = trunc(n) } }
+            let day = Int(value.rounded(.down)) - 1, sunday0 = (day % 7 + 7) % 7
+            switch type {
+            case 1: return .number(Double(sunday0 + 1))
+            case 2: return .number(Double((sunday0 + 6) % 7 + 1))
+            case 3: return .number(Double((sunday0 + 6) % 7))
+            default: return .error("#NUM!")
+            }
+        case "DAYS":
+            switch numberArgs(args, context, 2) {
+            case .failure(let e): return .error(e.code)
+            case .success(let v): return .number(v[0].rounded(.down) - v[1].rounded(.down))
+            }
+        case "EDATE", "EOMONTH":
+            switch numberArgs(args, context, 2) {
+            case .failure(let e): return .error(e.code)
+            case .success(let v):
+                guard validDate(v[0]) else { return .error("#NUM!") }
+                let (y, m, d) = TableFormat.civilFromDays(Int(v[0].rounded(.down)) - TableFormat.epochOffset), shift = trunc(v[1])
+                let first = dayOf(y, m + shift, 1), last = dayOf(y, m + shift + 1, 1) - 1
+                let result = name == "EOMONTH" ? last : min(first + Double(d - 1), last)
+                return validDate(result) ? .number(result) : .error("#NUM!")
+            }
+        case "HOUR", "MINUTE", "SECOND":
+            guard args.count == 1 else { return .error("#VALUE!") }
+            switch numberArg(args[0], context) {
+            case .failure(let e): return .error(e.code)
+            case .success(let n):
+                guard n >= 0, validDate(n) else { return .error("#NUM!") }
+                let clock = clockOf(n)
+                return .number(Double(name == "HOUR" ? clock.h : name == "MINUTE" ? clock.m : clock.s))
+            }
+
+        // MARK: Szöveg
+        case "TEXTJOIN":
+            guard args.count >= 3 else { return .error("#VALUE!") }
+            guard case .text(let separator) = text(scalar(args[0], context)) else { return text(scalar(args[0], context)) }
+            let skip = truthValue(scalar(args[1], context))
+            guard case .bool(let skipEmpty) = skip else { return skip }
+            var pieces: [String] = []
+            for value in flatValues(Array(args.dropFirst(2)), context) {
+                if case .error = value { return value }
+                guard case .text(let piece) = text(value) else { continue }
+                if skipEmpty && piece.isEmpty { continue }
+                pieces.append(piece)
+            }
+            return .text(pieces.joined(separator: separator))
+        case "SUBSTITUTE":
+            guard (3...4).contains(args.count) else { return .error("#VALUE!") }
+            let values = args.prefix(3).map { text(scalar($0, context)) }
+            var strings: [String] = []
+            for value in values { guard case .text(let t) = value else { return value }; strings.append(t) }
+            let (source, old, fresh) = (strings[0], strings[1], strings[2])
+            if old.isEmpty { return .text(source) }
+            if args.count == 3 { return .text(source.replacingOccurrences(of: old, with: fresh, options: .literal)) }
+            let instance: Int
+            switch numberArg(args[3], context) { case .failure(let e): return .error(e.code); case .success(let n): instance = trunc(n) }
+            guard instance >= 1 else { return .error("#VALUE!") }
+            var searchFrom = source.startIndex, found: Range<String.Index>?
+            for _ in 0..<instance {
+                guard let range = source.range(of: old, options: .literal, range: searchFrom..<source.endIndex) else { return .text(source) }
+                found = range
+                searchFrom = source.index(after: range.lowerBound)
+            }
+            guard let hit = found else { return .text(source) }
+            return .text(source.replacingCharacters(in: hit, with: fresh))
+        case "FIND", "SEARCH":
+            guard (2...3).contains(args.count) else { return .error("#VALUE!") }
+            let wantedValue = text(scalar(args[0], context)), withinValue = text(scalar(args[1], context))
+            guard case .text(let wanted) = wantedValue else { return wantedValue }
+            guard case .text(let within) = withinValue else { return withinValue }
+            var start = 1
+            if args.count == 3 { switch numberArg(args[2], context) { case .failure(let e): return .error(e.code); case .success(let n): start = trunc(n) } }
+            let hay = Array(within.unicodeScalars), needle = Array(wanted.unicodeScalars)
+            guard start >= 1, start <= hay.count + (needle.isEmpty ? 1 : 0) else { return .error("#VALUE!") }
+            if name == "FIND" {
+                var i = start - 1
+                while i + needle.count <= hay.count {
+                    if Array(hay[i..<(i + needle.count)]) == needle { return .number(Double(i + 1)) }
+                    i += 1
+                }
+                return .error("#VALUE!")
+            }
+            let pattern = wanted.lowercased(), lower = Array(within.lowercased().unicodeScalars)
+            var i = start - 1
+            while i <= lower.count {
+                for j in i...lower.count where wildcardMatch(pattern, String(String.UnicodeScalarView(lower[i..<j]))) { return .number(Double(i + 1)) }
+                i += 1
+            }
+            return .error("#VALUE!")
+        case "VALUE":
+            guard args.count == 1 else { return .error("#VALUE!") }
+            let value = scalar(args[0], context)
+            switch value {
+            case .number, .error: return value
+            case .text: return number(value)
+            default: return .error("#VALUE!")
+            }
+        case "REPLACE":
+            guard args.count == 4 else { return .error("#VALUE!") }
+            let sourceValue = text(scalar(args[0], context)), freshValue = text(scalar(args[3], context))
+            guard case .text(let source) = sourceValue else { return sourceValue }
+            guard case .text(let fresh) = freshValue else { return freshValue }
+            let start: Double, count: Double
+            switch numberArg(args[1], context) { case .failure(let e): return .error(e.code); case .success(let n): start = n }
+            switch numberArg(args[2], context) { case .failure(let e): return .error(e.code); case .success(let n): count = n }
+            guard start >= 1, count >= 0 else { return .error("#VALUE!") }
+            let chars = Array(source.unicodeScalars), from = min(chars.count, trunc(start) - 1), to = min(chars.count, from + trunc(count))
+            return .text(String(String.UnicodeScalarView(chars[0..<from])) + fresh + String(String.UnicodeScalarView(chars[to...])))
+        case "REPT":
+            guard args.count == 2 else { return .error("#VALUE!") }
+            let sourceValue = text(scalar(args[0], context))
+            guard case .text(let source) = sourceValue else { return sourceValue }
+            let times: Int
+            switch numberArg(args[1], context) { case .failure(let e): return .error(e.code); case .success(let n): times = trunc(n) }
+            guard times >= 0, source.unicodeScalars.count * times <= 32767 else { return .error("#VALUE!") }
+            return .text(String(repeating: source, count: times))
+        case "EXACT":
+            guard args.count == 2 else { return .error("#VALUE!") }
+            let a = text(scalar(args[0], context)), b = text(scalar(args[1], context))
+            guard case .text(let x) = a else { return a }
+            guard case .text(let y) = b else { return b }
+            return .bool(Array(x.unicodeScalars) == Array(y.unicodeScalars))
+
+        // MARK: Számok és statisztika
+        case "SUMPRODUCT":
+            guard !args.isEmpty else { return .error("#VALUE!") }
+            let areas = args.map { area($0, context) }
+            guard areas.allSatisfy({ $0 != nil }) else { return .error("#VALUE!") }
+            let all = areas.compactMap { $0 }, rows = all[0].rows, cols = all[0].cols
+            guard all.allSatisfy({ $0.rows == rows && $0.cols == cols }) else { return .error("#VALUE!") }
+            var total = 0.0
+            for r in 0..<rows {
+                for c in 0..<cols {
+                    var product = 1.0
+                    for a in all {
+                        let value = a.value(r, c, context)
+                        if case .error = value { return value }
+                        if case .number(let n) = value { product *= n } else { product *= 0 }
+                    }
+                    total += product
+                }
+            }
+            return checked(total)
+        case "MEDIAN", "STDEV", "PRODUCT":
+            guard !args.isEmpty else { return .error("#VALUE!") }
+            let values: [Double]
+            switch numbers(args, context) { case .failure(let e): return .error(e.code); case .success(let v): values = v }
+            if name == "PRODUCT" { return checked(values.isEmpty ? 0 : values.reduce(1, *)) }
+            if name == "MEDIAN" {
+                guard !values.isEmpty else { return .error("#NUM!") }
+                let sorted = values.sorted(), middle = sorted.count / 2
+                return .number(sorted.count % 2 == 1 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2)
+            }
+            guard values.count >= 2 else { return .error("#DIV/0!") }
+            let mean = values.reduce(0, +) / Double(values.count)
+            return checked((values.reduce(0) { $0 + ($1 - mean) * ($1 - mean) } / Double(values.count - 1)).squareRoot())
+        case "COUNTBLANK":
+            guard args.count == 1, let range = area(args[0], context) else { return .error("#VALUE!") }
+            var count = 0
+            for r in 0..<range.rows {
+                for c in 0..<range.cols {
+                    let value = range.value(r, c, context)
+                    if value == .empty || value == .text("") { count += 1 }
+                }
+            }
+            return .number(Double(count))
+        case "SQRT":
+            guard args.count == 1 else { return .error("#VALUE!") }
+            switch numberArg(args[0], context) {
+            case .failure(let e): return .error(e.code)
+            case .success(let n): return n < 0 ? .error("#NUM!") : checked(n.squareRoot())
+            }
+        case "POWER":
+            switch numberArgs(args, context, 2) {
+            case .failure(let e): return .error(e.code)
+            case .success(let v):
+                if v[0] == 0 && v[1] < 0 { return .error("#DIV/0!") }
+                let result = pow(v[0], v[1])
+                return result.isNaN ? .error("#NUM!") : checked(result)
+            }
+        case "TRUNC":
+            guard (1...2).contains(args.count) else { return .error("#VALUE!") }
+            let x: Double
+            switch numberArg(args[0], context) { case .failure(let e): return .error(e.code); case .success(let n): x = n }
+            var digits = 0
+            if args.count == 2 { switch numberArg(args[1], context) { case .failure(let e): return .error(e.code); case .success(let n): digits = trunc(n) } }
+            return checked(roundToward(x, max(-308, min(308, digits)), up: false))
+        case "CEILING", "FLOOR", "MROUND":
+            switch numberArgs(args, context, 2) {
+            case .failure(let e): return .error(e.code)
+            case .success(let v):
+                let (x, step) = (v[0], v[1])
+                if step == 0 { return .number(0) }
+                if x > 0 && step < 0 { return .error("#NUM!") }
+                let ratio = x / step, near = ratio.rounded()
+                let whole = approximatelyEqual(ratio, near) ? near : name == "CEILING" ? ratio.rounded(.up) : name == "FLOOR" ? ratio.rounded(.down) : TableFormat.roundHalfAway(ratio, 0)
+                return checked(whole * step)
+            }
+        case "LARGE", "SMALL":
+            guard args.count == 2 else { return .error("#VALUE!") }
+            let values: [Double]
+            switch numbers([args[0]], context) { case .failure(let e): return .error(e.code); case .success(let v): values = v }
+            let k: Double
+            switch numberArg(args[1], context) { case .failure(let e): return .error(e.code); case .success(let n): k = n }
+            let index = Int(k.rounded(.up)) - 1, sorted = name == "LARGE" ? values.sorted(by: >) : values.sorted()
+            return sorted.indices.contains(index) ? .number(sorted[index]) : .error("#NUM!")
+        case "RANK":
+            guard (2...3).contains(args.count) else { return .error("#VALUE!") }
+            let x: Double
+            switch numberArg(args[0], context) { case .failure(let e): return .error(e.code); case .success(let n): x = n }
+            let values: [Double]
+            switch numbers([args[1]], context) { case .failure(let e): return .error(e.code); case .success(let v): values = v }
+            var ascending = false
+            if args.count == 3 { switch numberArg(args[2], context) { case .failure(let e): return .error(e.code); case .success(let n): ascending = n != 0 } }
+            guard values.contains(where: { approximatelyEqual($0, x) }) else { return .error("#N/A") }
+            return .number(Double(1 + values.filter { !approximatelyEqual($0, x) && (ascending ? $0 < x : $0 > x) }.count))
+
+        // MARK: Logikai
+        case "IFS":
+            guard !args.isEmpty, args.count % 2 == 0 else { return .error("#VALUE!") }
+            var i = 0
+            while i < args.count {
+                let truth = truthValue(scalar(args[i], context))
+                guard case .bool(let flag) = truth else { return truth }
+                if flag { return orZero(scalar(args[i + 1], context)) }
+                i += 2
+            }
+            return .error("#N/A")
+        case "SWITCH":
+            guard args.count >= 3 else { return .error("#VALUE!") }
+            let value = scalar(args[0], context)
+            if case .error = value { return value }
+            let fallback = (args.count - 1) % 2 == 1 ? args.last : nil
+            var i = 1
+            while i + 1 < args.count {
+                let candidate = scalar(args[i], context)
+                if case .error = candidate { return candidate }
+                if sameValueKind(value, candidate) && compare(value, candidate) == 0 { return orZero(scalar(args[i + 1], context)) }
+                i += 2
+            }
+            return fallback.map { orZero(scalar($0, context)) } ?? .error("#N/A")
+
+        default:
             return .error("#NAME?")
+        }
+    }
+
+    /// Azonos fajtájú érték (SWITCH: a szám csak számmal, a szöveg csak szöveggel egyezhet; table-engine.js `t === t`).
+    static func sameValueKind(_ a: Value, _ b: Value) -> Bool {
+        switch (a, b) {
+        case (.number, .number), (.text, .text), (.bool, .bool), (.empty, .empty): return true
+        default: return false
         }
     }
 

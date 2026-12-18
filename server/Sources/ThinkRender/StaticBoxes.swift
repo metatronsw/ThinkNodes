@@ -657,11 +657,22 @@ func activeTable(_ text: String, sheet: String?) -> TableDocument? {
     activeSheets(text, sheet: sheet)?.document
 }
 
-/// A mutatott munkalap, a munkalapok neve és a mutatott helye (a fülsorhoz).
-func activeSheets(_ text: String, sheet: String?) -> (document: TableDocument, names: [String], index: Int)? {
+/// A mutatott munkalap, a munkalapok neve és a mutatott helye (a fülsorhoz). `fontScale`: a csak nézhető Excel-munkafüzet
+/// (xlsx) oszlopszélessége és beállított sormagassága a betűmérettel arányos (betűméret / 13; editor.js gridDocument).
+func activeSheets(_ text: String, sheet: String?, fontScale: Double = 1) -> (document: TableDocument, names: [String], index: Int)? {
     guard let book = try? TableWorkbook.decode(Data(text.utf8)) else { return nil }
     let index = book.activeIndex(sheet)
-    return (book.document(index), book.sheets.map(\.name), index)
+    var document = book.document(index)
+    if fontScale != 1 {
+        var cols: [String: ColumnInfo] = [:]
+        for c in 0..<document.size.cols {
+            let name = CellAddress.columnName(c), width = document.cols?[name]?.w ?? TableHTML.defaultColumnWidth
+            cols[name] = ColumnInfo(w: max(TableHTML.leastColumnWidth, min(2000, (width * fontScale).rounded())))
+        }
+        document.cols = cols
+        document.rows = document.rows?.mapValues { row in row.h.map { RowInfo(h: min(2000, ($0 * fontScale).rounded())) } ?? row }
+    }
+    return (document, book.sheets.map(\.name), index)
 }
 
 /// A munkafüzet fülsorának magassága (editor.js sheetTabsHeight, app.css .sheet-tabs): a doboz betűméretével arányos
@@ -683,12 +694,15 @@ private func sheetTabsSVG(_ names: [String], active: Int, x: Double, y: Double, 
     svg += "<clipPath id=\"\(clip)\"><rect x=\"\(n(x))\" y=\"\(n(y))\" width=\"\(n(width))\" height=\"\(n(height))\"/></clipPath><g clip-path=\"url(#\(clip))\">"
     var left = x
     let top = y + 1
+    // A szélesség minden fülnél a félkövér (aktív) feliraté, a felirat középen áll: munkalapváltáskor egyik fül sem mozdul
+    // (editor.js tabLayout). Ha a fülek nem férnek ki, a jobb végén nyilak (36 × u).
+    let widths = names.map { min(180 * u, measured($0, size: size, weight: 650) + 2 * pad + 2 * border) }
+    let overflow = widths.reduce(0, +) + 2 * u * Double(max(0, widths.count - 1)) > width + 0.01
     for (index, name) in names.enumerated() {
         if left > x + width { break }
         let current = index == active, weight = current ? 650 : 400, first = index == 0
         let leftBorder = border
-        // A szélesség minden fülnél a félkövér (aktív) feliraté, a felirat középen áll: munkalapváltáskor egyik fül sem mozdul.
-        let tab = min(180 * u, measured(name, size: size, weight: 650) + 2 * pad + leftBorder + border)
+        let tab = widths[index]
         // Hosszú névnél „…” a fül tartalmában (a szerkesztő ugyanígy rövidít).
         let room = tab - 2 * pad - leftBorder - border
         var shown = name
@@ -712,6 +726,17 @@ private func sheetTabsSVG(_ names: [String], active: Int, x: Double, y: Double, 
         svg += plainText(shown, x: left + tab / 2, y: top + (tabHeight - border) / 2 + size * 0.3775, size: size, color: ink, weight: weight, anchor: "middle",
                          extra: current ? "" : " fill-opacity=\"0.75\"")
         left += tab + 2 * u
+    }
+    if overflow {
+        // A nyilak (editor.js renderSheetTabs .sheet-tab-arrows, tabArrowPath): a fülsor hátterén, bal oldalt a rács vonalával.
+        // A doboz jobb szélétől 36 × u + 1 (a bal vonal): a nyilak 18 × u szélesek.
+        let start = x + width - 36 * u - 1, middle = top + (height - 1) / 2
+        svg += "<rect x=\"\(n(start))\" y=\"\(n(top))\" width=\"\(n(36 * u + 1))\" height=\"\(n(height - 1))\" fill=\"\(mixedColor(ink, 0.06, surface) ?? surface)\"/>"
+            + "<path d=\"M\(n(start + 0.5)) \(n(top))V\(n(y + height))\" stroke=\"\(line)\" stroke-width=\"1\"/>"
+        for (offset, step) in [(9.0, -1.0), (27.0, 1.0)] {
+            let cx = start + 1 + offset * u
+            svg += "<path d=\"M\(n(cx - 2 * u * step)) \(n(middle - 4 * u))L\(n(cx + 2 * u * step)) \(n(middle))L\(n(cx - 2 * u * step)) \(n(middle + 4 * u))\" fill=\"none\" stroke=\"\(escaped(ink))\" stroke-opacity=\"0.75\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>"
+        }
     }
     return svg + "</g>"
 }
@@ -774,7 +799,10 @@ private func tableGrid(_ document: TableDocument, fontSize: Double, allRows: Boo
     }
     let heights: [Double] = (0..<rows).map { r in
         let set = Double(document.rows?[String(r + 1)]?.h ?? TableHTML.defaultRowHeight)
-        return max(least + rowExtra(r), max(TableHTML.defaultRowHeight, min(set, 2000)))  // a böngésző 24 px alá nem rajzol (app.css)
+        // A beállított sor alsó korlátja (table-view.js rowFloor; app.css .tn-table td: var(--tn-floor)): 13-as betűtől 24 px,
+        // kisebb betűnél arányosan kevesebb, de legalább a szöveg magassága.
+        let floor = fontSize < 13 ? max(least, (TableHTML.defaultRowHeight * fontSize / 13).rounded()) : TableHTML.defaultRowHeight
+        return max(least + rowExtra(r), max(floor, min(set, 2000)))
     }
     let headerRows = min(document.header?.rows ?? 0, rows)
     var grid = Grid(widths: widths, heights: heights, headerRows: headerRows, font: fontSize * 0.9, lineAmount: document.grid == false ? 0 : 0.22,
@@ -1318,10 +1346,9 @@ package func staticFileBox(_ node: Idea, file: CanvasFile, url: String, download
         let pad = grid ? (top: 0.0, right: 0.0, bottom: 0.0, left: 0.0)
             : notebook ? (top: 10.0, right: 14.0, bottom: 10.0, left: 46.0) : (top: 8.0, right: 20.0, bottom: 8.0, left: 10.0)
         let inset = grid ? 0.0 : 8.0
-        // Munkafüzet: több munkalapnál a fülsor a doboz alján, a rács területe ennyivel kisebb (illesztett táblázatnál a
-        // skálázott rétegben, staticFittedTable).
-        let sheets = node.type == "table" || node.type == "xlsx" ? text.flatMap { activeSheets($0, sheet: file.sheet) } : nil
-        let tabSpace = (sheets?.names.count ?? 0) > 1 && node.contentFit != true ? sheetTabsHeight(fontSize) : 0
+        // Munkafüzet: több munkalapnál a fülsor a doboz alján, a rács területe ennyivel kisebb.
+        let sheets = node.type == "table" || node.type == "xlsx" ? text.flatMap { activeSheets($0, sheet: file.sheet, fontScale: node.type == "xlsx" ? fontSize / 13 : 1) } : nil
+        let tabSpace = (sheets?.names.count ?? 0) > 1 ? sheetTabsHeight(fontSize) : 0
         let box = (x: left + inset, y: top + inset, width: max(0, width - 2 * inset), height: max(0, height - 2 * inset - tabSpace))
         let inner = (width: max(10, box.width - pad.left - pad.right), height: max(0, box.height - pad.top - pad.bottom))
         let ext = (file.filename.map { ($0 as NSString).pathExtension } ?? "").lowercased()
@@ -1349,9 +1376,7 @@ package func staticFileBox(_ node: Idea, file: CanvasFile, url: String, download
             body = "<clipPath id=\"\(areaClip)\"><rect x=\"\(n(box.x))\" y=\"\(n(box.y))\" width=\"\(n(max(0, mono.area.width)))\" height=\"\(n(max(0, mono.area.height)))\"/></clipPath>"
                 + "<g clip-path=\"url(#\(areaClip))\">" + body + "</g>"
         }
-        if node.contentFit == true, let fit = staticFittedTable(node, text: text, ink: ink, surface: surface, graphics: graphics) {
-            output += fit
-        } else if let text {
+        if let text {
             let preview = String(text.prefix(filePreviewLimit))
             switch node.type {
             case "table", "csv", "xlsx":
@@ -1475,42 +1500,6 @@ package func staticFileBox(_ node: Idea, file: CanvasFile, url: String, download
 /// módja (világos / sötét) adja, itt a munkalap hátterének sötétsége.
 private func controlStyle(dark: Bool) -> (fill: String, line: String, ink: String, accent: String) {
     return dark ? ("#253140", "#49596d", "#e4ecf7", "#a7b8ff") : ("#ffffff", "#d8e2ef", "#202d41", "#304ccc")
-}
-
-/// „Tartalom a dobozhoz” táblázat és CSV (fittedTable párja): a tábla egyenletesen nagyítva, a doboz bal felső sarkából
-/// (margó nélkül, 2026-12-08), a tábla méretére vágva.
-private func staticFittedTable(_ node: Idea, text: String?, ink: String, surface: String?, graphics: VisualTheme.Graphics?) -> String? {
-    guard let text else { return nil }
-    let document: TableDocument
-    var tabs: (names: [String], index: Int)? = nil
-    switch node.type {
-    case "table", "xlsx":
-        guard let decoded = activeSheets(text, sheet: node.file?.sheet) else { return nil }
-        document = decoded.document
-        if decoded.names.count > 1 { tabs = (decoded.names, decoded.index) }
-    case "csv":
-        let ext = (node.file?.filename.map { ($0 as NSString).pathExtension } ?? "").lowercased()
-        guard let grid = csvGridDocument(text, ext: ext, fontSize: node.fontSize) else { return nil }
-        document = grid
-    default:
-        return nil
-    }
-    // A magasság a rács sormagasságaiból (nagy betűnél a sor a szöveghez nő, mint a szerkesztőben: tableHeight).
-    let grid = tableGrid(document, fontSize: node.fontSize, allRows: true)
-    // A fülsor a táblával együtt nagyítódik (editor.js fitTableSize): a doboz = (tábla + fülsor) × nagyítás.
-    let tableHeight = grid.heights.reduce(0, +) + 1
-    let size = TableHTML.size(document, maxRows: document.size.rows), width = size.width + 1, height = tableHeight + (tabs == nil ? 0 : sheetTabsHeight(node.fontSize))
-    let scale = max(0.05, min(8, node.width / width, node.height / height))
-    // Legfeljebb 2%-os aránykülönbségnél a tábla mindkét irányban a dobozra feszül, hézag nem marad (editor.js fitStretch, 2026-12-18).
-    let sx = node.width / width, sy = node.height / height
-    let stretched = max(sx, sy) / min(sx, sy) <= 1.02
-    let scaling = stretched && sx != sy ? "scale(\(number(sx)) \(number(sy)))" : "scale(\(number(stretched ? sx : scale)))"
-    let x = node.position.x - node.width / 2, y = node.position.y - node.height / 2
-    let clip = "fit-clip-" + escaped(node.id)
-    let sheetTabs = tabs.map { sheetTabsSVG($0.names, active: $0.index, x: 0, y: tableHeight, width: width, fontSize: node.fontSize, ink: ink, paper: surface,
-                                            id: "fit-" + escaped(node.id)) } ?? ""
-    return "<g class=\"table-fit\" transform=\"translate(\(n(x)) \(n(y))) \(scaling)\"><clipPath id=\"\(clip)\"><rect width=\"\(n(width))\" height=\"\(n(height))\"/></clipPath><g clip-path=\"url(#\(clip))\">"
-        + gridSVG(grid, ink: ink, paper: surface, view: (0, 0, width, tableHeight), id: "fit-" + escaped(node.id)) + sheetTabs + "</g></g>"
 }
 
 // MARK: - Grafikon (Public/chart.js párja)

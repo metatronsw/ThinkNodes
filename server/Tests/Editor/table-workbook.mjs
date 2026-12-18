@@ -123,6 +123,32 @@ check("szerkesztő: sor beszúrása a hivatkozott munkalapon a másik munkalap k
   assert.equal(book.sheets[0].cells.B1.f, "SUM(A1:A2)");
 });
 
+check("képletírás közben fülre kattintva: munkalap-előtagos hivatkozás, a képlet a kiinduló cellába kerül", () => {
+  const book = sample(), shown = [];
+  const editor = new TableEditor(book.sheets[0], {onSheet: doc => shown.push(doc.name)});
+  editor.select(4, 2);
+  editor.startDraft("=SUM(");
+  assert.equal(editor.switchSheet(1), true);
+  assert.equal(editor.doc, book.sheets[1]);
+  assert.equal(editor.draft, "=SUM(", "a vázlat megmarad");
+  assert.equal(editor.beginPoint(editor.draft.length), true);
+  editor.insertReference(0, 0, 1, 0);
+  const prefix = /^[\p{L}_][\p{L}\p{N}_.]*$/u.test(book.sheets[1].name) ? book.sheets[1].name + "!" : "'" + book.sheets[1].name + "'!";
+  assert.equal(editor.draft, "=SUM(" + prefix + "A1:A2");
+  // Újabb kattintás a hivatkozást cseréli (előtaggal együtt).
+  editor.insertReference(2, 0);
+  assert.equal(editor.draft, "=SUM(" + prefix + "A3");
+  editor.commitDraft();
+  assert.equal(editor.doc, book.sheets[0], "elfogadáskor vissza a kiinduló munkalapra");
+  assert.equal(book.sheets[0].cells.C5.f, "SUM(" + prefix + "A3)");
+  assert.deepEqual(shown, [book.sheets[1].name, book.sheets[0].name]);
+  // Esc: a vázlat elvész, és a kiinduló munkalap látszik.
+  editor.startDraft("=");
+  editor.switchSheet(1);
+  editor.cancelDraft();
+  assert.equal(editor.doc, book.sheets[0]);
+});
+
 check("mentés: a munkafüzet minden munkalappal", () => {
   const book = sample();
   addSheet(book);

@@ -1,4 +1,5 @@
 import Foundation
+import ThinkTable
 
 // Az MCP részletes útmutatója az AI-nak (`guide` eszköz, docs/mcp-plan.md 4.): a kapcsolódáskor küldött rövid utasítás
 // csak az alapokat adja, a részletek témánként innen kérhetők. A szöveg angol (a kliensek modellje ezt érti a
@@ -138,8 +139,9 @@ enum McpGuide {
         - `rows`: a list of rows written from `start` (default "A1") to the right and down. `cells`: single cells by \
         address, e.g. {"B5": "=SUM(B2:B4)"}. Both can be used in one call.
         - A value is a number, text, true / false, null (clears the cell), or a formula: a string starting with "=". \
-        Formulas: + - * / ^, cell and range references (B2, B2:B9), SUM, AVERAGE, MIN, MAX, COUNT, ROUND, IF. \
-        Nothing else exists; an unknown function gives an error listed in the result (`errors`).
+        Formulas: + - * / ^ &, comparisons, cell and range references (B2, B2:B9, Costs!B2) and these functions \
+        (international names): \(TableEngine.functionNames.sorted().joined(separator: ", ")). Nothing else exists; \
+        an unknown function gives an error listed in the result (`errors`).
         - Text like "12%", "1 200 Ft", "2026.11.24." becomes a formatted number, as if a person typed it. Start a \
         text with ' to keep it text.
         - `header_rows`: the top rows that are the header (default 1 for a new table with more than one row). \
