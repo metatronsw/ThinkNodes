@@ -1,3 +1,11 @@
+- 2026-12-18 · CSV-ből készült táblázat: az oszlopszélesség egyenközű betűvel, a doboz betűméretéből számol (a rövid mezők nem rövidülnek „…”-ra).
+- 2026-12-18 · Próbalap-generátor (`make-tablazat.py`): a képletek „=” nélkül íródnak, ahogy a program tárolja.
+- 2026-12-18 · Táblázat: egyenközű betű a cellákban (szöveg és szám), a nyugalmi kép ugyanezzel és a böngészővel azonos alapvonallal rajzol.
+- 2026-12-18 · Táblázat: a hibás és színes cella szövegszíne már nem színezi a rácsvonalakat.
+- 2026-12-18 · Táblázat: a fejléc háttere tömör (felülettel kevert) szín, rács nélküli táblán sincs varrat; a nyugalmi kép ugyanígy fest.
+- 2026-12-18 · Táblázat: a rács szögletes, a kijelölő keret teljesen kívül van, csak a külső ív kerek.
+- 2026-12-18 · Táblázat: vastag egyedi keretnél a sor nem csúszik el (sormagasság-többlet és vonalközép mindkét oldalon).
+- 2026-12-18 · Táblázat: a levált görgetett doboz nem menti el a 0 görgetést; a görgetés eltolással megy, Chrome-ban sem csúszik fél képpontot a szöveg.
 - 2026-12-18 · Felugró panelek: X bezáró gomb balra fent (`panel-close.js`), kívülre kattintás bezár, „Mégse” gombok törölve, egységes háttér; Safariban a panel nem nyúlik teljes magasságra.
 - 2026-12-18 · Fájltörlés megerősítése: az X-re nem csúszik rá a fájlnév, piros végleges gomb, Enter / Tab a gombokon.
 - 2026-12-18 · Egységes, 2 px-es, elemen belüli fókuszkeret.

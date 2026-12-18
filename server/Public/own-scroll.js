@@ -32,9 +32,10 @@ export function placeBars(note) {
 /// Kell-e sáv: előbb sáv nélkül tördelve, és ha a tartalom úgy nem fér el, a sáv elveszi a helyét (mint a böngészőé és a
 /// nyugalmi képé). Biztosan hosszú tartalomnál (leütésenként) nem tördeljük újra a sáv nélküli szélességre.
 export function syncScroll(note) {
-  if (!note?.classList?.contains("own-scroll")) return;
+  // A lapról levett elemen nincs mit igazítani (a méretfigyelő még 0 mérettel jelezhet: a hely 0-ra vágódna, és elmentődne).
+  if (!note?.classList?.contains("own-scroll") || !note.isConnected) return;
   const marks = note.classList, table = !!note.querySelector(":scope > [data-table-editor], .tn-table-editor");
-  if (table) { marks.remove("bar-x", "bar-y"); placeBars(note); return; }
+  if (table) { marks.remove("bar-x", "bar-y"); clampShift(note); placeBars(note); return; }
   if (marks.contains("no-wrap") && note.querySelector(":scope > pre")) {
     // Tördelés nélkül a sáv nem rendezi át a tartalmat: a méretekből egyszerre megvan, melyik sáv kell (leütésenként is gyors).
     const size = (total, room, bar) => ({total: total > room ? total : 0, room: room + (marks.contains(bar) ? track : 0)});
@@ -53,7 +54,56 @@ export function syncScroll(note) {
     if (note.scrollTop !== top) note.scrollTop = top;
     if (note.scrollLeft !== left) note.scrollLeft = left;
   }
+  clampShift(note);
   placeBars(note);
+}
+
+/// Eltolásos görgetés (táblázat, CSV: `shift-scroll` osztály, app.css): a tartó `overflow: clip`, a tartalmat a görgetés
+/// helye `translate`-tel tolja. Ok: a görgethető tartót (`overflow: hidden` is) a Chrome egész eszközképpontra igazítja, így
+/// tört helyen álló doboznál a rács és a betűk fél képponttal elcsúsztak a nyugalmi képhez (SVG) és a szerkesztőhöz képest;
+/// a sima, eltolt tartalom ugyanott rajzolódik, mint a képen. A `scrollTop` / `scrollLeft` / `scrollWidth` / `scrollHeight` /
+/// `scrollTo` / `scrollBy` az elemen a sajátunk, és `scroll` eseményt is küld: a többi kód úgy kezeli, mint a böngészőét.
+function shiftScroll(note) {
+  if (note.__shift) return;
+  const at = note.__shift = {x: 0, y: 0, sent: false};
+  // A tartalom teljes mérete (a `translate` nem változtatja). A tartó nem pozicionált (app.css): a gyerekek helye a közös
+  // helyzetadó őshöz mérve, a tartó belső széléhez viszonyítva.
+  const extent = vertical => {
+    let end = 0;
+    const from = vertical ? note.offsetTop + note.clientTop : note.offsetLeft + note.clientLeft;
+    for (const child of note.children) end = Math.max(end, (vertical ? child.offsetTop + child.offsetHeight : child.offsetLeft + child.offsetWidth) - from);
+    const style = getComputedStyle(note);
+    return Math.max(vertical ? note.clientHeight : note.clientWidth, end + (parseFloat(vertical ? style.paddingBottom : style.paddingRight) || 0));
+  };
+  const most = vertical => Math.max(0, vertical ? extent(true) - note.clientHeight : extent(false) - note.clientWidth);
+  const set = (key, value) => {
+    if (editing()) return;
+    const vertical = key === "y", next = Math.round(Math.min(most(vertical), Math.max(0, Number(value) || 0)));
+    if (next === at[key]) return;
+    at[key] = next;
+    note.style.setProperty(vertical ? "--sy" : "--sx", String(next));
+    note.toggleAttribute("data-shifted", !!(at.x || at.y));
+    if (!at.sent && note.isConnected) { at.sent = true; queueMicrotask(() => { at.sent = false; if (note.isConnected) note.dispatchEvent(new Event("scroll")); }); }
+  };
+  // Szerkesztés közben az olvasó nézet tartójában a táblázatszerkesztő áll (saját görgetővel): ez a tartó nem görget.
+  const editing = () => !!note.querySelector(":scope > .tn-table-editor");
+  const get = key => editing() ? 0 : Math.min(at[key], most(key === "y"));
+  Object.defineProperties(note, {
+    scrollTop: {configurable: true, get: () => get("y"), set: value => set("y", value)},
+    scrollLeft: {configurable: true, get: () => get("x"), set: value => set("x", value)},
+    scrollHeight: {configurable: true, get: () => extent(true)},
+    scrollWidth: {configurable: true, get: () => extent(false)},
+    scrollTo: {configurable: true, value(x, y) { if (typeof x === "object") ({left: x = at.x, top: y = at.y} = x ?? {}); set("x", x); set("y", y); }},
+    scrollBy: {configurable: true, value(x, y) { if (typeof x === "object") ({left: x = 0, top: y = 0} = x ?? {}); set("x", at.x + (x || 0)); set("y", at.y + (y || 0)); }},
+  });
+}
+// A tartalom megváltozott mérete után a hely a határon belül marad (mint a böngészőnél).
+function clampShift(note) {
+  const at = note.__shift;
+  if (!at || note.querySelector(":scope > .tn-table-editor")) return;
+  const [x, y] = [note.scrollLeft, note.scrollTop];
+  if (x !== at.x) note.scrollLeft = x;
+  if (y !== at.y) note.scrollTop = y;
 }
 
 // A tartalom és a doboz mérete rajzolás előtt követve (betöltődő kép, átméretezés, gépelés).
@@ -63,6 +113,7 @@ const sizes = typeof ResizeObserver === "function" ? new ResizeObserver(entries 
 export function watchScroll(note) {
   if (!note?.classList?.contains("own-scroll")) return;
   if (!note.__ownScroll) { note.__ownScroll = true; note.addEventListener("scroll", () => placeBars(note)); sizes?.observe(note); }
+  if (note.classList.contains("shift-scroll")) shiftScroll(note);
   const body = note.firstElementChild;
   if (body && note.__ownBody !== body) { if (note.__ownBody) sizes?.unobserve(note.__ownBody); note.__ownBody = body; sizes?.observe(body); }
   syncScroll(note);

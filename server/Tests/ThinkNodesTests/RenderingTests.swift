@@ -823,8 +823,8 @@ func polygonBoxesRoundTrip(shape: Shape, corners: Int, borderX: String) throws {
     #expect(viewer.contains("translate(150.000 0.000)") && viewer.contains("translate(310.000 0.000)"))
     let plug = try #require(viewer.range(of: "data-plug")), firstBox = try #require(viewer.range(of: "class=\"node-surface\""))
     #expect(plug.lowerBound < firstBox.lowerBound)
-    // A táblázat sarka 5 px-es, a grafikoné a szokásos.
-    #expect(viewer.contains(#"width="300.000" height="200.000" rx="5""#) && viewer.contains(#"width="380.000" height="260.000" rx="12""#))
+    // A táblázat rácsa szögletes, a (3,2 px-es) keret teljesen kívül áll, csak a külső íve kerek (2026-12-18); a grafikoné a szokásos.
+    #expect(viewer.contains(#"x="-151.600" y="-101.600" width="303.200" height="203.200" rx="1.600""#) && viewer.contains(#"width="380.000" height="260.000" rx="12""#))
 
     // Bekötött táblázat nélkül (a táblázat törlése után) a grafikon megmarad, üresen.
     var alone = sheet
@@ -1037,8 +1037,9 @@ func polygonBoxesRoundTrip(shape: Shape, corners: Int, borderX: String) throws {
     node.height = 200
     node.contentFit = true
     let svg = boardSVG(Worksheet(title: "CSV", nodes: [node]), fileText: { _ in text })
-    // 4 sor × 24 + 1 = 97 magas; 2 × 52 + 1 = 105 széles; 200 / 97 = 2,062 (a szélesség: 300 / 105 = 2,86).
-    #expect(svg.contains(#"<rect width="105" height="97"/>"#))
+    // 4 sor × 24 + 1 = 97 magas; 2 × 65 + 1 = 131 széles (5 egyenközű betű a 16-os doboz 0,9-es betűjével:
+    // 5 × 14,4 × 0,618 + 20, felfelé kerekítve); 200 / 97 = 2,062 (a szélesség: 300 / 131 = 2,29).
+    #expect(svg.contains(#"<rect width="131" height="97"/>"#))
     #expect(svg.contains(#"scale(2.062)"#) && svg.contains(">körte</text>"))
     node.contentFit = nil
     let plain = boardSVG(Worksheet(title: "CSV", nodes: [node]), fileText: { _ in text })

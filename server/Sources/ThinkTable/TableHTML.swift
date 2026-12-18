@@ -44,7 +44,8 @@ public enum TableHTML {
         if style.i == true { css.append("font-style:italic") }
         let decorations = [style.u == true ? "underline" : nil, style.o == true ? "line-through" : nil].compactMap { $0 }
         if !decorations.isEmpty { css.append("text-decoration:" + decorations.joined(separator: " ")) }
-        if let c = color(style.color) { css.append("color:" + c) }
+        // A szöveg színe nem `color` (app.css .tn-table: a rács színe a `currentColor`-ból keveredik, a cella vonalai színesek lettek).
+        if let c = color(style.color) { css.append("-webkit-text-fill-color:" + c); css.append("text-decoration-color:" + c) }
         if let c = color(style.fill) { css.append("background:" + c) }
         if let align = style.align, ["left", "center", "right"].contains(align) { css.append("text-align:" + align) }
         if let border = style.border {

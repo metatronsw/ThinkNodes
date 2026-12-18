@@ -1,0 +1,114 @@
+#!/usr/bin/env python3
+"""Próbalap a táblázatdoboz nézeteinek összevetéséhez (projects/test/tablazat-nezet): nyugalmi kép, kijelölt és
+szerkesztett állapot képpontra egyezzen, a doboz és a rács között ne legyen hézag. A safari-tablazat.py és a
+chrome-tablazat.mjs ezen mér; minden futás a kiinduló állapotot írja vissza.
+Futtatás: python3 Tests/Perf/make-tablazat.py
+"""
+import json, os, uuid
+
+ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "..", "projects", "test", "tablazat-nezet"))
+media = {}
+letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+
+
+def table(name, height, columns, cells=None, header=1, **extra):
+    doc = {"format": "thinknodes-table", "version": 1, "id": "tbl-" + name, "name": name, "grid": True, "styles": [{}],
+           "size": {"rows": height, "cols": columns}, "cells": cells or {}}
+    if header: doc["header"] = {"rows": header}
+    doc.update(extra)
+    return doc
+
+
+def filled(rows, cols, header=1):
+    cells = {}
+    for c in range(cols): cells["%s1" % letters[c]] = {"v": "Oszlop %s" % letters[c]}
+    for r in range(2, rows + 1):
+        for c in range(cols):
+            cells["%s%d" % (letters[c], r)] = {"v": "Tétel %d" % r} if c == 0 else {"v": (r * 37 + c * 11) % 1000}
+    return cells
+
+
+# Számok és képletek: összeg, átlag, szorzat; a tárolt érték is megvan (a szerver újraszámolja).
+def formulas():
+    cells = {"A1": {"v": "Tétel"}, "B1": {"v": "Darab"}, "C1": {"v": "Ár"}, "D1": {"v": "Összeg"}}
+    total = 0
+    for r in range(2, 7):
+        cells["A%d" % r] = {"v": "Tétel %d" % (r - 1)}
+        cells["B%d" % r] = {"v": r}
+        cells["C%d" % r] = {"v": r * 125}
+        cells["D%d" % r] = {"f": "B%d*C%d" % (r, r), "v": r * r * 125}
+        total += r * r * 125
+    cells["A7"] = {"v": "Összesen"}
+    cells["B7"] = {"f": "SUM(B2:B6)", "v": 20}
+    cells["D7"] = {"f": "SUM(D2:D6)", "v": total}
+    return cells
+
+
+def formatted():
+    styles = [{}, {"b": 1}, {"i": 1, "color": "#c0392b"}, {"fill": "#fde68a"}, {"align": "center", "u": 1},
+              {"fmt": {"kind": "currency", "dec": 0, "symbol": "Ft"}}, {"border": {"bottom": {"w": 2, "color": "#1d4ed8", "style": "solid"}}},
+              {"o": 1, "fill": "#dbeafe"}]
+    cells = {"A1": {"v": "Név"}, "B1": {"v": "Érték"}, "C1": {"v": "Megjegyzés"},
+             "A2": {"v": "Félkövér", "s": 1}, "B2": {"v": 1234, "s": 5}, "C2": {"v": "dőlt piros", "s": 2},
+             "A3": {"v": "Kitöltve", "s": 3}, "B3": {"v": 98765, "s": 5}, "C3": {"v": "középre", "s": 4},
+             "A4": {"v": "Alsó keret", "s": 6}, "B4": {"v": 12.5}, "C4": {"v": "áthúzva", "s": 7},
+             "A5": {"v": "Hosszú szöveg, ami nem fér el a cellában"}, "B5": {"v": True}, "C5": {"v": "vége"}}
+    return cells, styles
+
+
+def asset(name, text):
+    with open(os.path.join(ROOT, name), "w", encoding="utf8") as f: f.write(text)
+    key = "file-" + str(uuid.uuid5(uuid.NAMESPACE_URL, "tablazat-nezet/" + name))
+    media[key] = name
+    return {"asset": key, "filename": name, "showFilename": True}
+
+
+def node(i, kind, x, y, w, h, **extra):
+    made = {"id": i, "type": kind, "text": "", "shape": "rounded", "fill": 2, "textCol": 1, "fontSz": 13, "align": "center",
+            "pos": {"x": x, "y": y}, "w": w, "h": h}
+    made.update(extra)
+    return made
+
+
+def save(name, title, nodes, theme=1):
+    data = {"schemaVersion": 3, "revision": 1, "title": title, "nodes": nodes, "edges": [], "appearance": {"theme": theme, "palette": 1}, "gridStep": 32}
+    with open(os.path.join(ROOT, name + ".thnode"), "w", encoding="utf8") as f: json.dump(data, f, ensure_ascii=False, indent=1, sort_keys=True)
+    print("%s: %d doboz" % (name, len(nodes)))
+
+
+def main():
+    os.makedirs(ROOT, exist_ok=True)
+    cells, styles = formatted()
+    # (azonosító, táblázat, doboz szélessége, magassága, további mezők); a méret None: a táblázat saját mérete.
+    tables = [
+        ("t-alap", table("alap", 6, 5, filled(6, 5)), 401, 145, {}),
+        # Az új táblázat dobozának régi mérete 20-as betűvel (tableBoxProperties: sorszám × 29 + 1): hézag maradt alatta.
+        ("t-uj20", table("uj20", 10, 5), 401, 291, {"fontSz": 20}),
+        ("t-20", table("t20", 6, 4, filled(6, 4)), 321, 172, {"fontSz": 20}),
+        ("t-gorgo", table("gorgo", 40, 9, filled(40, 9)), 400, 260, {}),
+        ("t-gorgo-xy", table("gorgoxy", 40, 9, filled(40, 9)), 400, 260, {"scroll": {"x": 120, "y": 200}}),
+        ("t-formazott", table("formazott", 5, 3, cells, styles=styles, cols={"A": {"w": 120}, "C": {"w": 110}}), 311, 130, {"fontSz": 16}),
+        ("t-keplet", table("keplet", 7, 4, formulas()), 321, 169, {}),
+        # A doboz nagyobb a táblázatnál (régi mentés): kijelöléskor a táblázat méretére kell zsugorodnia.
+        ("t-tagas", table("tagas", 3, 3, filled(3, 3)), 400, 220, {}),
+        ("t-sorok", table("sorok", 5, 4, filled(5, 4), rows={"2": {"h": 40}, "4": {"h": 33}}, cols={"A": {"w": 130}, "D": {"w": 57}}), 337, 170, {"fontSz": 14}),
+        ("t-racs-nelkul", table("racsnelkul", 5, 3, filled(5, 3), grid=False), 241, 121, {}),
+        ("t-illesztett", table("illesztett", 8, 5, filled(8, 5)), 300, 145, {"contentFit": True}),
+        ("t-11", table("t11", 8, 4, filled(8, 4)), 321, 193, {"fontSz": 11}),
+    ]
+    nodes = []
+    for n, (i, doc, w, h, extra) in enumerate(tables):
+        nodes.append(node(i, "table", (n % 4) * 560, (n // 4) * 480, w, h, file=asset(i + ".tntable", json.dumps(doc, ensure_ascii=False)), **extra))
+    save("tablak", "Táblázatok nézete", nodes)
+    # Szerkesztési próbák: üres és kitöltött táblázat, ebbe gépel a safari-tablazat.py.
+    edits = [
+        ("e-ures", table("ures", 8, 5), 401, 193, {}),
+        ("e-ures20", table("ures20", 8, 4), 321, 228, {"fontSz": 20}),
+        ("e-keplet", table("ekeplet", 7, 4, formulas()), 321, 169, {}),
+    ]
+    save("szerkesztes", "Táblázat szerkesztése", [node(i, "table", n * 560, 0, w, h, file=asset(i + ".tntable", json.dumps(doc, ensure_ascii=False)), **extra)
+         for n, (i, doc, w, h, extra) in enumerate(edits)])
+    with open(os.path.join(ROOT, ".settings.json"), "w", encoding="utf8") as f: json.dump({"title": "Táblázat nézete", "mediaFiles": media}, f, ensure_ascii=False, indent=1)
+
+
+if __name__ == "__main__": main()

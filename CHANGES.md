@@ -1,5 +1,14 @@
 # Változások
 
+## 2026-12-18 – Táblázat a szerkesztőben
+
+- **Egyenközű betű:** a táblázat és a CSV cellái (szöveg és szám) egyenközű betűvel jelennek meg; a nyugalmi kép, a kijelölt és a szerkesztett állapot képpontra egyezik, a sorok és a szöveg nem csúsznak el módváltáskor.
+- **Rács és keret:** a táblázat maga a rács, a sarka szögletes; a doboz kerete és a kijelölés teljesen kívül áll, csak a külső íve kerek.
+- **Fejléc:** tömör háttérszín, rács nélküli táblán sincs varrat. A hibás (`#VALUE!`) és a színes szövegű cella nem színezi a rácsvonalakat.
+- **Vastag egyedi keret:** a sor magassága a vonallal nő, a szöveg nem csúszik el.
+- **CSV-táblázat:** az oszlopszélesség a doboz betűméretéből számol, a rövid mezők nem rövidülnek.
+- **Görgetés:** a görgetett táblázat a görgetési helyzetét levált (újrarajzolt) doboznál sem veszíti el.
+
 ## 2026-12-18 – Felugró panelek, Files panel, lapszám, képpéldányok
 
 - **Felugró panelek:** minden panel bal felső sarkában X bezáró gomb; a panelen kívülre kattintás is bezár; a „Mégse” gombok megszűntek; a háttér egységesen sötétül. A panelek a tartalmukhoz méreteződnek.

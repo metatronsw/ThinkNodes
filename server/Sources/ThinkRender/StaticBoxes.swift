@@ -8,7 +8,7 @@ import cmark_gfm_extensions
 // (`<text>`, `<rect>`, `<image>`, `<clipPath>`), foreignObject és stíluslap nélkül. Így minden SVG-olvasó (böngésző
 // `<img>`-ként is, librsvg, Inkscape, Figma) ugyanazt rajzolja. A méretek és színek a szerkesztő CSS-ének párjai
 // (Public/app.css: .node-file, .node-note, .tn-table, .node-csv, .md-github, .node-comment, .node-audio, .node-document;
-// Public/chart.js). A betűszélességet becsüljük (letterWidth), így a „…”-os rövidítés helye egy-két betűvel eltérhet.
+// Public/chart.js). A betűszélességet becsüljük (letterWidth); a táblázat és a CSV egyenközű, ott a „…”-os rövidítés pontos.
 // A megtekintő (interaktív) oldal továbbra is a HTML-es változatot kapja (Rendering.swift fileBox, chartBox).
 
 package let staticSans = "system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif"
@@ -144,18 +144,11 @@ private func staticIcon(_ name: String, x: Double, y: Double, size: Double, colo
 }
 
 /// Rövidítés „…”-tal a megadott szélességre (text-overflow: ellipsis).
-private func fitted(_ text: String, size: Double, available: Double, weight: Int = 400) -> String {
-    if sansWidth(text, size: size, weight: weight) <= available { return text }
-    let ellipsis = sansWidth("…", size: size, weight: weight)
-    guard available > ellipsis else { return "" }
-    var result = "", used = ellipsis
-    for letter in text {
-        let size = sansWidth(String(letter), size: size, weight: weight)
-        if used + size > available { break }
-        used += size
-        result.append(letter)
-    }
-    return result + "…"
+/// A táblázat egyenközű betűvel áll (gridSVG, app.css .tn-table): minden betű `plainMonoAdvance` széles.
+private func fitted(_ text: String, size: Double, available: Double) -> String {
+    let advance = size * plainMonoAdvance, room = Int(((available + 1e-6) / advance).rounded(.down))
+    if text.count <= room { return text }
+    return room < 1 ? "" : String(text.prefix(room - 1)) + "…"
 }
 
 private func measured(_ text: String, size: Double, weight: Int = 400) -> Double { sansWidth(text, size: size, weight: weight) }
@@ -670,6 +663,7 @@ private struct GridCell {
     package var fill: String?
     package var fixed = false
     package var border: CellBorder?
+    package var shift = 0.0               // a szöveg függőleges eltolása (vastagabb felső / alsó keret, tableGrid)
 }
 
 /// Rajzolható rács: oszlopszélességek, sormagasságok, cellák (tn-table és node-csv közös rajzolója).
@@ -696,10 +690,28 @@ private struct Grid {
 private func tableGrid(_ document: TableDocument, fontSize: Double, allRows: Bool = false) -> Grid {
     let rows = allRows ? document.size.rows : min(document.size.rows, TableHTML.maxPreviewRows), cols = document.size.cols
     let widths = (0..<cols).map { Double(Int(max(16, min(document.cols?[CellAddress.columnName($0)]?.w ?? TableHTML.defaultColumnWidth, 2000)))) }
-    // A sor legalább a szöveg magas (app.css .tn-table: 0,9 em betű, 1,3-es sormagasság, 2 + 2 px belső margó, 1 px keret):
-    // nagy betűnél a böngésző a 24 px-es sort is megnöveli.
-    let least = fontSize * 0.9 * 1.3 + 5
-    let heights = (0..<rows).map { max(least, max(12, min(document.rows?[String($0 + 1)]?.h ?? TableHTML.defaultRowHeight, 2000))) }
+    // A sor legalább a szöveg magas (app.css .tn-table: 0,9 em betű, 1,3-es sormagasság, 2 + 2 px belső margó, 1 px keret),
+    // egész képpontra felfelé kerekítve; a szerkesztő a sort kifejezetten ekkorára állítja (table-view.js leastRowHeight).
+    let least = (fontSize * 0.9 * 1.3 + 5 - 1e-6).rounded(.up)
+    // Összevont keretnél a cella a vonal felét magába foglalja: az 1 képpontosnál vastagabb vonal a sort magasítja (a többlet
+    // egész képpontra felfelé kerekítve), és a szöveg a két vonal közötti rész közepén áll (table-view.js borderExtra, cellLines).
+    let bordered = document.styles.contains { $0.border != nil }
+    func lines(_ r: Int, _ c: Int) -> (top: Double, bottom: Double) {
+        let own = document.style(of: document[CellAddress(row: r, col: c)]).border
+        let above = r > 0 ? document.style(of: document[CellAddress(row: r - 1, col: c)]).border : nil
+        let below = r + 1 < document.size.rows ? document.style(of: document[CellAddress(row: r + 1, col: c)]).border : nil
+        return (max(1, lineWidth(own?.top), lineWidth(above?.bottom)), max(1, lineWidth(own?.bottom), lineWidth(below?.top)))
+    }
+    func rowExtra(_ r: Int) -> Double {
+        guard bordered else { return 0 }
+        var extra = 0.0
+        for c in 0..<cols { let (top, bottom) = lines(r, c); extra = max(extra, (top - 1) / 2 + (bottom - 1) / 2) }
+        return (extra - 1e-6).rounded(.up)
+    }
+    let heights: [Double] = (0..<rows).map { r in
+        let set = Double(document.rows?[String(r + 1)]?.h ?? TableHTML.defaultRowHeight)
+        return max(least + rowExtra(r), max(12, min(set, 2000)))
+    }
     let headerRows = min(document.header?.rows ?? 0, rows)
     var grid = Grid(widths: widths, heights: heights, headerRows: headerRows, font: fontSize * 0.9, lineAmount: document.grid == false ? 0 : 0.22,
                     headerAmount: 0.09, ellipsis: true) { r, c in
@@ -722,6 +734,7 @@ private func tableGrid(_ document: TableDocument, fontSize: Double, allRows: Boo
         result.fill = hexColor(style.fill)
         result.fixed = cell?.fx != nil
         result.border = style.border
+        if bordered { let (top, bottom) = lines(r, c); result.shift = (top - bottom) / 4 }
         return text.isEmpty && result.fill == nil && !result.fixed && result.border == nil ? nil : result
     }
     grid.more = document.size.rows - rows
@@ -740,7 +753,7 @@ private func csvGrid(_ rows: [[String]], fontSize: Double) -> Grid {
     for row in rows {
         for (c, value) in row.enumerated() { widths[c] = max(widths[c], Double(min(40, max(3, value.utf16.count)))) }
     }
-    var grid = Grid(widths: widths.map { (max(3, $0) * font * 0.6 + 13).rounded() }, heights: Array(repeating: csvRowHeight(fontSize), count: rows.count),
+    var grid = Grid(widths: widths.map { (max(3, $0) * font * plainMonoAdvance + 13).rounded(.up) }, heights: Array(repeating: csvRowHeight(fontSize), count: rows.count),
                     headerRows: rows.isEmpty ? 0 : 1, font: font, lineAmount: 0.25, headerAmount: 0.08, ellipsis: true) { r, c in
         guard rows.indices.contains(r), rows[r].indices.contains(c), !rows[r][c].isEmpty else { return nil }
         return GridCell(text: rows[r][c])
@@ -757,6 +770,12 @@ private func csvReaderScroll(_ y: Double, lines: [Int], fontSize: Double, padTop
     let index = lines.firstIndex { $0 >= line } ?? lines.count - 1
     let height = csvRowHeight(fontSize), top = padTop + 0.5 + Double(index) * height
     return max(0, (top + (lines[index] == line ? (target - Double(line)) * height : 0)).rounded())
+}
+
+/// A saját cellakeret vastagsága (borderStroke; nincs: 0).
+private func lineWidth(_ line: BorderLine?) -> Double {
+    guard let line, let w = line.w, w > 0 else { return 0 }
+    return line.style == "double" ? 3 : Double(min(max(w, 1), 3))
 }
 
 private func borderStroke(_ line: BorderLine?) -> (width: Double, color: String, dash: String)? {
@@ -779,14 +798,19 @@ private func gridSVG(_ grid: Grid, ink: String, paper: String?, view: (x: Double
     guard firstCol <= lastCol, firstRow <= lastRow else { return moreRows(grid, ink: ink, ys: ys) }
     var fills = "", borders = ""
     var texts = Array(repeating: "", count: grid.widths.count)
-    let textDefaults = TextDefaults(family: staticSans, size: grid.font, color: ink)
+    // Egyenközű betű (app.css .tn-table, .node-csv, 2026-12-18); az alapvonal a sor (1,3 em) tetejétől, ahogy a böngésző számolja.
+    let textDefaults = TextDefaults(family: staticPlainMono, size: grid.font, color: ink)
+    let lineBox = grid.font * 1.3, drop = monoBaseline(size: grid.font, lineHeight: lineBox) - lineBox / 2
     // A sor jobb széle (rövid CSV-sornál a cellái után nincs semmi).
     func rowEnd(_ r: Int) -> Int { grid.rowLength.map { min($0(r), grid.widths.count) } ?? grid.widths.count }
     if grid.headerRows > firstRow {
         for r in firstRow..<min(grid.headerRows, lastRow + 1) {
             let end = min(rowEnd(r), lastCol + 1)
             guard end > firstCol else { continue }
-            fills += "<rect x=\"\(n(xs[firstCol]))\" y=\"\(n(ys[r]))\" width=\"\(n(xs[end] - xs[firstCol]))\" height=\"\(n(ys[r + 1] - ys[r]))\" fill=\"\(escaped(ink))\" fill-opacity=\"\(n(grid.headerAmount))\"/>"
+            // A sor háttere a felülettel kevert, nem áttetsző szín (app.css .tn-table thead tr), a vonalakkal együtt: rács nélkül a
+            // fejléccellák szegélye is ez a szín, rácsnál a vonal úgyis fölötte áll (2026-12-18).
+            let fill = paper.flatMap { mixedColor(ink, grid.headerAmount, $0) }.map { "fill=\"\($0)\"" } ?? "fill=\"\(escaped(ink))\" fill-opacity=\"\(n(grid.headerAmount))\""
+            fills += "<rect x=\"\(n(xs[firstCol]))\" y=\"\(n(ys[r]))\" width=\"\(n(xs[end] - xs[firstCol] + 1))\" height=\"\(n(ys[r + 1] - ys[r] + 1))\" \(fill)/>"
         }
     }
     for r in firstRow...lastRow {
@@ -797,23 +821,27 @@ private func gridSVG(_ grid: Grid, ink: String, paper: String?, view: (x: Double
             if let fill = cell.fill { fills += "<rect x=\"\(n(x))\" y=\"\(n(y))\" width=\"\(n(w))\" height=\"\(n(h))\" fill=\"\(fill)\"/>" }
             if cell.fixed { fills += "<path d=\"M\(n(x + w - 7)) \(n(y))H\(n(x + w))V\(n(y + 7))Z\" fill=\"#e39a2b\"/>" }
             if let border = cell.border {
-                for (line, d) in [(border.top, "M\(n(x)) \(n(y))H\(n(x + w))"), (border.bottom, "M\(n(x)) \(n(y + h))H\(n(x + w))"),
-                                  (border.left, "M\(n(x)) \(n(y))V\(n(y + h))"), (border.right, "M\(n(x + w)) \(n(y))V\(n(y + h))")] {
+                // A vonal közepe a rácsvonalé (ys / xs + 0,5), mint a böngésző összevont keretében.
+                let (top, bottom, left, right) = (y + 0.5, y + h + 0.5, x + 0.5, x + w + 0.5)
+                for (line, d) in [(border.top, "M\(n(left)) \(n(top))H\(n(right))"), (border.bottom, "M\(n(left)) \(n(bottom))H\(n(right))"),
+                                  (border.left, "M\(n(left)) \(n(top))V\(n(bottom))"), (border.right, "M\(n(right)) \(n(top))V\(n(bottom))")] {
                     if let stroke = borderStroke(line) { borders += "<path d=\"\(d)\" stroke=\"\(stroke.color)\" stroke-width=\"\(n(stroke.width))\"\(stroke.dash)/>" }
                 }
             }
             guard !cell.text.isEmpty else { continue }
             let weight = cell.bold ? 700 : header ? 650 : 400
-            let text = grid.ellipsis ? fitted(cell.text, size: grid.font, available: w - 13, weight: weight) : cell.text
+            let text = grid.ellipsis ? fitted(cell.text, size: grid.font, available: w - 13) : cell.text
             guard !text.isEmpty else { continue }
             // A cella fél képponttal beljebb van (összevont keretek: a rácsvonal közepétől), mint a böngésző táblázatában.
-            let tx = cell.anchor == "end" ? x + w - 6 : cell.anchor == "middle" ? x + w / 2 + 0.5 : x + 7
+            // A rövidített (ki nem férő) szöveg a böngészőben igazítástól függetlenül a cella elején kezdődik.
+            let anchor = text == cell.text ? cell.anchor : "start"
+            let tx = anchor == "end" ? x + w - 6 : anchor == "middle" ? x + w / 2 + 0.5 : x + 7
             var extra = ""
             if cell.italic { extra += " font-style=\"italic\"" }
             let decorations = [cell.underline ? "underline" : nil, cell.strike ? "line-through" : nil].compactMap { $0 }
             if !decorations.isEmpty { extra += " text-decoration=\"\(decorations.joined(separator: " "))\"" }
-            texts[c] += plainText(text, x: tx, y: y + h / 2 + 0.5 + grid.font * sansDrop, size: grid.font, color: cell.color ?? ink, weight: weight, anchor: cell.anchor,
-                                  extra: extra, defaults: textDefaults)
+            texts[c] += plainText(text, x: tx, y: y + h / 2 + 0.5 + cell.shift + drop, size: grid.font, color: cell.color ?? ink, weight: weight, anchor: anchor,
+                                  family: staticPlainMono, extra: extra, defaults: textDefaults)
         }
     }
     var lines = ""
@@ -1259,7 +1287,7 @@ package func staticFileBox(_ node: Idea, file: CanvasFile, url: String, download
                     let lines = parseCSVLines(preview, separator: TableCSV.detectSeparator(preview, ext: ext))
                     // A kis CSV (legfeljebb 300 adatsor, editor.js csvVirtualFrom) olvasó nézete a szerkesztő rácsa
                     // (csvGridDocument, minden sor; 2026-12-08); a görgetés így a közös egységben van (csv-scroll.js).
-                    if lines.count - 1 <= 300, let document = csvGridDocument(text, ext: ext) {
+                    if lines.count - 1 <= 300, let document = csvGridDocument(text, ext: ext, fontSize: fontSize) {
                         made = tableGrid(document, fontSize: fontSize, allRows: true)
                     } else {
                         made = csvGrid(lines.map(\.cells), fontSize: fontSize)
@@ -1340,7 +1368,7 @@ package func staticFileBox(_ node: Idea, file: CanvasFile, url: String, download
         }
         _ = contentWidth; _ = contentHeight
         if !body.isEmpty {
-            output += "<clipPath id=\"\(clipID)\"><rect x=\"\(n(box.x))\" y=\"\(n(box.y))\" width=\"\(n(box.width))\" height=\"\(n(box.height))\" rx=\"\(grid ? 5 : 7)\"/></clipPath>"
+            output += "<clipPath id=\"\(clipID)\"><rect x=\"\(n(box.x))\" y=\"\(n(box.y))\" width=\"\(n(box.width))\" height=\"\(n(box.height))\" rx=\"\(grid ? 0 : 7)\"/></clipPath>"
                 + "<g clip-path=\"url(#\(clipID))\">\(body)</g>"
             if StaticRest.scrollbars, let total {
                 output += staticScrollbars(area: box, total: total, scroll: shown, ink: ink)
@@ -1381,7 +1409,7 @@ private func staticFittedTable(_ node: Idea, text: String?, ink: String, surface
         document = decoded
     case "csv":
         let ext = (node.file?.filename.map { ($0 as NSString).pathExtension } ?? "").lowercased()
-        guard let grid = csvGridDocument(text, ext: ext) else { return nil }
+        guard let grid = csvGridDocument(text, ext: ext, fontSize: node.fontSize) else { return nil }
         document = grid
     default:
         return nil
@@ -1811,7 +1839,7 @@ package func inlineIcons(_ svg: String) -> String {
 // MARK: - Betűszélesség
 
 /// A rendszerbetű (Macen SF Pro Text, 12 px-en Chrome-ban mérve) betűszélessége ezredem-ben 400, 600 és 700 vastagságnál. Az önálló
-/// SVG táblázatának oszlopszélességéhez és a „…”-os rövidítéshez; más betűnél a cellák szövegét az oszlop levágja.
+/// SVG feliratainak és Markdown-szövegének tördeléséhez (a táblázat egyenközű, 2026-12-18: fitted).
 private let sansWidths: [Character: (Int, Int, Int)] = [
     " ": (281, 266, 258), "!": (311, 341, 356), "\"": (478, 539, 569), "#": (630, 658, 671), "$": (630, 658, 671), "%": (925, 999, 1036),
     "&": (711, 733, 745), "'": (297, 331, 348), "(": (382, 413, 429), ")": (382, 413, 429), "*": (472, 480, 484), "+": (630, 658, 671),
@@ -1838,6 +1866,9 @@ private let sansWidths: [Character: (Int, Int, Int)] = [
 
 /// Egy betű szélessége em-ben a rendszerbetűvel (`weight`: 400–700, köztes vastagság arányosan).
 package func sansLetter(_ letter: Character, weight: Int = 400) -> Double {
+    // A nem törhető szóköz (a számok ezres elválasztója) olyan széles, mint a szóköz, a keskeny a fele (Chrome-ban mérve, 2026-12-18).
+    if letter == "\u{00A0}" { return sansLetter(" ", weight: weight) }
+    if letter == "\u{202F}" { return sansLetter(" ", weight: weight) / 2 }
     guard let (a, b, c) = sansWidths[letter] else { return letterWidth(letter) * 0.9 }
     let t = Double(max(400, min(700, weight)) - 400) / 300
     return (t <= 2.0 / 3 ? Double(a) + (Double(b) - Double(a)) * t * 1.5 : Double(b) + (Double(c) - Double(b)) * (t - 2.0 / 3) * 3) / 1000

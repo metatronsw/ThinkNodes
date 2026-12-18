@@ -1401,9 +1401,14 @@ private func boxSurface(_ node: Idea, geometry: String, graphics: VisualTheme.Gr
         return "<\(geometry) class=\"node-surface\" fill=\"\(escaped(fill))\" stroke=\"none\" stroke-width=\"\(width)\"\(effect)/>"
             + "<path class=\"tui-frame\" d=\"\(terminalFrame(node, graphics))\" fill=\"none\" stroke=\"\(color)\" stroke-width=\"\(number(frameWidth))\"\(dash) pointer-events=\"none\" aria-hidden=\"true\"/>"
     }
-    let surface = halo + "<\(geometry) class=\"node-surface\" fill=\"\(escaped(fill))\" stroke=\"\(stroke)\" stroke-width=\"\(width)\"\(dash)\(effect)/>"
-    if liquid { return surface + "<\(geometry) class=\"fx-sheen\" fill=\"url(#fx-sheen)\" pointer-events=\"none\" aria-hidden=\"true\"/>" }
-    return surface + (glass ? "<\(geometry) fill=\"url(#glass-sheen)\" pointer-events=\"none\" aria-hidden=\"true\"/>" : "")
+    // Táblázat, CSV: a rács maga a doboz, a sarka szögletes; a keret teljesen kívül áll, csak a külső íve kerek
+    // (editor.js shape, outsideFrame).
+    let drawn = node.isGrid && stroke != "none"
+        ? "rect x=\"\(number(-node.width / 2 - frameWidth / 2))\" y=\"\(number(-node.height / 2 - frameWidth / 2))\" width=\"\(number(node.width + frameWidth))\" height=\"\(number(node.height + frameWidth))\" rx=\"\(number(frameWidth / 2))\""
+        : geometry
+    let surface = halo + "<\(drawn) class=\"node-surface\" fill=\"\(escaped(fill))\" stroke=\"\(stroke)\" stroke-width=\"\(width)\"\(dash)\(effect)/>"
+    if liquid { return surface + "<\(drawn) class=\"fx-sheen\" fill=\"url(#fx-sheen)\" pointer-events=\"none\" aria-hidden=\"true\"/>" }
+    return surface + (glass ? "<\(drawn) fill=\"url(#glass-sheen)\" pointer-events=\"none\" aria-hidden=\"true\"/>" : "")
 }
 
 /// Link jel a doboz alján középen: ikon + rövid felirat (docs/node-types.md, link képesség).
@@ -1796,9 +1801,9 @@ package func csvEditorRows(_ text: String, separator: Character) -> [[String]] {
 }
 
 /// A CSV táblázatdokumentuma (editor.js csvDocument párja): szöveges cellák formázás nélkül, alaprács, egy fejlécsor, az
-/// oszlopszélesség az első 300 sor leghosszabb mezője (13 px-es betűvel mérve, +20, 48 és 420 között). A szerkesztő ezt
+/// oszlopszélesség az első 300 sor leghosszabb mezője (egyenközű betűvel, a doboz betűmérete × 0,9, +20, 48 és 420 között). A szerkesztő ezt
 /// szerkeszti, és ezzel rajzolja a „Tartalom a dobozhoz” nézetet; nil, ha a CSV nagyobb a táblázat korlátainál.
-package func csvGridDocument(_ text: String, ext: String) -> TableDocument? {
+package func csvGridDocument(_ text: String, ext: String, fontSize: Double = 13) -> TableDocument? {
     let rows = csvEditorRows(text, separator: TableCSV.detectSeparator(text, ext: ext))
     let cols = max(1, rows.map(\.count).max() ?? 0)
     guard rows.count <= TableLimits.maxRows, cols <= TableLimits.maxCols else { return nil }
@@ -1809,11 +1814,12 @@ package func csvGridDocument(_ text: String, ext: String) -> TableDocument? {
     for (r, row) in rows.enumerated() {
         for (c, value) in row.enumerated() {
             if !value.isEmpty { document[CellAddress(row: r, col: c)] = TableCell(v: .text(value)) }
-            if r < 300 { widths[c] = max(widths[c], textWidth(value, size: 13)) }
+            // A cellák egyenközű betűvel (a doboz betűmérete × 0,9): a szélesség a betűk számából (editor.js csvDocument, 2026-12-18).
+            if r < 300 { widths[c] = max(widths[c], Double(value.utf16.count) * fontSize * 0.9 * plainMonoAdvance) }
         }
     }
     document.cols = Dictionary(uniqueKeysWithValues: widths.enumerated().map {
-        (CellAddress.columnName($0.offset), ColumnInfo(w: min(max($0.element + 20, 48), 420).rounded()))
+        (CellAddress.columnName($0.offset), ColumnInfo(w: min(max($0.element + 20, 48), 420).rounded(.up)))
     })
     return document
 }

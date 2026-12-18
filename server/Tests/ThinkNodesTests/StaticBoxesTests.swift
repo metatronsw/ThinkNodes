@@ -56,7 +56,8 @@ private let at = Point(x: 0, y: 0)
     // Görgetve a látható sorok jönnek.
     node.scroll = Point(x: 0, y: 24 * 100)
     let scrolled = boardSVG(Worksheet(title: "Nagy", nodes: [node]), fileText: { _ in table })
-    #expect(scrolled.contains("sor 102 ") && !scrolled.contains("sor 2 "))
+    // Egyenközű betűvel az oszlopba csak „sor 10…” fér (2026-12-18); a 2. sor nem rajzolódik.
+    #expect(scrolled.contains(">sor 10…</text>") && !scrolled.contains(">sor 2 "))
 }
 
 /// A .md fájldoboz a letöltött SVG-ben is GitHub-nézetben (githubMarkdownSVG): táblázat, áthúzás, feladatlista, színezett kód.

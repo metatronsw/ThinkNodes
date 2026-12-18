@@ -269,6 +269,33 @@ export class TableEditor {
     if (count > 0 && doc.size[size] + count > maximum) return false;
     if (count < 0 && doc.size[size] + count < 1) return false;
     this.record();
+    this.shiftCells(axis, at, count);
+    this.active = {r: clamp(this.active.r, 0, doc.size.rows - 1), c: clamp(this.active.c, 0, doc.size.cols - 1)};
+    this.anchor = {...this.active};
+    this.changed(null);
+    return true;
+  }
+
+  // A táblázat mérete a végén (a fejlécsávok +/− fogója, húzással): `base` a húzás elején mentett állapot (JSON), ebből
+  // számol minden lépés, így oda-vissza húzva semmi nem vész el; a visszavonáshoz a húzás eleje egy lépés (record).
+  resizeTo(rows, cols, base) {
+    this.commitDraft();
+    const start = JSON.parse(base);
+    rows = clamp(Math.round(rows), 1, limits.maxRows); cols = clamp(Math.round(cols), 1, limits.maxCols);
+    if (rows === this.doc.size.rows && cols === this.doc.size.cols) return false;
+    for (const key of Object.keys(this.doc)) delete this.doc[key];
+    Object.assign(this.doc, start);
+    if (rows < start.size.rows) this.shiftCells("row", rows, rows - start.size.rows); else this.doc.size.rows = rows;
+    if (cols < start.size.cols) this.shiftCells("col", cols, cols - start.size.cols); else this.doc.size.cols = cols;
+    this.active = {r: clamp(this.active.r, 0, rows - 1), c: clamp(this.active.c, 0, cols - 1)};
+    this.anchor = {r: clamp(this.anchor.r, 0, rows - 1), c: clamp(this.anchor.c, 0, cols - 1)};
+    this.changed(null);
+    return true;
+  }
+
+  // A cellák, a méretek és a képletek eltolása (rögzítés és mentés nélkül).
+  shiftCells(axis, at, count) {
+    const doc = this.doc, size = axis === "row" ? "rows" : "cols";
     const cells = {};
     for (const [name, cell] of Object.entries(doc.cells)) {
       const address = parseAddress(name);
@@ -292,10 +319,6 @@ export class TableEditor {
       if (axis === "row") doc.rows = next; else doc.cols = next;
     }
     doc.size[size] += count;
-    this.active = {r: clamp(this.active.r, 0, doc.size.rows - 1), c: clamp(this.active.c, 0, doc.size.cols - 1)};
-    this.anchor = {...this.active};
-    this.changed(null);
-    return true;
   }
 
   insertRows(before = true) { const {r0, r1} = this.sel; return this.shiftAxis("row", before ? r0 : r1 + 1, r1 - r0 + 1); }

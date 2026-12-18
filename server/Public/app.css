@@ -1421,6 +1421,15 @@ img.avatar-photo { border-radius: 50%; object-fit: cover; box-sizing: border-box
 .node-note.own-scroll { overflow: hidden; }
 .node-note.own-scroll.bar-y { border-right: 11px solid transparent; }
 .node-note.own-scroll.bar-x { border-bottom: 11px solid transparent; }
+/* Eltolásos görgetés (táblázat, CSV; own-scroll.js shiftScroll): a tartó nem görgető elem (a Chrome a görgető tartalmát egész
+   képpontra igazítja, a nyugalmi képtől fél képponttal eltérve), a tartalmat a görgetés helye tolja.
+   A tartó nem pozicionált, és görgetés nélkül a tartalmon nincs `translate`: Chrome-ban mindkettő fél képpontnyit
+   elmozdította a szöveg rajzát a nyugalmi képhez képest (2026-12-18). */
+:is(.node-note, .tn-table-scroll).own-scroll.shift-scroll { overflow: clip; }
+.own-scroll.shift-scroll[data-shifted] > * { translate: calc(var(--sx, 0) * -1px) calc(var(--sy, 0) * -1px); }
+/* Szerkesztés közben az olvasó nézet tartója nem vág és nem tol: a szerkesztő fejlécsávjai a dobozon kívül állnak. */
+.node-note.own-scroll.shift-scroll:has(> .tn-table-editor) { overflow: visible; }
+.own-scroll.shift-scroll[data-shifted] > .tn-table-editor { translate: none; }
 .node-file:has(.note-bars) { position: relative; }
 .note-bars { position: absolute; left: 0; top: 0; width: 0; height: 0; }
 /* Áttetsző szín, nem `opacity`: két áttetsző elem (mindkét sáv) alatt a Chrome más betűélekkel rajzolta a doboz képét. */
@@ -1434,7 +1443,8 @@ img.avatar-photo { border-radius: 50%; object-fit: cover; box-sizing: border-box
 /* Betűköz a legkisebb betűméret ellen nagyított rétegben (font-zoom.js letterFixes; máshol a változók üresek). */
 /* md-kép */
 .node-note { letter-spacing: var(--ls, normal); font-variation-settings: var(--opsz, normal); }
-.node-note :is(.tn-table, .node-csv), .table-fit-body .tn-table { letter-spacing: var(--ls-table, normal); font-variation-settings: var(--opsz-table, normal); }
+/* A táblázat egyenközű: a rendszerbetű betűköz-javítása nem vonatkozik rá. */
+.node-note :is(.tn-table, .node-csv), .table-fit-body .tn-table { letter-spacing: normal; font-variation-settings: normal; }
 .node-note :is(.node-code, .node-plain), .md-github :is(code, pre) { letter-spacing: normal; }
 /* md-kép vége */
 /* md-kép */
@@ -1662,19 +1672,19 @@ img.avatar-photo { border-radius: 50%; object-fit: cover; box-sizing: border-box
    ha kell, a tartalom fölött jelenik meg. A sarok lekerekítése a dobozé (editor.js boxShapeGeometry: 5 px). A szerver
    nyugalmi képe ugyanígy (StaticBoxes.swift fileBox). */
 .node-file.node-grid { padding: 0; }
-.node-grid .node-note { padding: 0; border-radius: 5px; }
-.node-grid .node-note[data-fits] { overflow: hidden; }
+.node-grid .node-note { padding: 0; border-radius: 0; }
+.node-grid .node-note[data-fits] { overflow: clip; }
 /* Grafikon (chart.js): a doboz teljes tartalomterületét kitölti, nem görög. */
 .node-chart { flex: 1; min-height: 0; overflow: hidden; display: flex; align-items: center; justify-content: center; }
 .node-chart .tn-chart { display: block; flex: none; }
 .node-chart > p { margin: 0; }
 .chart-columns { display: flex; flex-direction: column; gap: 4px; max-height: 190px; overflow: auto; }
 .chart-columns > span { font-size: .85em; opacity: .75; }
-.node-csv { border-collapse: collapse; font-size: .9em; line-height: 1.3; font-variant-numeric: tabular-nums; }
+.node-csv { border-collapse: collapse; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .9em; line-height: 1.3; font-variant-numeric: tabular-nums; }
 /* A cellakeret átlátszatlan (a szövegszín a doboz felületével keverve): félig átlátszó kerettel az összevont keretek a
    csomópontokban egymásra rajzolódtak, ott erősebben (világosabban / sötétebben) látszottak. */
 .node-csv :is(th, td) { padding: 2px 6px; border: 1px solid color-mix(in srgb, currentColor 25%, var(--tn-paper, #fff)); text-align: left; white-space: nowrap; }
-.node-csv th { font-weight: 650; background: color-mix(in srgb, currentColor 8%, transparent); }
+.node-csv th { font-weight: 650; background: color-mix(in srgb, currentColor 8%, var(--tn-paper, #fff)); }
 /* Nagy CSV (csak a látható sorok, editor.js renderVirtualCSV): rögzített oszlopszélesség, a túllógó szöveg levágva, így a
    sorok egyforma magasak és a kirajzolt sorok cseréjekor az oszlopok nem ugrálnak. */
 .node-csv.virtual { table-layout: fixed; }
@@ -1967,14 +1977,23 @@ svg text { text-rendering: geometricPrecision; }
 
 /* Táblázat doboz (docs/EXCEL.md). A szerver (TableHTML.swift) és a szerkesztő (table/table-view.js) ugyanezt a szerkezetet adja. */
 .tn-table-wrap { min-width: max-content; }
-.tn-table { border-collapse: collapse; table-layout: fixed; font-size: .9em; line-height: 1.3; font-variant-numeric: tabular-nums; }
+/* A táblázat cellái egyenközű betűvel (szöveg és szám is, 2026-12-18): a nyugalmi kép (StaticBoxes.swift gridSVG) ugyanezzel
+   rajzol, betűszélessége a betűk számából pontos. A fejlécsávok (sorszám, oszlopbetű) a felület betűjével maradnak. */
+.tn-table { border-collapse: collapse; table-layout: fixed; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .9em; line-height: 1.3; font-variant-numeric: tabular-nums; }
+/* A cella szövegének színe (hibás érték, színes szöveg) `-webkit-text-fill-color`, nem `color`: a rács a `currentColor`-ból
+   keveredik, a cella saját színével a vonalai pirosasak / színesek lettek, a nyugalmi kép rácsa pedig egyszínű (2026-12-18). */
 .tn-table :is(th, td) { padding: 2px 6px; height: 24px; box-sizing: border-box; border: 1px solid color-mix(in srgb, currentColor 22%, var(--tn-paper, #fff));
   overflow: hidden; white-space: nowrap; text-overflow: ellipsis; text-align: left; font-weight: inherit; }
 .tn-table.no-grid :is(th, td) { border-color: transparent; }
-.tn-table thead th { font-weight: 650; background: color-mix(in srgb, currentColor 9%, transparent); }
+/* A fejléc háttere a soron, nem a cellákon, és nem áttetsző, hanem a felülettel kevert (--tn-paper) szín: az áttetsző háttér a
+   cellahatárokon / szegélyek alatt böngészőnként másképp fedett, varratot adott (Safari és Chrome eltért), a nyugalmi kép
+   (StaticBoxes.swift gridSVG) ugyanezt a színt festi. Rács nélkül a fejléccellák szegélye is ez a szín (2026-12-18). */
+.tn-table thead th { font-weight: 650; }
+.tn-table thead tr, .tn-table.tn-editing tr.header { background: color-mix(in srgb, currentColor 9%, var(--tn-paper, #fff)); }
+.tn-table.no-grid :is(thead th, tr.header td) { border-color: color-mix(in srgb, currentColor 9%, var(--tn-paper, #fff)); }
 .tn-table td.num, .tn-table th.num { text-align: right; }
 .tn-table td.bool, .tn-table th.bool { text-align: center; }
-.tn-table td.err { color: #b00020; text-align: center; }
+.tn-table td.err { -webkit-text-fill-color: #b00020; text-align: center; }
 .tn-table td.fixed { background-image: linear-gradient(225deg, #e39a2b 5px, transparent 5px); }
 .tn-table-more { margin: 4px 0 0; font-size: .8em; opacity: .7; }
 /* Más résztvevő cellakijelölése (olvasó nézet): a tartomány az ő színével árnyalt, az aktív cella keretes,
@@ -2427,21 +2446,35 @@ dialog.panel:not(.table-dialog) > .panel-head { margin-bottom: 12px; }
    így szerkesztésbe lépéskor a tartalom nem mozdul. A sorszámok sávja a doboztól balra, az oszlopbetűk és a képletsor
    fölötte: a szerkesztő negatív margóval nyúlik ki a doboz HTML-rétegének keretéből (az nem vág le, editor.js
    renderFileBox).
-   Bal kinyúlás: 36 (sorszámok) + 4 (rés; a táblázatdoboznak nincs belső margója); felső: 28 (képletsor) + 24
-   (oszlopbetűk) + 4. */
+   Bal kinyúlás: 36 (sorszámok, közvetlenül a doboz mellett, rés nélkül); felső: 28 (képletsor) + 4 + 24 (oszlopbetűk,
+   közvetlenül a doboz fölött). Jobbra és lent 20 px: az oszlopok és a sorok +/− fogója a fejlécsávok végén (table-view.js
+   growHandle). A táblázat neve szerkesztés közben nem látszik (a fejlécsáv takarná). */
 .node-file.table-editing, .node-file.table-editing .node-body { overflow: visible; }
-.node-file-stack:has(> .table-editing) > .node-above { visibility: hidden; }
-.tn-table-editor { --tn-out-left: 40px; --tn-out-top: 56px; box-sizing: border-box; margin: calc(-1 * var(--tn-out-top)) 0 0 calc(-1 * var(--tn-out-left));
-  width: calc(100% + var(--tn-out-left)); height: calc(100% + var(--tn-out-top)); }
-.tn-table-editor > .tn-formula-bar { flex: none; box-sizing: border-box; height: 28px; border: 1px solid var(--tn-line); border-radius: 6px; }
+.node-file-stack:has(> :is(.table-editing, .table-edit-open)) > .node-above { visibility: hidden; }
+.tn-table-editor { --tn-out-left: 36px; --tn-out-top: 56px; --tn-grow: 20px; box-sizing: border-box; margin: calc(-1 * var(--tn-out-top)) 0 0 calc(-1 * var(--tn-out-left));
+  width: calc(100% + var(--tn-out-left) + var(--tn-grow)); height: calc(100% + var(--tn-out-top) + var(--tn-grow)); pointer-events: none; }
+.tn-table-editor > * { pointer-events: auto; }
+.tn-table-editor > .tn-formula-bar { flex: none; box-sizing: border-box; height: 28px; margin: 0 var(--tn-grow) 4px 0; border: 1px solid var(--tn-line); border-radius: 6px; }
 .tn-table-editor > .tn-problem { order: 3; }
-.tn-table-editor > .tn-grid { grid-template: 24px 4px minmax(0, 1fr) / 36px 4px minmax(0, 1fr); }
+.tn-table-editor > .tn-grid { grid-template: 24px minmax(0, 1fr) var(--tn-grow) / 36px minmax(0, 1fr) var(--tn-grow); pointer-events: none; }
+.tn-table-editor > .tn-grid > * { pointer-events: auto; }
 .tn-grid > .tn-corner { grid-area: 1 / 1; border-radius: 5px 0 0 0; }
-.tn-colstrip { grid-area: 1 / 3; border-radius: 5px 5px 0 0; }
-.tn-rowstrip { grid-area: 3 / 1; border-radius: 0 0 0 5px; }
-.tn-grid > .tn-table-scroll-host { grid-area: 3 / 3; }
-/* Az olvasó nézethez hasonlóan nincs belső térköz: a cellák és a fejlécek ugyanott állnak, mint olvasáskor. */
-.tn-table-scroll { box-sizing: border-box; padding: 0; }
+.tn-colstrip { grid-area: 1 / 2; border-radius: 0; }
+.tn-rowstrip { grid-area: 2 / 1; border-radius: 0; }
+.tn-grid > .tn-table-scroll-host { grid-area: 2 / 2; position: relative; }
+/* Sor / oszlop fogó: a sorszámok alatt, illetve az oszlopbetűk után, a sávokkal egy darabban. */
+.tn-grow { box-sizing: border-box; min-width: 0; min-height: 0; margin: 0; padding: 0; border: 1px solid color-mix(in srgb, currentColor 22%, var(--tn-paper, #fff));
+  background: var(--tn-head); color: color-mix(in srgb, currentColor 70%, transparent); font: 600 11px/1 system-ui, sans-serif; cursor: grab; touch-action: none; user-select: none; }
+.tn-grow:hover, .tn-grow.active { background: var(--tn-mark); color: inherit; }
+.tn-grow.active { cursor: grabbing; }
+.tn-grow-col { grid-area: 1 / 3; border-left: 0; border-radius: 0 5px 5px 0; cursor: ew-resize; }
+.tn-grow-row { grid-area: 3 / 1; border-top: 0; border-radius: 0 0 5px 5px; cursor: ns-resize; }
+/* Az olvasó nézethez hasonlóan nincs belső térköz: a cellák és a fejlécek ugyanott állnak, mint olvasáskor; a rács sarka
+   szögletes (a doboz kerete kívül áll, editor.js outsideFrame). Saját görgetés (own-scroll.js): a sáv helyét átlátszó szegély veszi el, mint az olvasó nézetben. */
+.tn-table-scroll { box-sizing: border-box; padding: 0; border-radius: 0; }
+.tn-table-scroll.own-scroll { overflow: hidden; }
+.tn-table-scroll.own-scroll.bar-y { border-right: 11px solid transparent; }
+.tn-table-scroll.own-scroll.bar-x { border-bottom: 11px solid transparent; }
 /* „Tartalom a dobozhoz” (editor.js renderTableFit, Rendering.swift fileBox): a táblázat CSS-transzformmal kicsinyedik
    (.html-part.table-fit); itt skálázatlanul rendeződik. Szerkesztéskor a sorszámok és az oszlopbetűk 4 px-re a táblázattól. */
 .table-fit-body { box-sizing: border-box; width: max-content; font-family: system-ui, sans-serif; line-height: 1.4; pointer-events: auto; }
@@ -2449,8 +2482,12 @@ dialog.panel:not(.table-dialog) > .panel-head { margin-bottom: 12px; }
 /* A fejlécsávok és a képletsor nem kicsinyednek a táblázattal: a `--tn-inv` (editor.js renderTableFit: 1 / illesztési
    arány) visszanagyítja őket, így a képernyőn akkorák, mint a skálázatlan táblázat szerkesztésekor (a doboz margóján túl
    is nyúlhatnak). Az oszlopfejlécek szélessége és a sorfejlécek magassága a táblázaté marad. */
-.table-fit-note .tn-table-editor { --tn-out-left: calc(40px * var(--tn-inv, 1)); --tn-out-top: calc(56px * var(--tn-inv, 1)); }
-.table-fit-note .tn-table-editor > .tn-grid { grid-template: calc(24px * var(--tn-inv, 1)) calc(4px * var(--tn-inv, 1)) minmax(0, 1fr) / calc(36px * var(--tn-inv, 1)) calc(4px * var(--tn-inv, 1)) minmax(0, 1fr); }
+.table-fit-note .tn-table-editor { --tn-out-left: calc(36px * var(--tn-inv, 1)); --tn-out-top: calc(56px * var(--tn-inv, 1)); --tn-grow: calc(20px * var(--tn-inv, 1)); }
+.table-fit-note .tn-table-editor > .tn-grid { grid-template: calc(24px * var(--tn-inv, 1)) minmax(0, 1fr) var(--tn-grow) / calc(36px * var(--tn-inv, 1)) minmax(0, 1fr) var(--tn-grow); }
+.table-fit-note .tn-table-editor > .tn-formula-bar { margin-bottom: calc(4px * var(--tn-inv, 1)); }
+.table-fit-note .tn-grow { font-size: calc(11px * var(--tn-inv, 1)); border-width: calc(1px * var(--tn-inv, 1)); }
+.table-fit-note .tn-grow-col { border-left-width: 0; border-radius: 0 calc(5px * var(--tn-inv, 1)) calc(5px * var(--tn-inv, 1)) 0; }
+.table-fit-note .tn-grow-row { border-top-width: 0; border-radius: 0 0 calc(5px * var(--tn-inv, 1)) calc(5px * var(--tn-inv, 1)); }
 .table-fit-note .tn-grid > .tn-corner { width: calc(36px * var(--tn-inv, 1)); height: calc(24px * var(--tn-inv, 1)); }
 .table-fit-note .tn-col-inner { height: calc(22px * var(--tn-inv, 1)); }
 .table-fit-note .tn-table.tn-editing :is(.tn-colhead th, .tn-rowhead) { font-size: calc(11px * var(--tn-inv, 1)); }
@@ -2460,10 +2497,9 @@ dialog.panel:not(.table-dialog) > .panel-head { margin-bottom: 12px; }
 .table-fit-note :is(.tn-name, .tn-formula) { padding: calc(2px * var(--tn-inv, 1)) calc(5px * var(--tn-inv, 1)); border-width: calc(1px * var(--tn-inv, 1)); border-radius: calc(4px * var(--tn-inv, 1)); font-size: calc(12px * var(--tn-inv, 1)); }
 .table-fit-note .tn-name { min-width: calc(46px * var(--tn-inv, 1)); }
 .table-fit-note :is(.tn-fx, .tn-problem) { font-size: calc(12px * var(--tn-inv, 1)); }
-.table-fit-note .tn-table-scroll { padding: 0; overflow: clip; }
+.table-fit-note .tn-table-scroll { padding: 0; overflow: clip; border-radius: 0; }
 .table-fit-note .tn-colstrip { padding-left: 0; }
 .table-fit-note .tn-rowstrip { padding-top: 0; }
-.tn-table.tn-editing td.header { background: color-mix(in srgb, currentColor 9%, transparent); }
 
 /* ===== Tartalom-animációk a szerkesztőben (doboz: node.animation; vonal: edge.animated) =====
    CSS-animáció 20 lépés/mp-re korlátozva (steps, minden szakasz 50 ms egész többszöröse), a szerkesztő a közös idővonal
