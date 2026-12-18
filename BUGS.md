@@ -8,12 +8,12 @@ Jelölés – minden tétel ezzel kezdődik:
 
 ### Dobozok szövege és szerkesztése (2026-12-17)
 
-- A sima doboz szövege a szerkesztés megkezdésekor 1–2 képponttal vízszintesen elcsúszik, a végén visszaugrik.
++ A sima doboz szövegének 1–2 képpontos vízszintes ugrása szerkesztés kezdetén a próbalapokon megszűnt (Safari: betűpár-szűkítés, mindkét böngésző: összevont szóközök; 2026-12-18) – valódi használatban, Safariban szemmel ellenőrizendő.
+- Safari, NAGYBETŰS lap: a 13-as betűs (`u-2`) és az illesztett betűméretű (`u-4`) doboz szerkesztéskor függőlegesen 2–3 képponttal eltér (13-as betűnél a sorköz a rajzon 16,25, az élő szövegben 17 px); Chrome-ban egyezik.
+- Safari: a doboz neve, megjegyzése és a vonalfelirat középre zárt SVG-sora még a betűpár-szűkítés nélküli hosszal igazodik (a doboz szövegén javítva, `justify.js` `kerningShift`), szerkesztéskor ~1 képpontot ugorhat.
+* Túlcsorduló doboz (`u-5`, `md-over`, `egysoros-over`): nyugalomban „…” / „•••”, szerkesztéskor a teljes szöveg látszik – az értékelő eltérésnek jelzi; szándékos-e, vagy a próbának kell elfogadnia?
+- `csv-wide`: szerkesztéskor csak a szerkesztett cella kerete tér el (Chrome 1,9%, Safari 3,4%) – várt különbség; az értékelő Safariban eltérésnek jelzi, a szabályt bővíteni kellene.
 - A .md doboz három állapotának egyezése (nyugalmi, kijelölt, szerkesztett) csak 100%-os nagyításon mért; más nagyításon és a többi fájltípuson Chrome-ban megismétlendő.
-- Füzetlap Safariban: a szerkesztett .txt vonalazásának javítása (nagyított réteg, `app.css` `[data-font-zoom]`) után a Safari-próba megszakadt; a `fuzet` lap újramérendő. Az előző futásban a .txt szerkesztéskor 3 px-lel, a .md / tördelés nélküli .md 1–3 px-lel tért el, az `f-mdnw-xy` a kilépés után más képet mutatott.
-- Safariban ebben a körben nem futott: `nagybetus`, `tordeles`, `meretek`, `fajlok` (a Chrome mind egyezik).
-- Chrome: a `csv-wide` szerkesztéskor 1,9% [-10,6] eltérés (a kijelölt cella kerete; az értékelő elfogadja, de megnézendő, hogy csak a keret-e).
-- A sima doboz NAGYBETŰS félkövérsége a `chrome-new-file.mjs`-ben bukik: a doboz `<text>` elemének számolt vastagsága 400 (lehet, hogy a próba rossz elemet néz, vagy a nyugalmi kép nem frissül).
 - Nincs böngészőben kipróbálva: új fájl azonnali írása, a fájlböngésző „Törlés” gombja, törölt fájl visszahelyezése, az új fájl-, táblázat- és grafikondoboz 20-as betűmérettel.
 - A húzás indulási késése (`chrome-dragdelay.mjs`) a kijelölés és a nyugalmi kép átadásának változása után nincs újramérve.
 

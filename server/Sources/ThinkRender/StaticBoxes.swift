@@ -24,6 +24,10 @@ private let sansDrop = 0.375, monoDrop = 0.335
 /// `round(down, 1.4em, 1px)` – a Safari a tört sormagasságot egyébként is egészre vágja).
 package func monoLineHeight(_ size: Double) -> Double { max(1, (size * 1.4 + 0.0001).rounded(.down)) }
 
+/// Füzetlapon az egyenközű jegyzet (szöveg, kód, nyers .md) sorköze és vonaltávolsága: 1,6 em, egész képpontra lefelé kerekítve
+/// (editor.js notebookRule; a Safari a tört sormagasságot kerekíti, a szöveg elcsúszott volna a vonalaktól).
+package func notebookPitch(_ size: Double) -> Double { max(1, (size * 1.6 + 0.0001).rounded(.down)) }
+
 /// Az egyenközű sor alapvonala a sor tetejétől, ahogy a néző böngészője számolja: a betű fölső és alsó magassága kerekítve, a maradék
 /// hely fele lefelé kerekítve kerül fölé. A két böngésző más betűmagassággal dolgozik (Chrome: 0,9525 / 0,24 em, Safari: 0,9668 / 0,2109 em),
 /// és a kerekítés a kijelző (Chrome), illetve a nagyított réteg (Safari, font-zoom.js) képpontjára megy; 8–64 px-es betűn mérve, 2026-12-17.
@@ -1226,6 +1230,8 @@ package func staticFileBox(_ node: Idea, file: CanvasFile, url: String, download
         var shown = (x: max(0, scroll.x), y: max(0, scroll.y))
         // Füzetlap vonalai: a látható terület (a görgetősávok nélkül), mint az élő jegyzet háttere.
         var ruled = (width: box.width, height: box.height)
+        // A vonalak sorköze: egyenközű jegyzetnél egész képpont, a formázott .md-nél (letöltött kép) 1,6 em.
+        var rulePitch = notebookPitch(fontSize)
         // A görgetés a tartalom méretéhez szorítva (mint a böngésző).
         func clamp(_ total: Double, _ room: Double, _ value: Double) -> Double { max(0, min(value, total - room)) }
         // Egyenközű szöveg a görgetés helyén; tördelés nélkül a sávok által szabadon hagyott részre vágva (mint az élő jegyzet).
@@ -1282,7 +1288,7 @@ package func staticFileBox(_ node: Idea, file: CanvasFile, url: String, download
                     body = plainText("A táblázat nem olvasható.", x: box.x + pad.left, y: box.y + pad.top + 14, size: fontSize, color: ink, extra: " fill-opacity=\"0.6\"")
                 }
             case "code":
-                let size = (notebook ? 1 : 0.92) * fontSize, step = notebook ? size * 1.6 : monoLineHeight(size)
+                let size = (notebook ? 1 : 0.92) * fontSize, step = notebook ? notebookPitch(size) : monoLineHeight(size)
                 let mono = monoScrolled(preview, ext: ext, colored: CodeHighlight.supports(ext), wrap: node.noWrap != true, inner: inner.width, size: size,
                                         lineHeight: step, unit: fontSize * (notebook ? 1 : 0.92) * 1.4, scroll: scroll, pad: pad,
                                         box: (box.width, box.height), ink: ink, family: staticPlainMono, advance: plainMonoAdvance)
@@ -1310,11 +1316,12 @@ package func staticFileBox(_ node: Idea, file: CanvasFile, url: String, download
                     let sx = free ? halfPixel(clamp(wide, room, scroll.x)) : 0
                     shown = (sx, sy)
                     if tall { ruled.width -= noteScrollbar }
+                    rulePitch = 1.6 * fontSize
                     let visible = layout.pieces.filter { $0.bottom > sy - pad.top && $0.top < sy + box.height }
                     body = "<g transform=\"translate(\(n(-sx)) \(n(-sy)))\">" + visible.map(\.svg).joined() + "</g>"
                     total = (wide > room ? wide + pad.left + pad.right : 0, layout.height + pad.top + pad.bottom)
                 } else {
-                    let size = (notebook ? 1 : 0.92) * fontSize, step = notebook ? size * 1.6 : monoLineHeight(size)
+                    let size = (notebook ? 1 : 0.92) * fontSize, step = notebook ? notebookPitch(size) : monoLineHeight(size)
                     let mono = monoScrolled(preview, ext: markdown ? "md" : ext, colored: markdown, wrap: node.noWrap != true, inner: inner.width, size: size,
                                             lineHeight: step, unit: fontSize * (notebook ? 1 : 0.92) * 1.4, scroll: scroll, pad: pad,
                                             box: (box.width, box.height), ink: ink, family: staticPlainMono, advance: plainMonoAdvance)
@@ -1326,7 +1333,7 @@ package func staticFileBox(_ node: Idea, file: CanvasFile, url: String, download
         }
         if notebook, !body.isEmpty {
             // Füzetlap: a sorvonalak a jegyzet tartalomterületén (app.css .paper-notebook .node-note).
-            let pitch = 1.6 * fontSize, rule = graphics?.paper?.rule ?? "#9cc3e6"
+            let pitch = rulePitch, rule = graphics?.paper?.rule ?? "#9cc3e6"
             var d = "", y = box.y + pad.top + 2.5 + 0.36 * fontSize - pitch / 2 + pitch - 0.5 - shown.y.truncatingRemainder(dividingBy: pitch)
             while y < box.y + ruled.height { if y > box.y { d += "M\(n(box.x)) \(n(y))H\(n(box.x + ruled.width))" }; y += pitch }
             if !d.isEmpty { body = "<path d=\"\(d)\" stroke=\"\(escaped(rule))\" stroke-width=\"1\"/>" + body }

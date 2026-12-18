@@ -195,7 +195,7 @@ try {
   check(bottom[0] === "Tulajdonságok" && /[Pp]éldány/.test(bottom[1]), "a példány a legalsó sor 2. gombja", bottom);
   const upper = await js(`[...document.querySelectorAll(".quick-tools-above button")].map(b => b.getAttribute("aria-label")).find(l => /nagybet/i.test(l))`);
   await press(upper); await sleep(1200); await io.key("Escape"); await sleep(400);
-  const weight = await js(`(() => { const t = ${plainAt}.querySelector("text"); return t && [getComputedStyle(t).fontWeight, t.textContent]; })()`);
+  const weight = await js(`(() => { const t = ${plainAt}.querySelector("text.node-text tspan"); return t && [getComputedStyle(t).fontWeight, t.textContent]; })()`);
   check((await nodes()).find(n => n.id === plain).uppercase === true && weight?.[0] === "700", "a nagybetűs szöveg félkövér", weight);
   await shot("nagybetus");
   await io.click(...await free()); await sleep(400);

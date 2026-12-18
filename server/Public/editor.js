@@ -23,7 +23,7 @@ import {fitMenuShape} from "./menu-shape.js?v=1";
 import {sketchSeed, sketchOutline, sketchPaths, sketchShift, stickyColor} from "./sketch.js?v=3";
 import {showTooltip, hideTooltip} from "./tooltip.js";
 import "./peer-popup.js?v=3";
-import {justifyRows, justifyShifts} from "./justify.js?v=8";
+import {justifyRows, justifyShifts, kerningShift} from "./justify.js?v=12";
 import {forfeitNodes, liveConnection, rebaseEntity, rebaseWorksheet, scopedChange} from "./collaboration.js?v=23";
 import {worksheetLink, linkIcons, openExternalLink} from "./links.js";
 import {indentLines} from "./text-indent.js?v=1";
@@ -9772,6 +9772,10 @@ createApp({
             grow: box && growNext === node.id, growRows: box && growNext === node.id, growTop: node.position.y - node.height / 2, growHeight: node.height, growLeft: node.position.x - node.width / 2, growWidth: node.width});
           growNext = null;
           renderCodeEdit();
+          // A szerkesztőre váltáskor a tartalom egy pillanatra üres: a Safari a fájl görgetését ilyenkor a tetejére vágta (a
+          // formázott .md szerkesztése a mentett hely helyett az elején nyílt). A mentett helyre vissza, mint csatoláskor.
+          const scroller = !box && el.closest(".node-note");
+          if (scroller) { scroller.__scrollKey = null; applyScroll(node, scroller, true); }
           el.focus({preventScroll: true});
           // Dupla kattintással nyitva: a kurzor a kattintás helyére kerül, és egy gyors harmadik kattintás a teljes szöveget
           // jelöli ki (codePointerDown). Más úton (új doboz, menü): doboz szövegénél a teljes szöveg kijelölve (a gépelés
@@ -11438,6 +11442,14 @@ createApp({
       return h("img", {key: "rest", class: "node-rest", alt: "", draggable: false,
         src: "/api/box-svg/" + path + "?id=" + encodeURIComponent(node.id) + "&mode=" + mode.value + (raw ? "&raw=1" : "") + (restZoom !== 1 && (markdownFile(node) || monoFile(node)) ? "&fz=" + restZoom : "") + (webkit && monoFile(node) ? "&wk=1" : "") + "&v=" + key.toString(36)});
     }
+    // Füzetlap, egyenközű jegyzet (szöveg, kód, nyers .md): a sorköz egész képpont, és a vonalak ehhez igazodnak (a Safari a
+    // tört sormagasságot lefelé kerekíti, a szöveg soronként elcsúszott a vonalaktól). Kész px-értékek (calc() nélkül: a Safari
+    // nagyított rétege a színátmenet calc()-os határát rosszul számolja); StaticBoxes.swift `notebookPitch`.
+    function notebookRule(node) {
+      if (paperKind(node) !== "notebook" || (markdownFile(node) && !rawMarkdown(node))) return null;
+      const size = node.fontSize ?? 13, pitch = Math.max(1, Math.floor(size * 1.6 + 1e-4));
+      return {"--rule": pitch + "px", "--rule-at": Math.round((.36 * size + pitch / 2) * 100) / 100 + "px"};
+    }
     function renderFileBox(node, destination, editing = false) {
       const file = node.file, root = rootType(node.type);
       let content;
@@ -11472,7 +11484,7 @@ createApp({
         // Ugyanaz a képelem (`key: "rest"`) marad: a Vue áthelyezi, nem kell újra betölteni és dekódolni.
         const handover = restHandover.has(node.id) ? h("img", {key: "rest", class: "node-rest-handover", alt: "", draggable: false,
           src: restHandover.get(node.id)}) : null;
-        content = h("div", {key: "note", class: ["node-note", {"own-scroll": ownScroll, "no-wrap": unwrapped(node)}], style: {fontSize: (node.fontSize ?? 13) + "px", ...letterFixes(node.fontSize ?? 13)},
+        content = h("div", {key: "note", class: ["node-note", {"own-scroll": ownScroll, "no-wrap": unwrapped(node)}], style: {fontSize: (node.fontSize ?? 13) + "px", ...letterFixes(node.fontSize ?? 13), ...notebookRule(node)},
           onPointerdown: e => scrollbarPress(e, node), onMousedown: e => scrollbarPress(e, node), onTouchstart: e => scrollbarPress(e, node), onWheel: e => stopScroll(e, node),
           onScrollCapture: e => handoverScrolled(node, e),
           onScroll: e => { trackScroll(node, e.currentTarget); shareScroll(node, e.currentTarget); csvScrolled(node, e.currentTarget); },
@@ -12508,6 +12520,11 @@ createApp({
       ])]);
     }
     // Sorkizárt sor attribútumai: kulcs a pontos hossz megjegyzéséhez és az eltolások listája.
+    // A sor vízszintes helye; Safariban a középre / jobbra zárt sor a betűpárok szűkítésével eltolva (justify.js kerningShift).
+    function lineAnchor(line, node, shift = 0) {
+      const kerning = line.justifyWidth === undefined ? kerningShift({text: line.text, weight: node.uppercase ? 700 : 400, family: fontFamily(node.font)}, line.size, line.anchor) : 0;
+      return {x: kerning ? Math.round((line.x + shift + kerning) * 100) / 100 : line.x + shift, "text-anchor": line.anchor};
+    }
     function justified(line, node) {
       if (line.justifyWidth === undefined) return undefined;
       const run = {text: line.text, weight: node.uppercase ? 700 : 400, family: fontFamily(node.font)};
@@ -12668,8 +12685,8 @@ createApp({
               beginDrag(e,"text",{nodeID: node.id, bounds});
               claimGesture(node);
             },
-            x: line.x + (textDrag ? textDrag.delta.x : 0),
-            y: line.y + (textDrag ? textDrag.delta.y : 0), "text-anchor": line.anchor,
+            ...lineAnchor(line, node, textDrag ? textDrag.delta.x : 0),
+            y: line.y + (textDrag ? textDrag.delta.y : 0),
             "data-justify": line.justifyWidth, fill: labelFill, "font-size": line.size, "font-weight": node.uppercase ? 700 : 400,
             // Sorkizárás: a szóközök tágítása `dx` listával, a rajzolás előtt kiszámolva (Public/justify.js justifyShifts).
             ...justified(line, node),

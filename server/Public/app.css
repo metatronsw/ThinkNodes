@@ -2172,17 +2172,17 @@ tr.tn-spacer { padding: 0; border: 0; }
 @property --note-em { syntax: "<length>"; inherits: true; initial-value: 13px; }
 @property --pitch { syntax: "<length>"; inherits: true; initial-value: 20.8px; }
 .paper-notebook .node-note { padding: 10px 14px 10px 46px; --pitch: calc(1.6 * 1em);
-  /* A vonalak közvetlenül em-ből (= --pitch): a Safari nagyított rétegében (font-zoom.js, zoom: 2) a regisztrált --pitch a
-     háttérben kétszeres lett; lásd lejjebb a [data-font-zoom] szabályt is. */
-  background-image: repeating-linear-gradient(to bottom, transparent 0 calc(1.6em - 1px), var(--paper-rule, #9cc3e6) calc(1.6em - 1px) 1.6em);
-  background-origin: content-box; background-position: 0 calc(2.5px - .44em); background-attachment: local; }
+  /* A vonalak calc() nélkül, közvetlenül em-ből (= --pitch): a Safari nagyított rétegében (font-zoom.js, zoom: 2) és a .md
+     nyugalmi képén a regisztrált --pitch kétszeres, a színátmenet calc()-os határa fele akkora lett, a vonal sávvá hízott.
+     A minta az első vonal előtt 1,5 px-lel kezdődik (1,16 em = 1,6 em − 0,44 em; az első vonal a szöveg első sora alatt,
+     2,5 px − 0,44 em + 1,6 em − 1 px-nél), és lefelé a tartalom kétszereséig ér: fölötte, a felső margóban nincs vonal, mint
+     a nyugalmi képen (StaticBoxes.swift). Vízszintesen ismétlődik, így a bal margón is átfut. Egyenközű jegyzetnél a sorköz
+     egész képpont: --rule és --rule-at a szerkesztőből jön (editor.js notebookRule). */
+  background-image: repeating-linear-gradient(to bottom, transparent 0 1.5px, var(--paper-rule, #9cc3e6) 1.5px 2.5px, transparent 2.5px var(--rule, 1.6em));
+  background-origin: content-box; background-position: 0 var(--rule-at, 1.16em); background-size: 100% 200%; background-repeat: repeat-x;
+  background-attachment: local; }
 .paper-notebook :is(.node-note, .formatted-text) { --note-em: 1em; }
-/* Safari nagyított réteg: a színátmenet calc()-os határát a zoom nélküli egységben (felezve) veszi, a vonal sávvá hízott.
-   Itt a vonal egy 1,6 em magas, ismétlődő mintában áll, calc() nélkül: a minta −0,44 em-nél kezdődik, a vonal 1,5 px-lel
-   lejjebb (együtt ugyanott, mint fent a 2,5 px − 0,44 em eltolás és a sor utolsó képpontja). Chrome-ban nincs nagyított réteg. */
-.paper-notebook .node-note:is([data-font-zoom] *) { background-image: linear-gradient(to bottom, transparent 1.5px, var(--paper-rule, #9cc3e6) 1.5px 2.5px, transparent 2.5px);
-  background-size: 100% 1.6em; background-position: 0 -.44em; }
-.paper-notebook .node-note, .paper-notebook .node-note * { line-height: 1.6; }
+.paper-notebook .node-note, .paper-notebook .node-note * { line-height: var(--rule, 1.6); }
 .paper-notebook .node-note :is(.node-code, .node-plain) { font-size: 1em; }
 .paper-notebook .formatted-text :is(h1, h2, h3, h4, h5, h6, p, ul, ol, li, pre, blockquote, table, hr) { margin-block: 0; }
 .paper-notebook .formatted-text > * + * { margin-top: var(--pitch); }
@@ -2958,6 +2958,9 @@ body:has(> .site-footer) > * { flex-shrink: 0; }
 .world[data-lod="2"] [data-node]:not(.own-selected) .node-text-big { display: none; }
 /* tnPerf.textLines (editor.js): az elrejtett szöveg helyén soronként egy sáv, mint a bélyegképen. */
 .node-text-bars { display: none; }
+/* A szerkesztő SVG-szövegén az `xml:space` attribútum névtér nélkül kerül fel (Vue), így a böngésző nem ismeri fel: a sor
+   eleji és a szavak közti több szóköz összeolvadt (a szerver képén és a dobozon szerkesztve megmarad). */
+[xml\:space="preserve"] { white-space: pre; }
 .world[data-lod] [data-node]:not(.own-selected) .node-text-bars:not(.big),
 .world[data-lod="2"] [data-node]:not(.own-selected) .node-text-bars.big { display: inline; }
 

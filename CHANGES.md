@@ -1,5 +1,11 @@
 # Változások
 
+## 2026-12-18 – Füzetlap és dobozszöveg Safariban
+
+- **Füzetlap:** az egyenközű jegyzet (.txt, kód, nyers .md) sorköze és vonaltávolsága egész képpont; Safariban a szöveg nem csúszik el a vonalaktól.
+- **Doboz szövege:** a sor eleji és a szavak közti több szóköz a rajzon is megmarad. Safariban a középre / jobbra zárt és a sorkizárt (pl. NAGYBETŰS) szöveg szerkesztéskor nem ugrik el.
+- **Formázott .md Safariban:** a görgetett doboz szerkesztésbe lépéskor a helyén marad.
+
 ## 2026-12-17 – Disable Wrap kapcsoló, helyi menük, fájlböngésző
 
 - **Disable Wrap:** a .txt, a .md és a kódfájlok dobozán (a .md-n formázott és Nyers nézetben is) kikapcsolható a sortördelés, alapból tördel. Bekapcsolva a hosszú sorok egy sorban maradnak, a doboz vízszintes görgetősávot is kap; a kurzor és a kijelölés oldalra is görget. Helyi menü (a sorkizárás mellett), Tulajdonságok, `/tördelésnélkül` parancs, MCP: `no_wrap`.

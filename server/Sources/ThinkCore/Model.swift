@@ -1582,7 +1582,7 @@ package final class WorksheetStore: @unchecked Sendable {
             var hasher = SHA256()
             hasher.update(data: (try? JSONEncoder().encode(piece)) ?? Data())
             for key in texts.keys.sorted() { hasher.update(data: Data((key + "\u{0}" + (texts[key] ?? "") + "\u{0}").utf8)) }
-            hasher.update(data: Data("\(mode ?? "")|\(Themes.renderEpoch.timeIntervalSince1970)|sav5|\(fontZoom)|\(webkit)".utf8))
+            hasher.update(data: Data("\(mode ?? "")|\(Themes.renderEpoch.timeIntervalSince1970)|sav6|\(fontZoom)|\(webkit)".utf8))
             let tag = hasher.finalize().prefix(12).map { String(format: "%02x", $0) }.joined()
             if let cached = boxDrawings[tag] { return (cached, tag) }
             let frame = (x: node.position.x - node.width / 2, y: node.position.y - node.height / 2, width: max(1, node.width), height: max(1, node.height))

@@ -1,3 +1,8 @@
+- 2026-12-18 · Füzetlap, egyenközű jegyzet: a sorköz egész képpont, a vonalak ehhez igazodnak; Safariban a szöveg nem csúszik el a vonalaktól (mindhárom állapot egyezik mindkét böngészőben).
+- 2026-12-18 · Safari: a görgetett formázott .md szerkesztésbe lépéskor nem ugrik a tetejére.
+- 2026-12-18 · Safari: a doboz középre / jobbra zárt és sorkizárt szövege nem csúszik el szerkesztéskor (a WebKit SVG-szöveg betűpár-szűkítés nélküli hosszal igazított).
+- 2026-12-18 · A doboz rajzán a sor eleji és a szavak közti több szóköz megmarad (az `xml:space` a böngészőben nem hatott), mint a szerver képén és szerkesztéskor.
+- 2026-12-18 · A `chrome-new-file.mjs` NAGYBETŰS-félkövér próbája a sor elemét nézi (a vastagság ott van), átmegy.
 - 2026-12-17 · Az `mcpJunctionsDistributeSplitAndCarryLabels` Swift-teszt elvárásai a 10 egységes csomóponthoz igazítva, újra átmegy.
 - 2026-12-17 · Nagy (virtuális) CSV: a doboz nem nyúlik a görgetősáv miatt szélesebbre; a nyugalmi kép oszlopszélessége az élő nézetével egyezik.
 - 2026-12-17 · A táblázatfájl hiányos `header` mezővel is olvasható (korábban „A táblázat nem olvasható”).
