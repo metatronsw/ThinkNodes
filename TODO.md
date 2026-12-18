@@ -11,8 +11,8 @@ Jelölés – minden tétel ezzel kezdődik:
 * A SUMIF / AVERAGEIF kisebb összegzendő tartománya nem nyúlik túl a megadotton (Excel kinyújtja): maradjon így, vagy a függőségkövetés is kövesse.
 
 # Munkafüzet munkalapokkal (`server/docs/munkalapok-plan.md`, `munkalapok` ág, 2026-12-18)
-- Böngészőben kipróbálni: fülsor (váltás, „+”, átnevezés, helyi menü, visszavonás), illesztett táblázat fülekkel, grafikon munkalapválasztója, xlsx feltöltés mindhárom választással, teljes munkafüzet cseréje, xlsx letöltés.
-- `projects/test/munkalapok` próbalap (több munkalapos táblázat, munkalapközi képlet, grafikon a második munkalapról).
+- Böngészőben kipróbálni (próbalap: `test/munkalapok`): fülsor (váltás, „+”, átnevezés, helyi menü, visszavonás), illesztett táblázat fülekkel, grafikon munkalapválasztója, xlsx feltöltés mindhárom választással, teljes munkafüzet cseréje, xlsx letöltés.
+* Nem kijelölt táblázat fülére kattintva az első kattintás csak kijelöl (a nyugalmi kép nem kattintható), a váltás a második kattintásra jön: váltson-e rögtön.
 - Képlet írásakor fülre kattintva hivatkozás a másik munkalapra.
 - Fülek húzással rendezése; nyilak sok fülnél (most kerékkel görgethető).
 - A többi résztvevő cellajelölése munkalap szerint (most minden munkalapon látszik).
