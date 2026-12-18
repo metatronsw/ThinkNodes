@@ -1993,6 +1993,8 @@ svg text { text-rendering: geometricPrecision; }
 .tn-table.no-grid :is(thead th, tr.header td) { border-color: color-mix(in srgb, currentColor 9%, var(--tn-paper, #fff)); }
 .tn-table td.num, .tn-table th.num { text-align: right; }
 .tn-table td.bool, .tn-table th.bool { text-align: center; }
+/* Aláhúzás rögzített helyen (az alapvonal alatt 2 px, 1 px vastag): a nyugalmi kép (StaticBoxes.swift gridSVG) ugyanide rajzolja. */
+.tn-table :is(td, th) { text-underline-offset: 2px; text-decoration-thickness: 1px; text-decoration-skip-ink: none; }
 .tn-table td.err { -webkit-text-fill-color: #b00020; text-align: center; }
 .tn-table td.fixed { background-image: linear-gradient(225deg, #e39a2b 5px, transparent 5px); }
 .tn-table-more { margin: 4px 0 0; font-size: .8em; opacity: .7; }
@@ -2469,6 +2471,8 @@ dialog.panel:not(.table-dialog) > .panel-head { margin-bottom: 12px; }
 .tn-grow.active { cursor: grabbing; }
 .tn-grow-col { grid-area: 1 / 3; border-left: 0; border-radius: 0 5px 5px 0; cursor: ew-resize; }
 .tn-grow-row { grid-area: 3 / 1; border-top: 0; border-radius: 0 0 5px 5px; cursor: ns-resize; }
+/* A fogó jele („◦”) nagyobb, mint a húzás közbeni „+2 / −1” felirat (2026-12-18). */
+.tn-grow-mark { font-size: 1.9em; line-height: 0; pointer-events: none; }
 /* Az olvasó nézethez hasonlóan nincs belső térköz: a cellák és a fejlécek ugyanott állnak, mint olvasáskor; a rács sarka
    szögletes (a doboz kerete kívül áll, editor.js outsideFrame). Saját görgetés (own-scroll.js): a sáv helyét átlátszó szegély veszi el, mint az olvasó nézetben. */
 .tn-table-scroll { box-sizing: border-box; padding: 0; border-radius: 0; }
@@ -2491,6 +2495,9 @@ dialog.panel:not(.table-dialog) > .panel-head { margin-bottom: 12px; }
 .table-fit-note .tn-grid > .tn-corner { width: calc(36px * var(--tn-inv, 1)); height: calc(24px * var(--tn-inv, 1)); }
 .table-fit-note .tn-col-inner { height: calc(22px * var(--tn-inv, 1)); }
 .table-fit-note .tn-table.tn-editing :is(.tn-colhead th, .tn-rowhead) { font-size: calc(11px * var(--tn-inv, 1)); }
+/* A sorszám a sorában marad: a betűje legfeljebb 14 egység (a sor legalább 24), belső margó nélkül. A visszanagyított 11 px kis
+   nagyításon magasabb volt a sornál, és a sorszámsáv sorai elcsúsztak a rács soraitól (2026-12-18). */
+.table-fit-note .tn-table.tn-editing .tn-rowhead { font-size: min(calc(11px * var(--tn-inv, 1)), 14px); line-height: 1; padding: 0; }
 .table-fit-note .tn-formula-bar { gap: calc(4px * var(--tn-inv, 1)); padding: calc(3px * var(--tn-inv, 1)) calc(4px * var(--tn-inv, 1)); border-bottom-width: calc(1px * var(--tn-inv, 1)); }
 /* A képletsor magassága is visszanagyodik (a felső kinyúlás 28 px-e): különben a táblázat szerkesztésre nyitva lejjebb állt. */
 .table-fit-note .tn-table-editor > .tn-formula-bar { height: calc(28px * var(--tn-inv, 1)); border-width: calc(1px * var(--tn-inv, 1)); border-radius: calc(6px * var(--tn-inv, 1)); }

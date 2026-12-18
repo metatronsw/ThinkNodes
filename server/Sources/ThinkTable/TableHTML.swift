@@ -6,6 +6,9 @@ import Foundation
 public enum TableHTML {
     public static let defaultColumnWidth = 80.0
     public static let defaultRowHeight = 24.0
+    /// A legkeskenyebb kirajzolt oszlop (2 betű + margó 13-as egyenközű betűvel; table-view.js leastColumnWidth): a régi,
+    /// keskenyebbre mentett oszlop is ekkora, hogy a tartalma látsszon.
+    public static let leastColumnWidth = 28.0
     public static let maxPreviewRows = 200
 
     static func escaped(_ text: String) -> String {
@@ -73,12 +76,12 @@ public enum TableHTML {
         var width = 0.0
         for column in 0..<document.size.cols {
             let set: Double = document.cols?[CellAddress.columnName(column)]?.w ?? defaultColumnWidth
-            width += Double(Int(max(16, min(set, 2000))))
+            width += Double(Int(max(leastColumnWidth, min(set, 2000))))
         }
         var height = 0.0
         for row in 0..<rows {
             let set: Double = document.rows?[String(row + 1)]?.h ?? defaultRowHeight
-            height += max(12, min(set, 2000))
+            height += max(defaultRowHeight, min(set, 2000))  // a cella CSS-magassága (24 px) alá nem megy
         }
         return (width, height + (document.size.rows > rows ? 24 : 0))
     }
@@ -88,7 +91,7 @@ public enum TableHTML {
         let headerRows = min(document.header?.rows ?? 0, rows)
         // A teljes szélesség kifejezett: rögzített oszlopszélességekhez (table-layout: fixed) kell, különben a böngésző
         // a tartalomhoz igazít (pl. a félkövér betű szélesíti az oszlopot). A szerkesztő `tableWidth`-jének párja.
-        let widths = (0..<cols).map { Int(max(16, min(document.cols?[CellAddress.columnName($0)]?.w ?? defaultColumnWidth, 2000))) }
+        let widths = (0..<cols).map { Int(max(leastColumnWidth, min(document.cols?[CellAddress.columnName($0)]?.w ?? defaultColumnWidth, 2000))) }
         var html = "<table class=\"tn-table\(document.grid == false ? " no-grid" : "")\" style=\"width:\(widths.reduce(0, +))px\"><colgroup>"
         // Önlezáró elem: a táblázat a munkalap SVG-jébe (XML) is bekerül – lezáratlan <col> mellett az előnézeti kép
         // betölthetetlen volt (a főoldali kártyák háttere üres maradt).
@@ -96,7 +99,7 @@ public enum TableHTML {
         html += "</colgroup>"
         func row(_ r: Int, cell tag: String) -> String {
             let height = document.rows?[String(r + 1)]?.h ?? defaultRowHeight
-            var line = height == defaultRowHeight ? "<tr>" : "<tr style=\"height:\(Int(max(12, min(height, 2000))))px\">"
+            var line = height == defaultRowHeight ? "<tr>" : "<tr style=\"height:\(Int(max(defaultRowHeight, min(height, 2000))))px\">"
             for c in 0..<cols {
                 let cell = document[CellAddress(row: r, col: c)]
                 let style = document.style(of: cell)

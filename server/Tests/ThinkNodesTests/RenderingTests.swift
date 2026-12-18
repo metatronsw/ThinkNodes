@@ -1017,6 +1017,11 @@ func polygonBoxesRoundTrip(shape: Shape, corners: Int, borderX: String) throws {
     // Margó nélkül, a doboz bal felső sarkából (2026-12-08): 20 sor × 24 px + 1 = 481 magas; 260 / 481 = 0,5405 (a
     // szélesség: 420 / 401 = 1,047 – a kisebb számít).
     #expect(svg.contains(#"<g class="table-fit" transform="translate(-210 -130) scale(0.541)">"#))
+    // Legfeljebb 2%-os aránykülönbség (pl. kerekítés, más által módosított tábla): a tábla mindkét irányban a dobozra feszül.
+    var near = saved.nodes[0]
+    near.width = 401; near.height = 485
+    let stretched = boardSVG(Worksheet(title: "Táblázat", nodes: [near]), fileText: { _ in text })
+    #expect(stretched.contains(#"scale(1 1.008)"#) || stretched.contains(#"scale(1.000 1.008)"#))
     // A tábla mérete a vágásban: 5 × 80 + 1 széles, 481 magas.
     #expect(svg.contains(#"<rect width="401" height="481"/>"#))
     node.contentFit = nil

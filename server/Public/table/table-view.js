@@ -9,6 +9,9 @@ import {clientRect} from "../font-zoom.js";
 import {grabBar, ownScroll, watchScroll} from "../own-scroll.js?v=5";
 
 export const defaultColumnWidth = 80, defaultRowHeight = 24, previewRows = 200;
+// A legkeskenyebb kirajzolt oszlop: 2 betű 13-as egyenközű betűvel + margó (narrowestColumn(13)); a régi, ennél keskenyebbre
+// mentett oszlop is ekkora, hogy a tartalma („1…”) látsszon (StaticBoxes.swift / TableHTML.swift narrowestColumn, 2026-12-18).
+export const leastColumnWidth = 28;
 
 
 const hexColor = value => typeof value === "string" && /^#([0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(value) ? value : null;
@@ -39,12 +42,13 @@ export function cellStyle(style) {
 }
 
 const kind = value => typeof value === "number" ? "num" : typeof value === "boolean" ? "bool" : value && typeof value === "object" ? "err" : "txt";
-const columnWidth = (doc, c) => Math.max(16, Math.min(doc.cols?.[columnName(c)]?.w ?? defaultColumnWidth, 2000));
+const columnWidth = (doc, c) => Math.max(leastColumnWidth, Math.min(doc.cols?.[columnName(c)]?.w ?? defaultColumnWidth, 2000));
 // A sor magassága: a beállított (alap 24 px), de legalább a szöveg magassága (`least`, leastRowHeight). Mindig egész képpont,
 // és a sor kifejezetten ekkora (a nyugalmi kép, az olvasó és a szerkesztő nézet ugyanígy; StaticBoxes.swift tableGrid):
 // a tört sormagasság a rácsvonalat és a szöveget soronként más képpontra tette, a tartalomhoz nőtt sor pedig üres
-// táblázatnál (24 px) és kitöltöttnél (nagy betűvel több) más volt.
-export const rowHeight = (doc, r, least = 0) => Math.max(least && least + borderExtra(doc, r), Math.max(12, Math.min(doc.rows?.[String(r + 1)]?.h ?? defaultRowHeight, 2000)));
+// táblázatnál (24 px) és kitöltöttnél (nagy betűvel több) más volt. A sor legalább 24 px (app.css .tn-table td `height`:
+// a böngésző ennél alacsonyabbra nem rajzolja; a 12 px-es alsó korláttal a doboz a rácsnál kisebb lett, 2026-12-18).
+export const rowHeight = (doc, r, least = 0) => Math.max(least && least + borderExtra(doc, r), Math.max(defaultRowHeight, Math.min(doc.rows?.[String(r + 1)]?.h ?? defaultRowHeight, 2000)));
 // Saját cellakeret vastagsága (borderCSS; nincs: 0).
 const lineWidth = line => !(line?.w > 0) ? 0 : line.style === "double" ? 3 : Math.min(Math.max(line.w, 1), 3);
 // A cella felső és alsó vonalának vastagsága az összevont keretben: a cella saját és a szomszéd sor cellájának kerete
@@ -66,6 +70,23 @@ function borderExtra(doc, r) {
 }
 // A sor legalább a szöveg magas (app.css .tn-table: 0,9 em, 1,3-es sormagasság, 2 + 2 px belső margó, 1 px keret), egész
 // képpontra felfelé kerekítve; `fontSize`: a doboz betűmérete (0: nincs alsó korlát).
+// A legkeskenyebb oszlop: két egyenközű betű (0,9 em × 0,618) és a cella belső margója (2 × 6 px) meg a vonal (1 px). Egy
+// szám elfér, a hosszabb tartalomból „1…” látszik: a böngésző az első betűt a „…” mellett is megtartja, egy betűnyi helyen a
+// „…” levágva lógott ki; ennél keskenyebb cella üresnek tűnne (2026-12-18). A nyugalmi kép (StaticBoxes.swift fitted) ugyanígy.
+export const narrowestColumn = fontSize => Math.ceil(2 * fontSize * .9 * .618 + 13);
+// Az utolsó tartalmas sor / oszlop utáni index (hány sor / oszlop marad meg a fogóval törléskor): érték vagy képlet számít.
+export function usedExtent(doc, axis) {
+  let extent = 0;
+  for (const [name, cell] of Object.entries(doc.cells ?? {})) {
+    if (cell == null || ((cell.v == null || cell.v === "") && cell.f == null)) continue;
+    const match = /^([A-Z]+)(\d+)$/.exec(name);
+    if (!match) continue;
+    let col = 0;
+    for (const letter of match[1]) col = col * 26 + letter.charCodeAt(0) - 64;
+    extent = Math.max(extent, axis === "row" ? Number(match[2]) : col);
+  }
+  return extent;
+}
 export const leastRowHeight = fontSize => fontSize ? Math.ceil(fontSize * .9 * 1.3 + 5 - 1e-6) : 0;
 // A táblázat teljes magassága (legfeljebb `maxRows` sor); a „Tartalom a dobozhoz” skálájához (editor.js tableFitZoom).
 export function tableHeight(doc, maxRows = Infinity, fontSize = 0) {
@@ -223,6 +244,7 @@ const windowAbove = 480, windowBelow = 640, windowStep = 320;
 // görgő a saját görgetésű rácson (a vászon nagyításával, editor.js); `grow(axis, phase)`: a sor / oszlop fogó húzása.
 export function renderTableEditor(h, edit, {onExit = () => {}, focusGrid = false, onScroll = null, fontSize = 0, fitted = false, wheel = null, grow = null} = {}) {
   const doc = edit.doc, sel = edit.sel, draft = edit.draft, least = leastRowHeight(fontSize), own = ownScroll && !fitted;
+  const narrowest = narrowestColumn(fontSize || 13), leastCell = leastRowHeight(13);
   const rowHeight = (doc, r) => rowHeightOf(doc, r, least);
   const highlighted = referencedRanges(draft, doc);
   const inRange = (range, r, c) => r >= range.r0 && r <= range.r1 && c >= range.c0 && c <= range.c1;
@@ -255,16 +277,32 @@ export function renderTableEditor(h, edit, {onExit = () => {}, focusGrid = false
     if (edit.dragging) edit.select(r, c, true);
   };
 
-  const resizeColumn = (event, c) => {
+  // Oszlopszélesség és sormagasság húzása: a doboz közben is követi a rácsot (`grow(axis, "move")`, editor.js followTable),
+  // nem csak elengedéskor (2026-12-18). A legkisebb oszlop egy betűt (vagy a „…”-ot) mutat, a legkisebb sor a betű magasságát.
+  const dragSize = (event, axis, index) => {
     event.stopPropagation(); event.preventDefault();
-    const startX = event.clientX, startWidth = columnWidth(doc, c);
-    const scale = clientRect(event.currentTarget).width / (event.currentTarget.offsetWidth || 1) || 1;
+    const row = axis === "row", el = event.currentTarget, pointer = event.pointerId;
+    const scale = (row ? clientRect(el).height / (el.offsetHeight || 1) : clientRect(el).width / (el.offsetWidth || 1)) || 1;
+    const from = row ? event.clientY : event.clientX, start = row ? rowHeight(doc, index) : columnWidth(doc, index);
+    edit.commitDraft();
     edit.record();
-    const moveHandler = e => edit.setColumnWidth(c, startWidth + (e.clientX - startX) / scale, {record: false});
-    const up = () => { removeEventListener("pointermove", moveHandler); removeEventListener("pointerup", up); edit.changed([]); };
-    addEventListener("pointermove", moveHandler);
-    addEventListener("pointerup", up);
+    grow?.(axis, "start");
+    const move = e => {
+      if (e.pointerId !== pointer) return;
+      const size = start + ((row ? e.clientY : e.clientX) - from) / scale;
+      if (row) edit.setRowHeight(index, size, {record: false, min: least || leastCell});
+      else edit.setColumnWidth(index, size, {record: false, min: narrowest});
+      grow?.(axis, "move");
+    };
+    const up = e => {
+      if (e.pointerId !== pointer) return;
+      removeEventListener("pointermove", move, true); removeEventListener("pointerup", up, true); removeEventListener("pointercancel", up, true);
+      grow?.(axis, "end");
+      edit.changed([]);
+    };
+    addEventListener("pointermove", move, true); addEventListener("pointerup", up, true); addEventListener("pointercancel", up, true);
   };
+  const resizeColumn = (event, c) => dragSize(event, "col", c);
 
   const cellInput = row => lineField(h, {class: "tn-cell-input", style: {"--tn-row": rowHeight(doc, row) + "px"}, value: draft, spellcheck: false, "aria-label": "Cella " + edit.activeName,
     onVnodeMounted: ({el}) => { el.focus({preventScroll: true}); el.setSelectionRange?.(el.value.length, el.value.length); },
@@ -286,6 +324,13 @@ export function renderTableEditor(h, edit, {onExit = () => {}, focusGrid = false
       }}, [h("div", {class: "tn-col-inner"}, [
         h("span", {class: "tn-col-name"}, columnName(c)), h("span", {class: "tn-resize", title: "Oszlopszélesség"}),
       ])])));
+  // A sorszám cellájának széle: a lenyomás melyik sor magasságát fogja (alsó szél: ez a sor, felső szél: az előző), vagy null.
+  const rowEdge = (e, r) => {
+    const box = clientRect(e.currentTarget), scale = box.height / (e.currentTarget.offsetHeight || 1) || 1;
+    if (e.clientY >= box.bottom - 5 * scale) return r;
+    if (r > 0 && e.clientY <= box.top + 3 * scale) return r - 1;
+    return null;
+  };
   // Térköz-sor a ki nem rajzolt sorok helyén, csak ha van mit kihagyni: a keret nélküli első vagy utolsó sor az összevont keretből
   // fél képpontot elvett, és szerkesztésbe lépéskor a táblázat ennyivel elmozdult (app.css .tn-spacer td).
   const spacer = (key, height, columns) => height ? [h("tr", {key, class: ["tn-spacer", key], style: {height: height + "px"}}, [h("td", {colspan: columns})])] : [];
@@ -296,8 +341,15 @@ export function renderTableEditor(h, edit, {onExit = () => {}, focusGrid = false
   // jönnek létre, illetve tűnnek el. Kulcs nélkül minden látható cella tartalma kicserélődött (teljes újraelrendezés).
   bodyRows.push(...spacer("top", top, doc.size.cols));
   for (let r = first; r < last; r++) {
+    // Sormagasság: a sorszám cellájának alsó szélén (és a következő sor felső szélén) fogható, mint az oszlopszélesség.
+    // Nem pozicionált fogóval (Safariban a foreignObject-beli pozicionált elem nem kattintható): a kurzort a mozgás állítja.
     headRows.push(h("tr", {key: r, style: {height: rowHeight(doc, r) + "px"}}, [h("th", {class: ["tn-rowhead", {selected: r >= sel.r0 && r <= sel.r1}],
-      onPointerdown: e => { e.stopPropagation(); edit.selectRow(r, e.shiftKey); }}, String(r + 1))]));
+      onPointermove: e => { if (!e.buttons) e.currentTarget.style.cursor = rowEdge(e, r) == null ? "" : "row-resize"; },
+      onPointerdown: e => {
+        const edge = rowEdge(e, r);
+        if (edge != null) { dragSize(e, "row", edge); return; }
+        e.stopPropagation(); edit.selectRow(r, e.shiftKey);
+      }}, String(r + 1))]));
     const cells = [];
     for (let c = 0; c < doc.size.cols; c++) {
       const name = cellName(r, c), cell = doc.cells[name], style = styleOf(doc, cell);
@@ -434,7 +486,7 @@ function pressTrack(event) {
 // annyi, amennyit a mutató a sor / oszlop alapméretével elmegy (visszafelé húzva az utolsók törlődnek; a húzás egy
 // visszavonási lépés). `grow(axis, phase)`: a szerkesztő (editor.js) jelzése, hogy a doboz kövesse-e a táblázatot.
 function growHandle(h, edit, axis, grow, least) {
-  const row = axis === "row", label = edit.growing?.axis === axis ? edit.growing.label : "+";
+  const row = axis === "row", label = edit.growing?.axis === axis ? edit.growing.label : "◦";
   const title = row ? "Sor hozzáadása (húzva: több sor, visszafelé húzva törlés)" : "Oszlop hozzáadása (húzva: több oszlop, visszafelé húzva törlés)";
   return h("button", {type: "button", class: ["tn-grow", "tn-grow-" + axis, {active: edit.growing?.axis === axis}], title, "aria-label": row ? "Sor hozzáadása" : "Oszlop hozzáadása",
     onPointerdown: event => {
@@ -443,11 +495,14 @@ function growHandle(h, edit, axis, grow, least) {
       const handle = event.currentTarget, pointer = event.pointerId;
       const scale = (row ? clientRect(handle).height / (handle.offsetHeight || 1) : clientRect(handle).width / (handle.offsetWidth || 1)) || 1;
       const start = {rows: edit.doc.size.rows, cols: edit.doc.size.cols}, from = row ? event.clientY : event.clientX;
-      const step = row ? rowHeight(edit.doc, start.rows - 1, least) : defaultColumnWidth;
+      // A lépés az új sor / oszlop mérete (nem az utolsóé: magasított utolsó sor után a fogó elszaladt a mutató alól).
+      const step = row ? rowHeight(edit.doc, start.rows, least) : defaultColumnWidth;
+      // Visszafelé húzva csak az üres sorok / oszlopok törlődnek: a tartalmas utolsó sor / oszlop a határ (2026-12-18).
+      const keep = Math.max(1, usedExtent(edit.doc, axis));
       edit.commitDraft();
       const base = JSON.stringify(edit.doc);
       let moved = false, count = 0;
-      edit.growing = {axis, label: "+"};
+      edit.growing = {axis, label: "◦"};
       grow?.(axis, "start");
       edit.touch();
       const move = e => {
@@ -455,10 +510,10 @@ function growHandle(h, edit, axis, grow, least) {
         const distance = ((row ? e.clientY : e.clientX) - from) / scale;
         if (!moved && Math.abs(distance) < 4) return;
         if (!moved) { moved = true; edit.record(); }
-        const next = Math.max(1 - (row ? start.rows : start.cols), Math.round(distance / step));
+        const next = Math.max(keep - (row ? start.rows : start.cols), Math.round(distance / step));
         if (next === count) return;
         count = next;
-        edit.growing = {axis, label: count > 0 ? "+" + count : count < 0 ? "−" + -count : "±"};
+        edit.growing = {axis, label: count > 0 ? "+" + count : count < 0 ? "−" + -count : "◦"};
         edit.resizeTo(row ? start.rows + count : start.rows, row ? start.cols : start.cols + count, base);
       };
       const end = e => {
@@ -471,7 +526,7 @@ function growHandle(h, edit, axis, grow, least) {
         edit.touch();
       };
       addEventListener("pointermove", move, true); addEventListener("pointerup", end, true); addEventListener("pointercancel", end, true);
-    }}, label);
+    }}, label === "◦" ? h("span", {class: "tn-grow-mark", "aria-hidden": "true"}, label) : label);
 }
 
 // A fejlécsávok (oszlopbetűk, sorszámok) a rács görgetési helyzetét követik.

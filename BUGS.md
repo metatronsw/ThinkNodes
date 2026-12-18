@@ -8,13 +8,9 @@ Jelölés – minden tétel ezzel kezdődik:
 
 ### Táblázat a szerkesztőben: egyezés, egyenközű betű (2026-12-18)
 
-+ Safari: a macOS felugró ablaka elveszi a fókuszt, a WebDriver kattintásai nem érkeznek meg – a nézetteszt csak a „szerkesztett” állapotot mérte (ott a rács, a sorok és a betű egyezik, csak a számjegyek élsimítása tér el ~0,1 képponttal); a gépelési teszt és a kattintásos állapotok Safariban megismétlendők.
-- Chrome, illesztett (fit) táblázat szerkesztés közben: a HTML élesebb, mint a nyugalmi SVG (`t-illesztett` ~25 000 eltérő képpont, csak élsimítás, elcsúszás nincs).
-- Aláhúzott cellaszöveg: az aláhúzás a nyugalmi képen fél képponttal lejjebb van, mint a böngésző HTML-jében (`t-formazott`, ~600 képpont).
-- Maradék élsimítás-különbség: a fejléc félkövér betűi 11-es betűnél (`t-11`, ~1000 képpont), a görgetősáv vége (`t-sorok`, 71 képpont), görgetett táblán ~110–125 képpont.
-- A nyilvános lap táblázata (`TableHTML.swift`) nem kapja meg a vastag egyedi keret miatti sormagasság-többletet (a szerkesztő és a nyugalmi kép igen).
-- A CSV-táblázat új oszlopszélessége (doboz betűmérete, egyenközű betű) csak egységteszttel próbált, böngészőben nincs megnézve.
-- A sor- és oszlopnövelő fogantyú húzása, a görgetősáv megfogása és a görgő a szerkesztőben ebben a körben nem lett újra automatán végigpróbálva a monospace-váltás után.
+- Chrome, illesztett (fit) táblázat szerkesztés közben: a HTML élesebb, mint a nyugalmi SVG (`t-illesztett` ~14 000 eltérő képpont, csak élsimítás, elcsúszás nincs).
+- Maradék élsimítás-különbség: a fejléc félkövér betűi 11-es betűnél (`t-11`, ~940 képpont), a görgetősáv vége (`t-sorok`, 55 képpont), görgetett táblán ~100 képpont, áthúzott szöveg (`t-formazott`, ~340 képpont); Safariban a számjegyek felső éle (~100–280 képpont).
+- Safari: az aláhúzott cellaszöveg aláhúzása a szerkesztőben ~0,4 px-szel lejjebb van, mint a nyugalmi képen (Chrome-ban pontos; `t-formazott`).
 
 ### Felugró panelek, Files panel, lapszám (2026-12-18)
 

@@ -326,10 +326,19 @@ export class TableEditor {
   deleteRows() { const {r0, r1} = this.sel; return this.shiftAxis("row", r0, -(r1 - r0 + 1)); }
   deleteCols() { const {c0, c1} = this.sel; return this.shiftAxis("col", c0, -(c1 - c0 + 1)); }
 
-  setColumnWidth(c, width, {record = true} = {}) {
+  // `min`: a legkisebb szélesség (table-view.js narrowestColumn: egy betű és a margó).
+  setColumnWidth(c, width, {record = true, min = 28} = {}) {
     if (record) this.record();
     this.doc.cols ??= {};
-    this.doc.cols[columnName(c)] = {w: clamp(Math.round(width), 16, 2000)};
+    this.doc.cols[columnName(c)] = {w: clamp(Math.round(width), min, 2000)};
+    if (record) this.changed([]); else this.touch();
+  }
+
+  // Sormagasság (a sorszám szélén húzva); `min`: a betű magassága (table-view.js leastRowHeight).
+  setRowHeight(r, height, {record = true, min = 12} = {}) {
+    if (record) this.record();
+    this.doc.rows ??= {};
+    this.doc.rows[String(r + 1)] = {h: clamp(Math.round(height), Math.max(24, min), 2000)};
     if (record) this.changed([]); else this.touch();
   }
 

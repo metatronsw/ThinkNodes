@@ -3947,6 +3947,10 @@ createApp({
       // Szövegfájl szerkesztése közben a gombok is a gépelést vonják vissza.
       if (textEdit.value && codeEdit.el && !codeEdit.box && (forward ? codeEdit.redo : codeEdit.undo).length) { stepCodeHistory(forward); return; }
       if (textEdit.value && !codeEdit.box) stopTextEdit();
+      // Táblázat szerkesztése közben a visszavonás (gomb, Ctrl / Cmd + Z a vásznon is) a táblázat saját lépéseit lépteti
+      // (table-edit.js undo / redo), nem a lapét (2026-12-18).
+      const table = tableEdit.value?.editor;
+      if (table) { if (forward) table.redo(); else table.undo(); return; }
       finishField();
       const source = forward ? redo : undo, destination = forward ? undo : redo;
       const entry = source.value.at(-1);
@@ -9989,7 +9993,10 @@ createApp({
       editor.scrollLeft = fitted ? 0 : scroll.left;
       revealedCell = null;
       tableFocus.value = true;
-      tableEdit.value = {id: node.id, editor, size: {width: tableWidth(doc) + 1, height: tableHeight(doc, Infinity, current.fontSize ?? 13) + 1}};
+      // „Tartalom a dobozhoz”: a szerkesztés alatt a megnyitáskori nagyítás marad, a doboz a táblával nő / zsugorodik
+      // (followTable; docs/tablazat-illesztes-plan.md, 2026-12-18).
+      const fitScale = fitted ? tableFitZoom(current, doc) : null;
+      tableEdit.value = {id: node.id, editor, fitScale, size: {width: tableWidth(doc) + 1, height: tableHeight(doc, Infinity, current.fontSize ?? 13) + 1}};
     }
 
     // Szerkesztés közben a doboz a táblázatot követi (2026-12-18): a doboz a táblázat mérete, vagy kisebb és görgethető –
@@ -9998,7 +10005,8 @@ createApp({
     // görgetősávja (11 px) a másik irányban a doboz része.
     function followTable(id) {
       const active = tableEdit.value, current = nodeMap.value.get(id);
-      if (!active || active.id !== id || !current || held.value !== id || fittedTable(current)) return;
+      if (!active || active.id !== id || !current || held.value !== id) return;
+      if (fittedTable(current)) { followFitted(active, current); return; }
       const doc = active.editor.doc, size = {width: tableWidth(doc) + 1, height: tableHeight(doc, Infinity, current.fontSize ?? 13) + 1};
       const before = active.size ?? size, bar = ownScroll ? 11 : 0;
       active.size = size;
@@ -10017,10 +10025,29 @@ createApp({
       current.height = nh;
       modified();
     }
-    // A sor / oszlop fogó húzása (table-view.js growHandle): közben a doboz a 4096-os korlátig nőhet a táblázattal.
+    // „Tartalom a dobozhoz” szerkesztés közben: a doboz a tábla × a rögzített nagyítás (a bal felső sarok helyben). Csak a
+    // dobozkorlátnál (4096, illetve 64 × 40) változik a nagyítás. Így nincs hézag, a fogott él a mutató alatt marad, a betű
+    // nem zsugorodik, és kilépéskor sem ugrik semmi (docs/tablazat-illesztes-plan.md, 2026-12-18).
+    function followFitted(active, current) {
+      const size = fitTableSize(current);
+      if (!size) return;
+      // A kilépés utáni mérés (followGrid) ehhez a mérethez viszonyít: a nagyítás ott is ugyanez marad, a doboz nem ugrik.
+      gridSeen.set(current.id, size.width + "x" + size.height);
+      const scale = active.fitScale ?? current.width / size.width, next = lockedSize(size, scale);
+      const reached = Math.min(next.width / size.width, next.height / size.height);
+      if (Math.abs(reached - scale) > .002) active.fitScale = reached;
+      if (Math.abs(next.width - current.width) < .05 && Math.abs(next.height - current.height) < .05) return;
+      current.position = clampPoint({x: current.position.x + (next.width - current.width) / 2, y: current.position.y + (next.height - current.height) / 2});
+      current.width = next.width;
+      current.height = next.height;
+      modified();
+    }
+    // A sor / oszlop fogó, az oszlopszélesség és a sormagasság húzása (table-view.js growHandle, dragSize): közben a doboz a
+    // 4096-os korlátig nőhet a táblázattal, és minden lépésnél követi (`move`), nem csak elengedéskor (2026-12-18).
     function growTable(node, axis, phase) {
       const active = tableEdit.value;
       if (active?.id !== node.id) return;
+      if (phase === "move") { followTable(node.id); return; }
       active.growing = phase === "start";
     }
 
@@ -10596,8 +10623,8 @@ createApp({
     }
     // A táblázat magától zsugorodik (döntés: 2026-12-08): ha a kirajzolt tábla mérete megváltozik (sor / oszlop törlése,
     // keskenyebb oszlop, kisebb betű), a nagyobb doboz a táblához igazodik (a bal felső sarok helyben marad); nagyobb
-    // táblánál a doboz marad, görgethető. Igazított („Tartalom a dobozhoz”) táblázatnál a doboz szélessége marad, a
-    // magassága a tábla új arányát veszi fel. Csak a dobozt fogó szerkesztő módosít (a többiek a mentést kapják).
+    // táblánál a doboz marad, görgethető. Igazított („Tartalom a dobozhoz”) táblázatnál a nagyítás marad, a doboz a tábla
+    // új méretét veszi fel (2026-12-18; korábban a szélesség maradt). Csak a dobozt fogó szerkesztő módosít (a többiek a mentést kapják).
     const gridSeen = new Map();                    // doboz → a legutóbb mért tábla "szélesség×magasság"
     // `key`: mitől számít másnak a tábla (a nagy CSV-nél a mért sormagasság pontosodása nem változás).
     // A dobozt fogó szerkesztőnél a táblázatnál nagyobb doboz (régi mentés, más betűméret, beolvasott oszlopszélességek) a
@@ -10612,7 +10639,12 @@ createApp({
         const current = nodeMap.value.get(id);
         if (!current || held.value !== id) return;
         let next;
-        if (fitted) next = lockedSize(size, current.width / size.width);
+        // Illesztett tábla: a nagyítás marad (a régi mérethez mért), a doboz a tábla új méretét veszi fel (2026-12-18; korábban
+        // a szélesség maradt, és a tábla átskálázódott). Első mérésnél a doboz szélessége a kiindulás.
+        if (fitted) {
+          const [beforeWidth, beforeHeight] = (before ?? "").split("x").map(Number);
+          next = lockedSize(size, beforeWidth > 0 && beforeHeight > 0 ? Math.min(current.width / beforeWidth, current.height / beforeHeight) : current.width / size.width);
+        }
         else {
           // Ami a másik irányban nem fér ki, annak a sávja is a doboz helyéből vesz el (own-scroll.js, 11 px).
           const bar = over => ownScroll && over ? 11 : 0;
@@ -10674,8 +10706,13 @@ createApp({
       fitCSV.set(node.id, {text, doc});
       return doc;
     }
+    // Közel azonos arány (legfeljebb 2%): a két irány külön nagyítása, különben az egyenletes `scale`.
+    const fitStretch = (x, y, scale) => Math.max(x, y) / Math.min(x, y) <= 1.02 ? [x, y] : [scale, scale];
     function tableFitZoom(node, doc) {
       if (!node.contentFit || !doc) return 1;
+      // Szerkesztés közben a megnyitáskori nagyítás (followFitted).
+      const active = tableEdit.value;
+      if (active?.id === node.id && active.fitScale) return active.fitScale;
       // Illesztésnél minden sor látszik (kicsinyítve), nem csak az olvasó nézet első `previewRows` sora.
       const {width, height} = fitTableSize(node);
       return Math.max(.05, Math.min(8, node.width / width, node.height / height));
@@ -11635,6 +11672,9 @@ createApp({
       const editing = tableEdit.value?.id === node.id, doc = editing ? tableEdit.value.editor.doc : fitDocument(node);
       if (!doc) return null;
       const scale = tableFitZoom(node, doc), {width, height} = fitTableSize(node);
+      // Ha a mentett doboz legfeljebb 2%-kal tér el a tábla arányától (kerekítés, más által módosított tábla, amíg a dobozt
+      // senki nem fogja), a tábla mindkét irányban a dobozra feszül: hézag nem marad (StaticBoxes.swift fitStretch, 2026-12-18).
+      const [sx, sy] = editing ? [scale, scale] : fitStretch(node.width / width, node.height / height, scale);
       // Szerkesztéskor a fejlécsávok és a képletsor nem kicsinyednek (app.css `--tn-inv`): a helyük is visszanagyítva.
       const inv = editing ? 1 / scale : 1;
       // A táblázat a skálázott rétegben egész képponton kezdődik (felfelé kerekített hely): tört eltolással a Chrome a rács
@@ -11644,7 +11684,7 @@ createApp({
       // A legkisebb betűméret ellen (font-zoom.js) a skálázó réteg nagyít: `zoom: F`, és a skála F-fel kisebb.
       const z = fontZoom;
       return h("div", {key: "table-fit", class: "html-part table-fit", "data-font-zoom": z > 1 ? "" : undefined,
-        style: {left: -node.width / 2 / z + "px", top: -node.height / 2 / z + "px", transform: "scale(" + scale / z + ")", zoom: z > 1 ? String(z) : undefined}}, [
+        style: {left: -node.width / 2 / z + "px", top: -node.height / 2 / z + "px", transform: sx === sy ? "scale(" + sx / z + ")" : "scale(" + sx / z + ", " + sy / z + ")", zoom: z > 1 ? String(z) : undefined}}, [
         htmlFrame({class: "node-file-frame", x: -out.left, y: -out.top, width: width + out.left + slack, height: height + out.top + slack}, [
           h("div", {class: ["table-fit-body", {"table-editing": editing}], style: {paddingLeft: out.left + "px", paddingTop: out.top + "px",
             fontSize: (node.fontSize ?? 13) + "px", ...letterFixes(node.fontSize ?? 13), color: paper ? paperInk(node) : boxInk(node), "--tn-paper": paper ? paperColor(node, paper) : surfaceColor(node),
@@ -12900,7 +12940,9 @@ createApp({
         // Egyedül kijelölt doboz: a sarkai foghatók (átméretezés); a fogható
         // terület a jelnél nagyobb.
         // Alt lenyomva nincs átméretezés: az Alt + húzás a dobozt klónozza.
-        ...(ui.single && !alt.value && !junction && !ui.occupied && !ui.texting && !ui.editing && gesture.value?.type !== "rectangle"
+        // Táblázat szerkesztése közben nincs sarokfogó: a doboz a rácsot követi, a fogó pedig a fejlécsávok szélére (az utolsó
+        // oszlop szélességfogójára, a sor / oszlop fogóra) lógott, és elvette a lenyomást (2026-12-18).
+        ...(ui.single && !alt.value && !junction && !ui.occupied && !ui.texting && !ui.editing && tableEdit.value?.id !== node.id && gesture.value?.type !== "rectangle"
           && !(gesture.value?.type === "move" && gesture.value.moved) ? (() => {
             // A fogó csak akkor látszik, ha a mutató a sarok közelében van (app.css .node-grip-hit:hover + .node-grip).
             const k = zoomScale.value, reach = 14 / k;
@@ -16686,14 +16728,16 @@ createApp({
     function renderHeader() {
       // Olvasóként nincs visszavonás / újra, helyette a „Csak olvasható” jelzés.
       if (readOnly) return h("span", {class: "worksheet-readonly", role: "status", title: "Ezt a lapot csak olvashatod: nem módosíthatod."}, [icon("lock"), "Csak olvasható"]);
+      // Táblázat szerkesztése közben a gombok a táblázat lépéseit mutatják (tableTick: a vezérlő minden változása).
+      const tableHistory = tableEdit.value ? (tableTick.value, tableEdit.value.editor) : null;
       const historyButton = (label, symbol, forward, available) =>
         headerButton(() => replay(forward), {title: label, "aria-label": label,
           symbol, disabled: !available || !online.value || !!gesture.value,
           class: {"gesture-disabled": available && online.value && !!gesture.value},
         });
       const controls = [
-          historyButton("Visszavonás", "undo", false, undo.value.length || fieldChanged || textEdit.value),
-          historyButton("Újra", "redo", true, redo.value.length),
+          historyButton("Visszavonás", "undo", false, tableHistory ? tableHistory.undoStack.length : undo.value.length || fieldChanged || textEdit.value),
+          historyButton("Újra", "redo", true, tableHistory ? tableHistory.redoStack.length : redo.value.length),
       ];
       return h("div", {class: "worksheet-history"}, controls);
     }

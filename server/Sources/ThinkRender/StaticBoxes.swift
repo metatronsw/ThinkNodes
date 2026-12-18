@@ -689,7 +689,7 @@ private struct Grid {
 /// `TableHTML.maxPreviewRows`, utána „… további N sor”.
 private func tableGrid(_ document: TableDocument, fontSize: Double, allRows: Bool = false) -> Grid {
     let rows = allRows ? document.size.rows : min(document.size.rows, TableHTML.maxPreviewRows), cols = document.size.cols
-    let widths = (0..<cols).map { Double(Int(max(16, min(document.cols?[CellAddress.columnName($0)]?.w ?? TableHTML.defaultColumnWidth, 2000)))) }
+    let widths = (0..<cols).map { Double(Int(max(TableHTML.leastColumnWidth, min(document.cols?[CellAddress.columnName($0)]?.w ?? TableHTML.defaultColumnWidth, 2000)))) }
     // A sor legalább a szöveg magas (app.css .tn-table: 0,9 em betű, 1,3-es sormagasság, 2 + 2 px belső margó, 1 px keret),
     // egész képpontra felfelé kerekítve; a szerkesztő a sort kifejezetten ekkorára állítja (table-view.js leastRowHeight).
     let least = (fontSize * 0.9 * 1.3 + 5 - 1e-6).rounded(.up)
@@ -710,7 +710,7 @@ private func tableGrid(_ document: TableDocument, fontSize: Double, allRows: Boo
     }
     let heights: [Double] = (0..<rows).map { r in
         let set = Double(document.rows?[String(r + 1)]?.h ?? TableHTML.defaultRowHeight)
-        return max(least + rowExtra(r), max(12, min(set, 2000)))
+        return max(least + rowExtra(r), max(TableHTML.defaultRowHeight, min(set, 2000)))  // a böngésző 24 px alá nem rajzol (app.css)
     }
     let headerRows = min(document.header?.rows ?? 0, rows)
     var grid = Grid(widths: widths, heights: heights, headerRows: headerRows, font: fontSize * 0.9, lineAmount: document.grid == false ? 0 : 0.22,
@@ -838,10 +838,17 @@ private func gridSVG(_ grid: Grid, ink: String, paper: String?, view: (x: Double
             let tx = anchor == "end" ? x + w - 6 : anchor == "middle" ? x + w / 2 + 0.5 : x + 7
             var extra = ""
             if cell.italic { extra += " font-style=\"italic\"" }
-            let decorations = [cell.underline ? "underline" : nil, cell.strike ? "line-through" : nil].compactMap { $0 }
-            if !decorations.isEmpty { extra += " text-decoration=\"\(decorations.joined(separator: " "))\"" }
-            texts[c] += plainText(text, x: tx, y: y + h / 2 + 0.5 + cell.shift + drop, size: grid.font, color: cell.color ?? ink, weight: weight, anchor: anchor,
+            if cell.strike { extra += " text-decoration=\"line-through\"" }
+            let baseline = y + h / 2 + 0.5 + cell.shift + drop
+            texts[c] += plainText(text, x: tx, y: baseline, size: grid.font, color: cell.color ?? ink, weight: weight, anchor: anchor,
                                   family: staticPlainMono, extra: extra, defaults: textDefaults)
+            // Aláhúzás: 1 px-es sáv az alapvonal alatt 2 px-re, mint a böngészőben (app.css .tn-table: text-underline-offset 2px,
+            // text-decoration-thickness 1px). Az SVG-szöveg saját aláhúzását a böngésző fél képponttal máshová tette (2026-12-18).
+            if cell.underline {
+                let width = Double(text.count) * grid.font * plainMonoAdvance
+                let left = anchor == "end" ? tx - width : anchor == "middle" ? tx - width / 2 : tx
+                texts[c] += "<rect x=\"\(n(left))\" y=\"\(n(baseline + 2))\" width=\"\(n(width))\" height=\"1\" fill=\"\(escaped(cell.color ?? ink))\"/>"
+            }
         }
     }
     var lines = ""
@@ -1418,9 +1425,13 @@ private func staticFittedTable(_ node: Idea, text: String?, ink: String, surface
     let grid = tableGrid(document, fontSize: node.fontSize, allRows: true)
     let size = TableHTML.size(document, maxRows: document.size.rows), width = size.width + 1, height = grid.heights.reduce(0, +) + 1
     let scale = max(0.05, min(8, node.width / width, node.height / height))
+    // Legfeljebb 2%-os aránykülönbségnél a tábla mindkét irányban a dobozra feszül, hézag nem marad (editor.js fitStretch, 2026-12-18).
+    let sx = node.width / width, sy = node.height / height
+    let stretched = max(sx, sy) / min(sx, sy) <= 1.02
+    let scaling = stretched && sx != sy ? "scale(\(number(sx)) \(number(sy)))" : "scale(\(number(stretched ? sx : scale)))"
     let x = node.position.x - node.width / 2, y = node.position.y - node.height / 2
     let clip = "fit-clip-" + escaped(node.id)
-    return "<g class=\"table-fit\" transform=\"translate(\(n(x)) \(n(y))) scale(\(number(scale)))\"><clipPath id=\"\(clip)\"><rect width=\"\(n(width))\" height=\"\(n(height))\"/></clipPath><g clip-path=\"url(#\(clip))\">"
+    return "<g class=\"table-fit\" transform=\"translate(\(n(x)) \(n(y))) \(scaling)\"><clipPath id=\"\(clip)\"><rect width=\"\(n(width))\" height=\"\(n(height))\"/></clipPath><g clip-path=\"url(#\(clip))\">"
         + gridSVG(grid, ink: ink, paper: surface, view: (0, 0, width, height), id: "fit-" + escaped(node.id)) + "</g></g>"
 }
 

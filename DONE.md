@@ -1,3 +1,16 @@
+- 2026-12-18 · „Tartalom a dobozhoz” táblázat: legfeljebb 2%-os aránykülönbségnél a tábla a dobozra feszül, betöltéskor sem marad hézag.
+- 2026-12-18 · Táblázat: az aláhúzás a nyugalmi képen és a szerkesztőben ugyanott (Chromeban képpontra), a betűszárakat nem kerüli ki.
+- 2026-12-18 · Táblázat: a régi, 28 px-nél keskenyebbre mentett oszlop is legalább 28 px-es, a tartalma („1…”) látszik.
+- 2026-12-18 · Táblázat: a görgetősáv megfogása, a görgő és a CSV-oszlopszélesség böngészőben ellenőrizve (chrome-tablagorgetes.mjs, csv próbalap).
+- 2026-12-18 · Táblázat Safariban: oszlop- és sorhúzás, „◦” fogók, Cmd + Z és az illesztett tábla húzása ellenőrizve (safari-tablahuzas.py).
+- 2026-12-18 · A nyilvános lap táblázat-hibája (vastag keret sormagassága) elavult: a lap a nyugalmi SVG-t használja, a TableHTML-kimenetet nem.
+- 2026-12-18 · „Tartalom a dobozhoz” táblázat: szerkesztés közben a nagyítás rögzül, a doboz élőben követi a táblát (nincs hézag, a fogott él a mutató alatt marad, kilépéskor nincs ugrás); kívülről jött változásnál is a nagyítás marad.
+- 2026-12-18 · „Tartalom a dobozhoz” táblázat: a sorszámsáv a rács soraihoz igazodik; a sorfogó lépése az új sor magassága.
+- 2026-12-18 · Táblázat: oszlopszélesség és sormagasság húzásakor a doboz széle élőben követi a rácsot (kifelé és befelé is); az utolsó oszlop szélét a doboz sarokfogója már nem takarja.
+- 2026-12-18 · Táblázat: a sormagasság a sorszámok sávjában, a sor alsó szélén fogható és húzható.
+- 2026-12-18 · Táblázat: a sor / oszlop fogó jele „◦”; visszafelé húzva csak az üres sorokat / oszlopokat törli.
+- 2026-12-18 · Táblázat: a legkeskenyebb oszlop egy számot vagy „1…”-et mutat, a legalacsonyabb sor 24 px (a számítás és a rajz egyezik, a doboz nem lesz kisebb a rácsnál).
+- 2026-12-18 · Táblázat szerkesztése közben a fejléc Visszavonás / Újra gombja és a Cmd + Z a táblázat lépéseit lépteti.
 - 2026-12-18 · CSV-ből készült táblázat: az oszlopszélesség egyenközű betűvel, a doboz betűméretéből számol (a rövid mezők nem rövidülnek „…”-ra).
 - 2026-12-18 · Próbalap-generátor (`make-tablazat.py`): a képletek „=” nélkül íródnak, ahogy a program tárolja.
 - 2026-12-18 · Táblázat: egyenközű betű a cellákban (szöveg és szám), a nyugalmi kép ugyanezzel és a böngészővel azonos alapvonallal rajzol.

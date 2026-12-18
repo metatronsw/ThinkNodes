@@ -95,6 +95,8 @@ def main():
         ("t-racs-nelkul", table("racsnelkul", 5, 3, filled(5, 3), grid=False), 241, 121, {}),
         ("t-illesztett", table("illesztett", 8, 5, filled(8, 5)), 300, 145, {"contentFit": True}),
         ("t-11", table("t11", 8, 4, filled(8, 4)), 321, 193, {"fontSz": 11}),
+        # Régi mentés 16 px-es oszloppal: legalább 28 px-re rajzolódik, a tartalma („1…”) látszik.
+        ("t-keskeny", table("keskeny", 4, 3, filled(4, 3), cols={"B": {"w": 16}}), 189, 97, {}),
     ]
     nodes = []
     for n, (i, doc, w, h, extra) in enumerate(tables):
@@ -108,6 +110,15 @@ def main():
     ]
     save("szerkesztes", "Táblázat szerkesztése", [node(i, "table", n * 560, 0, w, h, file=asset(i + ".tntable", json.dumps(doc, ensure_ascii=False)), **extra)
          for n, (i, doc, w, h, extra) in enumerate(edits)])
+    # CSV: az oszlopszélesség a betűk számából és a doboz betűméretéből (Rendering.swift csvGridDocument, editor.js csvDocument).
+    text = "név,érték,megjegyzés\nalma,1,piros\nkörte,22,sárga\nszilva,333,kék és hosszabb szöveg\nbarack,4,\nmeggy,55555,x\n"
+    csvs = [
+        ("c-csv", 13, 240, 150, {}),
+        ("c-csv16", 16, 300, 180, {}),
+        ("c-csv-ill", 13, 300, 160, {"contentFit": True}),
+    ]
+    save("csv", "CSV táblázat", [node(i, "csv", n * 560, 0, w, h, fontSz=size, file=asset(i + ".csv", text), **extra)
+         for n, (i, size, w, h, extra) in enumerate(csvs)])
     with open(os.path.join(ROOT, ".settings.json"), "w", encoding="utf8") as f: json.dump({"title": "Táblázat nézete", "mediaFiles": media}, f, ensure_ascii=False, indent=1)
 
 

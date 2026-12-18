@@ -8,6 +8,12 @@
 - **Vastag egyedi keret:** a sor magassága a vonallal nő, a szöveg nem csúszik el.
 - **CSV-táblázat:** az oszlopszélesség a doboz betűméretéből számol, a rövid mezők nem rövidülnek.
 - **Görgetés:** a görgetett táblázat a görgetési helyzetét levált (újrarajzolt) doboznál sem veszíti el.
+- **Átméretezés húzással:** az oszlop- és sorhúzásnál (a legszélső is) a doboz széle húzás közben is a rács szélén marad, nem jelennek meg görgetősávok. A sor magassága a sorszám alsó szélén fogható meg.
+- **Sor / oszlop fogó:** a fejléc két szélén „◦” jel; visszahúzáskor csak az üres sorok és oszlopok törlődnek, tartalmasat nem töröl.
+- **Legkisebb cella:** az oszlop legalább 2 betű széles, a sor legalább 24 px magas; a ki nem férő tartalom „…”-tal rövidül, a nagyon összehúzott cella sem tűnik üresnek (a régi, keskenyebbre mentett oszlop is).
+- **Visszavonás:** a fejléc Visszavonás / Újra gombja és a Cmd + Z / Cmd + Shift + Z táblázat szerkesztése közben a táblázat lépéseire hat.
+- **„Tartalom a dobozhoz” táblázat:** szerkesztés közben a nagyítás rögzül, a doboz élőben a táblázattal nő és zsugorodik (a betűméret nem változik, a fogott él a mutató alatt marad, kilépéskor nincs ugrás); kívülről jött változásnál is a nagyítás marad (a 2026-12-08-i „a szélesség marad” szabály helyett). A sorszámok a soraik mellett állnak.
+- **Aláhúzás:** a cellaszöveg aláhúzása a nyugalmi képen és a szerkesztőben ugyanott, a betűszárakat nem kerüli ki.
 
 ## 2026-12-18 – Felugró panelek, Files panel, lapszám, képpéldányok
 
