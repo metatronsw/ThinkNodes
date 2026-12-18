@@ -94,10 +94,17 @@ export function judgeTable(dir, record, log = console.log) {
     for (const bar of state.bars ?? []) if (Math.max(bar.w, bar.h) < 50 - 4 - .5) faults.push(`${name}: rövid görgetősáv (${bar.cls}: ${bar.w} × ${bar.h})`);
   }
   // A sorok helye és a táblázat mérete állapotonként ugyanaz (gépelés, szerkesztő nyitása / zárása nem mozdítja a rácsot).
+  // Ha mindkét állapot sorai sorszámot visznek (data-row, ablakozott nézet), a közös sorszámok szerint.
   const layouts = Object.entries(states).filter(([, s]) => s.rows?.length && s.table);
   for (const [name, s] of layouts.slice(1)) {
-    const [first, ground] = layouts[0], moved = s.rows.findIndex((top, i) => ground.rows[i] != null && Math.abs(top - ground.rows[i]) > .3);
-    if (moved >= 0) faults.push(`${name}: a(z) ${moved + 1}. sor helye ${ground.rows[moved]} → ${s.rows[moved]} (${first} után)`);
+    const [first, ground] = layouts[0], keyed = Object.keys(s.rowAt ?? {}).filter(k => ground.rowAt?.[k] != null);
+    if (keyed.length) {
+      const moved = keyed.find(k => Math.abs(s.rowAt[k] - ground.rowAt[k]) > .3);
+      if (moved != null) faults.push(`${name}: a(z) ${+moved + 1}. sor helye ${ground.rowAt[moved]} → ${s.rowAt[moved]} (${first} után)`);
+    } else {
+      const moved = s.rows.findIndex((top, i) => ground.rows[i] != null && Math.abs(top - ground.rows[i]) > .3);
+      if (moved >= 0) faults.push(`${name}: a(z) ${moved + 1}. sor helye ${ground.rows[moved]} → ${s.rows[moved]} (${first} után)`);
+    }
     if (Math.abs(s.table.w - ground.table.w) > .3 || Math.abs(s.table.h - ground.table.h) > .3) faults.push(`${name}: a táblázat mérete ${ground.table.w}×${ground.table.h} → ${s.table.w}×${s.table.h} (${first} után)`);
   }
   // A görgetősáv mérete és a sáv helye (a görgetés irányára merőlegesen) állapotonként ugyanaz; a hüvelyk helye a görgetéssel

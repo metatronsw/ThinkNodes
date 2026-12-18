@@ -73,7 +73,7 @@ def main():
                     shot("1-passziv")
                     full = s.js("return __perf.node(arguments[0])", node)
                     # Kattintás a doboz bal felső cellájába (a második sor második cellája, ha van).
-                    x, y = full["x"] - full["w"] / 2 + 100, full["top"] + 36
+                    x, y = full["x"] - full["w"] / 2 + 100, max(full["top"], 160) + 36   # a képernyőnél magasabb dobozban a látható részen
                     s.pointer([move(x, y, 0), DOWN, pause(40), UP] + away); time.sleep(1.2)
                     shot("2-kijelolt")
                     s.js("const [x, y] = arguments; document.elementFromPoint(x, y).dispatchEvent(new MouseEvent('dblclick', {bubbles: true, clientX: x, clientY: y, detail: 2})); return 1", x, y)

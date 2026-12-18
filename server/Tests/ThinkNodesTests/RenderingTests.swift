@@ -1069,11 +1069,27 @@ func polygonBoxesRoundTrip(shape: Shape, corners: Int, borderX: String) throws {
     #expect(scrolled.contains(">sor30</text>") && !scrolled.contains(">sor5</text>"))
 }
 
-/// A nagy CSV (300 adatsor fölött) olvasó nézete a szerver képén úgy, mint a szerkesztő HTML-táblájában: a rövid sor után
-/// nincs keret (cellánkénti rács), a sor kerekítetlen (0,9 em × 1,3 + 5), a mentett görgetés (táblázatnézet: fájlsor × 24)
-/// az olvasó sorain.
-@Test func csvRestImageFollowsTheReaderTable() throws {
+/// A szerkeszthető CSV (legfeljebb 1000 sor, 300 fölött is; 2026-12-18) nyugalmi képe a szerkesztő rácsa: 24 px-es sorok,
+/// a mentett görgetés a rács képpontjaiban (editor.js renderGridWindow), a régi olvasó sormagassága (23,72) nincs.
+@Test func editableCSVRestImageIsTheEditorGrid() throws {
     var lines = (0..<400).map { "sor\($0),\($0)" }
+    lines[1] = "rovid"
+    let text = lines.joined(separator: "\n")
+    var node = Idea(id: "cv", type: "csv", file: CanvasFile(asset: "file-cv", filename: "adat.csv"), position: Point(x: 0, y: 0))
+    node.width = 300
+    node.height = 200
+    let top = boardSVG(Worksheet(title: "CSV", nodes: [node]), fileText: { _ in text })
+    #expect(top.contains(">sor0</text>") && top.contains(">rovid</text>") && !top.contains("23.72"))
+    node.scroll = Point(x: 0, y: 720)
+    let scrolled = boardSVG(Worksheet(title: "CSV", nodes: [node]), fileText: { _ in text })
+    #expect(scrolled.contains(">sor30</text>") && !scrolled.contains(">sor5</text>"))
+}
+
+/// A nem szerkeszthető nagy CSV (1000 sor fölött) olvasó nézete a szerver képén úgy, mint a szerkesztő HTML-táblájában: a
+/// rövid sor után nincs keret (cellánkénti rács), a sor kerekítetlen (0,9 em × 1,3 + 5), a mentett görgetés (táblázatnézet:
+/// fájlsor × 24) az olvasó sorain.
+@Test func csvRestImageFollowsTheReaderTable() throws {
+    var lines = (0..<1200).map { "sor\($0),\($0)" }
     lines[1] = "rovid"
     let text = lines.joined(separator: "\n")
     var node = Idea(id: "cv", type: "csv", file: CanvasFile(asset: "file-cv", filename: "adat.csv"), position: Point(x: 0, y: 0))

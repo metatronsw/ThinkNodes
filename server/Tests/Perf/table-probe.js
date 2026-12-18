@@ -16,7 +16,7 @@ window.__table = (() => {
     const fit = document.querySelector('.table-fit') && root?.querySelector(".table-fit-note");
     const note = root?.querySelector(".node-note"), file = root?.querySelector(".node-file");
     const scroller = editor?.querySelector(".tn-table-scroll") ?? note;
-    const table = editor ? editor.querySelector(".tn-table-scroll table.tn-table") : (fit ?? note)?.querySelector("table.tn-table");
+    const table = editor ? editor.querySelector(".tn-table-scroll table.tn-table") : (fit ?? note)?.querySelector("table.tn-table, table.node-csv");
     // A doboz helye: a HTML-rész (a felület SVG-téglalapja táblázatnál a kívül álló kerettel nagyobb, editor.js outsideFrame).
     const box = r(file) ?? r(surface);
     const out = {selected: !!group?.classList.contains("own-selected"), editing: !!editor, image: !!root?.querySelector(".node-rest, .node-rest-handover"),
@@ -28,8 +28,10 @@ window.__table = (() => {
     if (box && table && scroller) {
       // A látható terület a görgetősávok helye (átlátszó szegély, own-scroll.js) nélkül.
       const frame = r(scroller), cs = getComputedStyle(scroller), grid = out.table;
+      // A görgetés CSS-képpontban, a téglalapok a képernyőn (nagyítva): átszámolva.
+      const zoomed = frame.h / (scroller.offsetHeight || frame.h) || 1;
       const view = {...frame, r: frame.r - (parseFloat(cs.borderRightWidth) || 0), b: frame.b - (parseFloat(cs.borderBottomWidth) || 0)};
-      out.gap = {right: +(Math.min(box.r, view.r) - grid.r).toFixed(2), bottom: +(Math.min(box.b, view.b) - grid.b).toFixed(2), left: +(grid.l + scroller.scrollLeft - box.l).toFixed(2), top: +(grid.t + scroller.scrollTop - box.t).toFixed(2)};
+      out.gap = {right: +(Math.min(box.r, view.r) - grid.r).toFixed(2), bottom: +(Math.min(box.b, view.b) - grid.b).toFixed(2), left: +(grid.l + scroller.scrollLeft * zoomed - box.l).toFixed(2), top: +(grid.t + scroller.scrollTop * zoomed - box.t).toFixed(2)};
     }
     // Saját görgetősávok (own-scroll.js) és a böngésző sávja.
     out.bars = [...(root?.querySelectorAll(".note-bars i, .tn-bars i") ?? [])].filter(visible).map(el => ({cls: el.className, ...r(el)}));
@@ -37,11 +39,15 @@ window.__table = (() => {
     if (cell) { const s = getComputedStyle(cell); out.font = {size: s.fontSize, line: s.lineHeight, family: s.fontFamily.slice(0, 40), weight: s.fontWeight, h: +cell.getBoundingClientRect().height.toFixed(3),
       spacing: s.letterSpacing, opsz: s.fontVariationSettings, zoom: s.zoom};
       // Az első adatcella szövegének helye a doboz bal felső sarkához képest (a képi eltérések okának kereséséhez).
-      const body = table.querySelector("tbody tr:not(.tn-spacer) td"), text = body && [...body.childNodes].find(n => n.nodeType === 3 && n.textContent.trim()) || body?.querySelector("span, div")?.firstChild;
+      const body = table.querySelector("tbody tr:not(.tn-spacer):not(.csv-spacer) td"), text = body && [...body.childNodes].find(n => n.nodeType === 3 && n.textContent.trim()) || body?.querySelector("span, div")?.firstChild;
       if (text && box) { const range = document.createRange(); range.selectNodeContents(text); const t = range.getBoundingClientRect(), z = legacy && body.closest("[data-font-zoom]") ? parseFloat(getComputedStyle(body.closest("[data-font-zoom]")).zoom) || 1 : 1;
         out.text = {x: +(t.left * z - box.l).toFixed(3), y: +(t.top * z - box.t).toFixed(3), w: +(t.width * z).toFixed(3), h: +(t.height * z).toFixed(3), what: text.textContent.slice(0, 12)}; } }
     // A sorok teteje és a táblázat mérete a táblázat bal felső sarkához képest (állapotonként ugyanannyi kell legyen).
-    if (table && out.table) out.rows = [...table.querySelectorAll("tr:not(.tn-spacer)")].slice(0, 40).map(tr => +(r(tr).t - out.table.t).toFixed(2));
+    if (table && out.table) out.rows = [...table.querySelectorAll("tr:not(.tn-spacer):not(.csv-spacer)")].slice(0, 40).map(tr => +(r(tr).t - out.table.t).toFixed(2));
+    // Ablakozott (csak a látható sorokat rajzoló) nézetben a sorrend állapotonként más sort jelent: a sorszám (data-row)
+    // szerinti hely, a doboz közepén látszó sorokból.
+    if (table && out.table && box) out.rowAt = Object.fromEntries([...table.querySelectorAll("tr[data-row]")].map(tr => [tr.dataset.row, r(tr)])
+      .filter(([, t]) => t.t > box.t + 4 && t.b < box.b - 4).slice(0, 30).map(([k, t]) => [k, +(t.t - out.table.t).toFixed(2)]));
     out.name = [...(root?.querySelectorAll(".node-file-name") ?? [])].some(visible);
     if (editor) {
       const cols = [...editor.querySelectorAll(".tn-colstrip th")].map(r), rows = [...editor.querySelectorAll(".tn-rowstrip tr:not(.tn-spacer) th")].map(r);

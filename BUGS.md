@@ -11,6 +11,8 @@ Jelölés – minden tétel ezzel kezdődik:
 - Chrome, illesztett (fit) táblázat szerkesztés közben: a HTML élesebb, mint a nyugalmi SVG (`t-illesztett` ~14 000 eltérő képpont, csak élsimítás, elcsúszás nincs).
 - Maradék élsimítás-különbség: a fejléc félkövér betűi 11-es betűnél (`t-11`, ~940 képpont), a görgetősáv vége (`t-sorok`, 55 képpont), görgetett táblán ~100 képpont, áthúzott szöveg (`t-formazott`, ~340 képpont); Safariban a számjegyek felső éle (~100–280 képpont).
 - Safari: az aláhúzott cellaszöveg aláhúzása a szerkesztőben ~0,4 px-szel lejjebb van, mint a nyugalmi képen (Chrome-ban pontos; `t-formazott`).
+- „Tartalom a dobozhoz” táblázat és CSV (Chrome): az első kijelöléskor, amikor a mentett doboz a tábla arányához igazodik (`c-csv-ill` 160 → 144), a nyugalmi kép és a skálázott tábla egy pillanatra egymáson látszik; utána a fejléc alatti vonalak és szöveg tört képponttal eltérnek a nyugalmi képtől (~9 000 képpont). A HEAD-en is így.
+- Tört képponton álló doboznál (a CSV-próbalapon a doboz teteje .22-n) a nyugalmi kép szövege és a HTML-szöveg élsimítása eltér (Chrome `c-csv16` ~9 700, Safari `t-20` / `c-report` ~600–1 500 képpont; a szöveg helye 0,02 eszközképponton belül egyezik).
 
 ### Felugró panelek, Files panel, lapszám (2026-12-18)
 

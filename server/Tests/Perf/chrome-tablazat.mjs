@@ -32,7 +32,7 @@ try {
         states[name] = await js(`__table.state(${JSON.stringify(id)})`);
       };
       await shot("1-passziv");
-      const full = await js(`__perf.node(${JSON.stringify(id)})`), x = full.x - full.w / 2 + 100, y = full.top + 36;
+      const full = await js(`__perf.node(${JSON.stringify(id)})`), x = full.x - full.w / 2 + 100, y = Math.max(full.top, 160) + 36;   // a képernyőnél magasabb dobozban a látható részen
       await io.click(x, y); await io.move(20, 500); await sleep(1200);
       await shot("2-kijelolt");
       await io.click(x, y, {count: 2}); await io.move(20, 500); await sleep(1000);

@@ -3040,8 +3040,18 @@ body:has(> .site-footer) > * { flex-shrink: 0; }
    a díszítés nem rajzolódik. A saját kijelölésű doboz mindig teljes. 1. szint: a szokásos betű; 2. szint: a nagy betű is. */
 .world[data-lod] [data-node]:not(.own-selected) :is(.node-text:not(.node-text-big), .node-name, .node-comment, .node-below, .node-label,
   .node-file-name, .node-rest, .fx-sheen, .node-halo, .node-shadow, .fx-shadow),
-.world[data-lod] .node-html:not(.own-selected) :is(.node-comment, .node-below, .node-file-name, .node-rest),
+.world[data-lod] .node-html:not(.own-selected) :is(.node-comment, .node-below, .node-file-name),
+.world[data-lod] .node-html:not(.own-selected):not([data-grid]) .node-rest,
 .world[data-lod] .wire-text { display: none; }
+/* Táblázat, CSV: a tartalom a betű képernyőn látszó mérete szerint tűnik el (editor.js farGrid, `data-grid-far`), nem a
+   lap részletességi szintjével; helyette belső keret, táblázatikon és a fájlnév (renderGridFar). */
+.grid-far { display: none; }
+.node-html[data-grid-far]:not(.own-selected) :is(.node-rest, .node-rest-handover, .node-note, .note-bars, .table-fit) { display: none; }
+.node-html[data-grid-far]:not(.own-selected) .grid-far { display: flex; flex: 1; min-height: 0; box-sizing: border-box; }
+.grid-far-frame { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; box-sizing: border-box;
+  border: solid color-mix(in srgb, currentColor 45%, transparent); overflow: hidden; }
+.grid-far-icon { flex: none; fill: none; stroke: currentColor; opacity: .75; }
+.grid-far-name { max-width: 92%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 700 1em/1.15 system-ui, sans-serif; }
 /* Felirat nélkül a vonal a felirat helyén sem szakad meg (renderEdge, AnimatedWires: a kivágás clip-path attribútum). */
 .world[data-lod] .wire [clip-path] { clip-path: none; }
 .world[data-lod="2"] [data-node]:not(.own-selected) .node-text-big { display: none; }

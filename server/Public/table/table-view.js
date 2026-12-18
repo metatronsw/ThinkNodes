@@ -9,6 +9,7 @@ import {clientRect} from "../font-zoom.js";
 import {grabBar, ownScroll, watchScroll} from "../own-scroll.js?v=5";
 
 export const defaultColumnWidth = 80, defaultRowHeight = 24, previewRows = 200;
+const clamp = (value, low, high) => Math.min(Math.max(value, low), high);
 // A legkeskenyebb kirajzolt oszlop: 2 betű 13-as egyenközű betűvel + margó (narrowestColumn(13)); a régi, ennél keskenyebbre
 // mentett oszlop is ekkora, hogy a tartalma („1…”) látsszon (StaticBoxes.swift / TableHTML.swift narrowestColumn, 2026-12-18).
 export const leastColumnWidth = 28;
@@ -127,9 +128,17 @@ export function peerMark(marks, r, c) {
 }
 
 // Olvasó nézet: a szerver HTML-jével egyező szerkezet. `fontSize`: a doboz betűmérete (a legkisebb sormagassághoz).
-export function renderTable(h, doc, {maxRows = previewRows, marks = null, fontSize = 0} = {}) {
+// `range` ({first, last}): csak ezek a törzssorok rajzolódnak ki, a többit térközsor tartja, ugyanúgy, mint a szerkesztőben
+// (renderTableEditor `spacer`) – a nagy CSV olvasó nézete (editor.js renderGridWindow, 2026-12-18), így a szerkesztésbe lépve
+// semmi sem mozdul. A fejlécsorok mindig kirajzolódnak.
+export function renderTable(h, doc, {maxRows = previewRows, marks = null, fontSize = 0, range = null} = {}) {
   const rows = Math.min(doc.size.rows, maxRows), headerRows = Math.min(doc.header?.rows ?? 0, rows), least = leastRowHeight(fontSize);
-  const row = (r, tag) => h("tr", rowHeight(doc, r, least) === defaultRowHeight ? {} : {style: {height: rowHeight(doc, r, least) + "px"}},
+  const from = range ? clamp(range.first, headerRows, rows) : headerRows, to = range ? clamp(range.last, from, rows) : rows;
+  let above = 0, below = 0;
+  if (range) { for (let r = headerRows; r < from; r++) above += rowHeight(doc, r, least); for (let r = to; r < rows; r++) below += rowHeight(doc, r, least); }
+  const spacer = (key, height) => height ? [h("tr", {key, class: ["tn-spacer", key], style: {height: height + "px"}}, [h("td", {colspan: doc.size.cols})])] : [];
+  // A sor száma (data-row): a kattintott cella ebből (editor.js cellOf), mert a térközsor a táblázat sorindexét eltolja.
+  const row = (r, tag) => h("tr", rowHeight(doc, r, least) === defaultRowHeight ? {key: r, "data-row": r} : {key: r, "data-row": r, style: {height: rowHeight(doc, r, least) + "px"}},
     Array.from({length: doc.size.cols}, (_, c) => {
       const cell = doc.cells[cellName(r, c)], style = styleOf(doc, cell), mark = peerMark(marks, r, c);
       return h(tag, {class: [kind(cell?.v), {fixed: cell?.fx != null}, mark?.class], style: mark ? {...cellStyle(style), "--tn-peer": mark.color} : cellStyle(style), title: cell?.fx ? "Rögzített érték: " + cell.fx : undefined},
@@ -139,7 +148,7 @@ export function renderTable(h, doc, {maxRows = previewRows, marks = null, fontSi
     h("table", {class: ["tn-table", {"no-grid": doc.grid === false}], style: {width: tableWidth(doc) + "px"}}, [
       colgroup(h, doc, false),
       headerRows ? h("thead", Array.from({length: headerRows}, (_, r) => row(r, "th"))) : null,
-      h("tbody", Array.from({length: Math.max(0, rows - headerRows)}, (_, i) => row(headerRows + i, "td"))),
+      h("tbody", [...spacer("top", above), ...Array.from({length: Math.max(0, to - from)}, (_, i) => row(from + i, "td")), ...spacer("bottom", below)]),
     ]),
     doc.size.rows > rows ? h("p", {class: "tn-table-more"}, "… további " + (doc.size.rows - rows) + " sor") : null,
   ]);
@@ -404,7 +413,7 @@ export function renderTableEditor(h, edit, {onExit = () => {}, focusGrid = false
     }
     // A fejlécsor háttere a soron (app.css .tn-table thead tr), mint az olvasó nézetben.
     const head = r < (doc.header?.rows ?? 0) ? {class: "header"} : null;
-    bodyRows.push(h("tr", rowHeight(doc, r) === defaultRowHeight ? {key: r, ...head} : {key: r, ...head, style: {height: rowHeight(doc, r) + "px"}}, cells));
+    bodyRows.push(h("tr", rowHeight(doc, r) === defaultRowHeight ? {key: r, "data-row": r, ...head} : {key: r, "data-row": r, ...head, style: {height: rowHeight(doc, r) + "px"}}, cells));
   }
   bodyRows.push(...spacer("bottom", rest, doc.size.cols));
   // A sávok alján / végén ráhagyás van, hogy a rács görgetősávja miatti többletet is követni tudják.

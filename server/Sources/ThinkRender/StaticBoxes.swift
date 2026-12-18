@@ -685,8 +685,8 @@ private struct Grid {
     package var height: Double { heights.reduce(0, +) + (more > 0 ? 4 + font / 0.9 * 0.8 * 1.4 : 0) }
 }
 
-/// `allRows`: „Tartalom a dobozhoz” illesztésnél minden sor (editor.js renderTableFit); különben az első
-/// `TableHTML.maxPreviewRows`, utána „… további N sor”.
+/// `allRows`: minden sor, mint a szerkesztő olvasó nézete és illesztett táblája (editor.js renderGridWindow, renderTableFit;
+/// a nyugalmi kép 2026-12-18 óta mindig így); különben az első `TableHTML.maxPreviewRows`, utána „… további N sor”.
 private func tableGrid(_ document: TableDocument, fontSize: Double, allRows: Bool = false) -> Grid {
     let rows = allRows ? document.size.rows : min(document.size.rows, TableHTML.maxPreviewRows), cols = document.size.cols
     let widths = (0..<cols).map { Double(Int(max(TableHTML.leastColumnWidth, min(document.cols?[CellAddress.columnName($0)]?.w ?? TableHTML.defaultColumnWidth, 2000)))) }
@@ -1289,12 +1289,13 @@ package func staticFileBox(_ node: Idea, file: CanvasFile, url: String, download
             case "table", "csv":
                 let made: Grid?
                 var scrollY = scroll.y
-                if node.type == "table" { made = (try? TableDocument.decode(Data(text.utf8))).map { tableGrid($0, fontSize: fontSize) } }
+                if node.type == "table" { made = (try? TableDocument.decode(Data(text.utf8))).map { tableGrid($0, fontSize: fontSize, allRows: true) } }
                 else {
                     let lines = parseCSVLines(preview, separator: TableCSV.detectSeparator(preview, ext: ext))
-                    // A kis CSV (legfeljebb 300 adatsor, editor.js csvVirtualFrom) olvasó nézete a szerkesztő rácsa
-                    // (csvGridDocument, minden sor; 2026-12-08); a görgetés így a közös egységben van (csv-scroll.js).
-                    if lines.count - 1 <= 300, let document = csvGridDocument(text, ext: ext, fontSize: fontSize) {
+                    // A szerkeszthető CSV (a táblázat korlátain belül) olvasó nézete a szerkesztő rácsa (csvGridDocument, minden
+                    // sor; 2026-12-08, 300 sor fölött is 2026-12-18, editor.js renderGridWindow); a görgetés így a közös egységben van
+                    // (csv-scroll.js). A rács csak a látható részt rajzolja (gridSVG `view`).
+                    if lines.count <= TableLimits.maxRows, let document = csvGridDocument(text, ext: ext, fontSize: fontSize) {
                         made = tableGrid(document, fontSize: fontSize, allRows: true)
                     } else {
                         made = csvGrid(lines.map(\.cells), fontSize: fontSize)
