@@ -2338,7 +2338,7 @@ await step("Dupla kattintás és helyi menü", async () => {
   // A vászon menüje: a Ping a kattintás túloldalán, külön; új munkalap és mappa a vászon panelén, fájl külön gombbal.
   const opposite = prop("class", "quick-tools-opposite");
   assert.ok(opposite && find(n => n.tag === "button" && n.props["aria-label"] === "Ping", opposite), "a Ping külön áll");
-  assert.ok(button("Új fájl létrehozása"));
+  assert.ok(button("Files"));
   for (const label of ["Új munkalap", "Új mappa", "A mappa fájljai a vászonra"]) assert.equal(button(label), undefined, "nincs a vászonmenüben: " + label);
   toggle("Escape", true); await tick();
   canvasToggle().props.onClick(); await tick();
@@ -2842,10 +2842,13 @@ await step("Fájldoboz törlése lomtárba", async () => {
   function fakeElement(tag) {
     return {tag, items: [], handlers: {}, textContent: "", append(...nodes) { this.items.push(...nodes); }, setAttribute() {},
       addEventListener(key, fn) { this.handlers[key] = fn; }, showModal() {}, remove() {},
+      // A közös bezáró fejléc (panel-close.js closeHeader) és a kiemelt gomb fókusza.
+      querySelector() { return null; }, prepend(...nodes) { this.items.unshift(...nodes); }, focus() {},
       close() { this.handlers.close?.(); }};
   }
   let removalDialog;
   document.createElement = fakeElement;
+  document.createElementNS = (_, tag) => fakeElement(tag);
   document.body = {append(dialog) { removalDialog = dialog; }};
   const dialogText = item => item.textContent + item.items.map(dialogText).join(" ");
   const dialogButton = (item, label) => item.tag === "button" && item.textContent === label ? item
@@ -2858,7 +2861,7 @@ await step("Fájldoboz törlése lomtárba", async () => {
   await properties(archiveNode.id);
   await press("Törlés");
   assert.match(dialogText(await removalShown()), /új csomag\.zip/);
-  dialogButton(removalDialog, "Mégse").handlers.click();
+  removalDialog.close();   // bezárás (X, Esc, kattintás kívülre): semmi sem törlődik
   await tick(); await save();
   assert.ok(model(archiveNode.id));
   removalDialog = null;

@@ -1,5 +1,18 @@
 # Változások
 
+## 2026-12-18 – Felugró panelek, Files panel, lapszám, képpéldányok
+
+- **Felugró panelek:** minden panel bal felső sarkában X bezáró gomb; a panelen kívülre kattintás is bezár; a „Mégse” gombok megszűntek; a háttér egységesen sötétül. A panelek a tartalmukhoz méreteződnek.
+- **Fókuszkeret:** egységes, legfeljebb 2 px vastag, élénk színű, és nem lóg rá más elemre.
+- **Fájltörlés megerősítése:** a végleges („a lomtárba kerül”) gomb piros; az Enter az első gombot nyomja meg, a Tab a következőre lép.
+- **Files (a korábbi „Új fájl létrehozása”):** a Létrehozás mellett **Beillesztés** gomb: a listában kijelölt fájl, weboldal vagy munkalap (linkként) kerül a vászonra. Más projekt fájlja is beilleszthető (másolatként, foglalt névnél számozva). A hosszú fájlnév az alsó sorban középen rövidül, az ablak nem ugrál. A szűrőmezőben az Esc lépcsőzetes: törlés, fókusz elvétele, bezárás.
+- **Lapszám a fájlböngészőben:** a sor végén `[n]`, ha a fájl vagy weboldal több lapon szerepel a projektben (a rejtett lapokkal együtt), `⌀`, ha egyiken sem (a ☒ helyett). A lapon már szereplő, újra fel nem tehető fájl sora halvány. A munkalapok `.thnode` kiterjesztéssel látszanak.
+- **Képek több példányban:** a kép (bitmap és SVG) klónozható és többször is a lapra tehető; a „Csak a doboz” törlés csak az adott példányt veszi le.
+- **Rácshoz igazítás** klónozáskor, másoláskor és beillesztéskor is.
+- **Vászon helyi menüje:** Objektum, Files, Táblázat az első sorban; a Középre állítás és a Dobozok rendezése új sorban. A rendezés kijelölés nélkül az egész lapot, kijelöléssel csak a kijelölt dobozokat rendezi.
+- **Új táblázat:** tömör ablak, felül a „Másolat fájlból”, alatta a sor- és oszlopléptető; a legutóbbi méretet megjegyzi.
+- **Tulajdonságok:** a Publikus kapcsoló az utolsó szakaszba, a Link másolása fölé került.
+
 ## 2026-12-18 – Füzetlap és dobozszöveg Safariban
 
 - **Füzetlap:** az egyenközű jegyzet (.txt, kód, nyers .md) sorköze és vonaltávolsága egész képpont; Safariban a szöveg nem csúszik el a vonalaktól.

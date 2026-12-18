@@ -314,11 +314,13 @@ package struct BrowseListing: Content {
         let publicAccess: Bool
         /// Kép/hang belső azonosítója (a mappa mediaFiles táblájából), ha van; a doboz ezzel hivatkozik rá.
         package var asset: String? = nil
+        /// Fájlnál és .web-nél: hány lapon szerepel a projektben (UsageIndex.swift; a kérés `sheet` lapja nélkül).
+        package var sheets: Int? = nil
     }
     let path: String            // munkalap-útvonal, pl. "projekt/allap"
     let parent: String?         // a szülő munkalap útvonala; a projekt gyökerénél nil
     package let manageable: Bool
-    let entries: [Entry]
+    var entries: [Entry]
 }
 
 /// A lomtárba tett lap beállításai (`.<lap>.trash.json` a lapfájl mellett a lomtárban): visszaállításkor a lap újra főlap
@@ -2812,6 +2814,7 @@ package final class WorksheetStore: @unchecked Sendable {
             return updated
         }
         trace.mark("zár alatt: rögzítés")
+        noteSheetSaved(path, result)
         announceReleased(released, user: user, unlocks: unlocks)
         if let diff, let prepared { diff(change ?? WorksheetPatch.between(prepared.base, result)) }
         return result
@@ -3670,7 +3673,7 @@ package final class WorksheetStore: @unchecked Sendable {
     }
 
     /// Egy doboz által használt közös elem (a közös könyvtár nem számít).
-    private func targetLocked(of node: Idea, at sheet: WorksheetPath) -> SharedTarget? {
+    func targetLocked(of node: Idea, at sheet: WorksheetPath) -> SharedTarget? {
         if let link = node.link, link.kind == .web { return .web(reference: link.target) }
         guard let file = node.file, let owner = file.sheet(from: sheet) else { return nil }
         let media = (try? context(owner))?.local.mediaFiles
@@ -4139,7 +4142,23 @@ package final class WorksheetStore: @unchecked Sendable {
 
     /// Tallózó: a munkalap mappájában lévő almappák (munkalapok), fájlok és .web oldalak.
     /// Csak a projekt fáján belül mozoghat: a WorksheetPath nem enged `..`-t, a linkeket a rejectLink kizárja.
-    package func browse(_ path: WorksheetPath, user: User?, unlocks: Set<String>) throws -> BrowseListing {
+    /// `counts`: a fájlok és .web oldalak lapszáma is (a szerkesztő fájlböngészője; a többi hívó csak a listát vagy a jogot nézi).
+    package func browse(_ path: WorksheetPath, user: User?, unlocks: Set<String>, except: WorksheetPath? = nil, counts withCounts: Bool = false) throws -> BrowseListing {
+        var listing = try browseLocked(path, user: user, unlocks: unlocks)
+        guard withCounts else { return listing }
+        // Előfordulás a projekt lapjain (a záron kívül: az index első betöltése maga zárol). `except`: a kliens saját lapja.
+        let shared = listing.entries.filter { $0.kind == "file" || $0.kind == "web" }
+        if !shared.isEmpty {
+            let skip = except.flatMap { sheet in sheet.parts.first == path.parts.first ? sheet.url : nil }
+            let counts = sheetCounts(in: path, entries: shared.map { ($0.name, $0.kind == "web") }, except: skip)
+            for index in listing.entries.indices where listing.entries[index].kind == "file" || listing.entries[index].kind == "web" {
+                listing.entries[index].sheets = counts[listing.entries[index].name]
+            }
+        }
+        return listing
+    }
+
+    private func browseLocked(_ path: WorksheetPath, user: User?, unlocks: Set<String>) throws -> BrowseListing {
         try lock.withLock {
             if try readSettings().requireLogin && user == nil { throw Abort(.unauthorized) }
             let ctx = try context(path)
@@ -4778,6 +4797,8 @@ package final class WorksheetStore: @unchecked Sendable {
     private var settingsCache: [String: (stamp: FileStamp, value: SiteSettings)] = [:]
     /// Kérések közötti gyorsítótár projektenként (ProjectMemo).
     let projectMemo = ProjectMemo()
+    /// Fájlok előfordulása a projekt lapjain (UsageIndex.swift).
+    let usageBook = UsageBook()
 
     private func stamp(_ url: URL) -> FileStamp? {
         if let known = scan?.stamps[url.path] { return known.map { FileStamp(modified: $0.modified, size: $0.size) } }

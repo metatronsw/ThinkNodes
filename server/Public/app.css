@@ -20,7 +20,11 @@ a:hover { text-decoration: none; }
 h1, h2, p { margin-top: 0; }
 h1 { font-weight: 700; line-height: 1.12; letter-spacing: -.038em; }
 h2 { letter-spacing: -.02em; }
-:focus-visible { outline: 2px solid #596ee7; outline-offset: 3px; }
+/* Fókuszkeret (egységes): pontosan az elem méretében (befelé rajzolva, nem lóg rá a szomszédra), legfeljebb 2 px, élénk,
+   világos szín. */
+:root { --focus-ring: #4f7cff; }
+:root[data-display="dark"] { --focus-ring: #8fb0ff; }
+:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .muted { color: var(--muted); }
 .error, .danger { color: #9e2230; }
 .error { overflow-wrap: anywhere; }
@@ -85,8 +89,7 @@ h2 { letter-spacing: -.02em; }
 .account-profile > :is(.account-notice, .error) { grid-column: 1 / -1; margin: 0; }
 /* A beállítások felugró ablakai: Profilom és Jelszó (szkripttel modális; szkript nélkül a `?tab=` címen nyitva). */
 .account-dialog { width: min(560px, calc(100vw - 32px)); padding: 20px 22px; color: var(--ink); }
-.account-dialog::backdrop { background: #18233580; }
-.account-dialog-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+.account-dialog-head { display: flex; align-items: center; gap: 6px; margin-bottom: 12px; }
 .account-dialog-head h2 { margin: 0; font-size: 1.2rem; }
 .account-dialog .account-notice, .account-dialog .error { margin: 0 0 10px; }
 /* Profilom: avatar és szín, megjeleníthető név, Google-fiók egy ablakban, alcímekkel elválasztva. */
@@ -494,7 +497,7 @@ input[type="color"] { height: 37px; padding: 3px; cursor: pointer; }
    szöveges képernyő szabályai a helyi menüé (.context-menu). */
 .properties-panel { width: min(288px, calc(100vw - 16px)); max-height: calc(100vh - 16px); overflow: auto; padding: 12px 14px; gap: 10px;
   color: var(--ink); font-size: .82rem; line-height: 1.45; outline: none; }
-.properties-panel > header { display: flex; align-items: center; justify-content: space-between; }
+.properties-panel > header { display: flex; align-items: center; }
 .properties-panel h3 { margin: 0; font-size: .88rem; font-weight: 650; }
 .properties-panel dl { display: grid; gap: 5px; margin: 0; }
 .properties-panel dl + dl, .properties-panel > footer { padding-top: 10px; border-top: 1px solid var(--line); }
@@ -507,10 +510,7 @@ input[type="color"] { height: 37px; padding: 3px; cursor: pointer; }
 .property-link { flex: none; max-width: 100%; padding: 0; border: 0; background: none; color: var(--accent-ink); font: inherit; text-align: start; overflow-wrap: anywhere; cursor: pointer; }
 .property-link.is-value { color: inherit; font-family: ui-monospace, monospace; font-size: .95em; }
 .property-link:hover:not(:disabled) { text-decoration: underline; }
-.property-close { width: 24px; height: 24px; margin: -4px -6px -4px 0; color: var(--muted); font-size: 1.15rem; line-height: 1; text-align: center; }
-.property-close:hover:not(:disabled) { color: var(--ink); text-decoration: none; }
 .properties-panel button:disabled { opacity: .5; cursor: default; }
-.properties-panel :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .property-tags { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; min-width: 0; width: 100%; }
 .property-tag { display: inline-flex; gap: 4px; padding: 0 7px; border: 0; border-radius: 5px; background: color-mix(in srgb, var(--accent) 14%, transparent); color: inherit; font: inherit; overflow-wrap: anywhere; cursor: pointer; }
 .property-tag > span { opacity: .55; }
@@ -1308,7 +1308,6 @@ img.avatar-photo { border-radius: 50%; object-fit: cover; box-sizing: border-box
 .editor-root .worksheet-nav .header-left:has(.sheet-nav) { display:flex; flex-wrap:nowrap; align-items:center; gap:4px; }
 .current-avatar { align-self: center; }
 .avatar-dialog { max-width: calc(100% - 24px); padding: 16px; color: var(--ink); }
-.avatar-dialog::backdrop { background: #18233580; }
 .avatar-picker, .color-picker { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 4px; margin: 12px 0; }
 .avatar-picker svg, .current-avatar svg { width: 28px; height: 28px; display: block; }
 .color-picker svg { width: 22px; height: 22px; display: block; margin: auto; }
@@ -1889,7 +1888,6 @@ svg text { text-rendering: geometricPrecision; }
 /* Egységes fájlböngésző (Public/file-browser.js): cím, útvonalsor, lista, alsó sáv; minden módban azonos méret. A gombok és
    a sorok az egységes gombméretet követik (--tool-button-size, --tool-button-gap). */
 .file-browser-dialog { width: min(520px, calc(100vw - 32px)); padding: 16px; color: var(--ink); }
-.file-browser-dialog::backdrop { background: #18233580; }
 .file-browser-dialog > form { display: grid; gap: 10px; margin: 0; }
 .file-browser-dialog h3 { margin: 0; font-size: 1rem; }
 .file-browser-dialog .button { min-height: var(--tool-button-size); height: var(--tool-button-size); padding: 4px 9px; gap: 5px; }
@@ -1908,17 +1906,20 @@ svg text { text-rendering: geometricPrecision; }
   background: none; color: inherit; font: inherit; font-size: .9rem; text-align: start; cursor: pointer; }
 .file-browser-row > span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .file-browser-row > .ui-icon:first-child { color: var(--muted); }
-.file-browser-row > .file-browser-missing { flex: none; font-size: 1rem; line-height: 1; color: var(--muted); }
+/* Lapszám a sor végén: „[n]” (hány lapon szerepel a projektben), „⌀” sehol, egy lapnál nincs jel (file-browser.js). */
+.file-browser-row > .file-browser-uses { flex: none; font-size: .8rem; line-height: 1; color: var(--muted); font-variant-numeric: tabular-nums; }
+.file-browser-row > .file-browser-uses.is-here { color: var(--accent-ink); font-weight: 600; }
 .file-browser-row:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 12%, transparent); }
 .file-browser-row[aria-pressed="true"] { background: color-mix(in srgb, var(--accent) 28%, transparent); }
 .file-browser-row:disabled { opacity: .45; cursor: default; }
-.file-browser-row:focus-visible, .file-browser-path > button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .file-browser-fields > input { flex: 1; min-width: 0; }
 .file-browser-fields > select { flex: none; width: auto; }
-.file-browser-status { flex: 1; min-width: 0; margin: 0; font-size: .85rem; overflow-wrap: anywhere; }
+/* Fixen két sor: a hosszú fájlnév közepe „…” (file-browser.js fitMiddle), az ablak mérete nem ugrik. */
+.file-browser-status { flex: 1; min-width: 0; margin: 0; font-size: .85rem; line-height: 1.3; height: 2.6em; overflow: hidden; overflow-wrap: anywhere; align-content: center; }
 .file-browser-status.is-error { color: #c4321f; }
 :root[data-display="dark"] .file-browser-status.is-error { color: #ff8a80; }
 .file-browser-footer > .button { flex: none; }
+.file-browser-projects { flex: 0 1 auto; width: auto; max-width: 11rem; min-height: var(--tool-button-size); height: var(--tool-button-size); padding-block: 0; }
 :root[data-terminal] .file-browser-row:is(:hover, [aria-pressed="true"]):not(:disabled) { background: var(--tui-bar); color: var(--tui-bar-ink); }
 .log-create textarea { width: 100%; margin-top: 8px; }
 .log-create-head { display: flex; gap: var(--tool-button-gap); }
@@ -2068,6 +2069,52 @@ tr.tn-spacer { padding: 0; border: 0; }
 .table-dialog-mode { display: grid; grid-template-columns: auto 1fr; gap: 8px; align-items: start; cursor: pointer; }
 .table-dialog-mode span { display: grid; gap: 2px; }
 .table-dialog-mode small { color: var(--muted); }
+/* Új táblázat: méret (sorok × oszlopok léptetővel) és Létrehozás, alatta másolat fájlból. */
+.table-new-dialog { width: min(320px, calc(100vw - 32px)); max-width: none; padding: 14px 16px 16px; gap: 12px; }
+.table-new-fields { display: grid; grid-template-columns: 1fr auto 1fr; align-items: end; gap: 6px; }
+.table-new-times { padding-bottom: 7px; color: var(--muted); }
+.table-new-go { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.table-new-summary { font-size: .82rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+.table-new-go > .button, .table-new-sources > .button { min-height: var(--tool-button-size, 32px); height: var(--tool-button-size, 32px); padding: 4px 12px; }
+.table-new-copy { display: grid; gap: 6px; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
+.table-new-copy + .table-new-label { margin-bottom: -6px; }
+.table-new-label { font-size: .78rem; font-weight: 600; color: var(--muted); }
+.table-new-sources { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.table-stepper { display: grid; gap: 4px; }
+.table-stepper > label { font-size: .78rem; font-weight: 600; color: var(--muted); }
+.table-stepper-control { display: grid; grid-template-columns: 28px minmax(0, 1fr) 28px; height: 32px; overflow: hidden;
+  border: 1px solid var(--line); border-radius: 7px; background: var(--panel-surface, #fff); }
+.table-stepper-control:focus-within { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.table-stepper-control > input { height: 100%; padding: 0 2px; border: 0; border-radius: 0; outline: none; background: transparent;
+  text-align: center; font-weight: 600; font-variant-numeric: tabular-nums; appearance: textfield; -moz-appearance: textfield; }
+.table-stepper-control > input::-webkit-inner-spin-button, .table-stepper-control > input::-webkit-outer-spin-button { appearance: none; margin: 0; }
+.table-stepper-button { display: grid; place-items: center; padding: 0; border: 0; background: var(--paper); color: var(--ink);
+  font-size: 1rem; line-height: 1; cursor: pointer; }
+.table-stepper-button:first-child { border-right: 1px solid var(--line); }
+.table-stepper-button:last-child { border-left: 1px solid var(--line); }
+.table-stepper-button:hover:not(:disabled) { background: var(--control-hover, #eaf0fa); }
+.table-stepper-button:disabled { opacity: .4; cursor: default; }
+
+/* Felugró panelek (DESIGN.md „Felugró panelek: bezárás”): bal felül X, mellette a cím (panel-close.js). A modális ablak a
+   tartalmához méreteződik: Safariban a <dialog> magassága nem `fit-content`, a rácsos ablak a képernyőt kitöltötte. */
+dialog.panel { height: fit-content; align-content: start; }
+/* A modális ablak mögött a háttér egységesen sötétül: 70% átlátszó (30% sötétítés). Kívülre kattintva bezárul (panel-close.js). */
+dialog::backdrop { background: rgb(24 35 53 / .3); }
+dialog:focus-visible { outline: none; }
+.panel-head { display: flex; align-items: center; gap: 6px; min-width: 0; }
+/* Rács nélküli ablakban a cím alatti térköz (korábban a cím margója adta). */
+dialog.panel:not(.table-dialog) > .panel-head { margin-bottom: 12px; }
+/* Ablakban a lomtárba / végleges törlésre vivő gomb piros. */
+:root dialog .button.danger { background: #c4321f; border-color: #c4321f; color: #fff; }
+:root dialog .button.danger:hover:not(:disabled) { background: #a82718; border-color: #a82718; color: #fff; }
+.panel-head > :is(h2, h3, h4, strong) { flex: 1 1 auto; min-width: 0; margin: 0; }
+.panel-close { flex: none; display: grid; place-items: center; width: 28px; height: 28px; margin: 0 0 0 -6px; padding: 0;
+  border: 0; border-radius: 7px; background: transparent; color: var(--muted); cursor: pointer; }
+.panel-close:hover { background: var(--control-hover, #eaf0fa); color: var(--ink); }
+.panel-close > .ui-icon { width: 16px; height: 16px; }
+.inspector-head { padding: 9px 12px 0; }
+.inspector-head > h3 { font-size: .88rem; font-weight: 650; }
+.presentation-chooser > .panel-head > strong { flex: 1 1 auto; }
 
 /* Debug build jelzése a nyitóoldalon (csak debug buildben kerül az oldalba): mindkét módban ugyanaz a figyelmeztető szín. */
 .debug-badge { position: fixed; right: 12px; bottom: 12px; z-index: 30; max-width: min(560px, calc(100vw - 24px)); box-sizing: border-box; display: grid; gap: 2px; padding: 7px 11px; border-radius: 7px; background: #ffd35a; color: #3a2a00; border: 1px solid #c79a12; box-shadow: 0 4px 14px #00000033; font-size: 12px; line-height: 1.35; pointer-events: auto; }
@@ -2837,7 +2884,6 @@ p.editor-manager { margin-bottom: 0; }
 
 /* Névadó párbeszédablak (Public/name-dialog.js): a megjelenített név, alatta a fizikai név vagy a hiba. */
 .name-dialog { width: min(420px, calc(100vw - 32px)); padding: 18px 20px; color: var(--ink); }
-.name-dialog::backdrop { background: #18233580; }
 .name-dialog h3 { margin: 0 0 12px; }
 .name-dialog-field { display: grid; gap: 4px; }
 .name-dialog-field input { width: 100%; box-sizing: border-box; }
@@ -2985,4 +3031,5 @@ body:has(> .site-footer) > * { flex-shrink: 0; }
 :root[data-terminal] .panel-actions > .button { padding-inline: 5px; font-size: .78rem; }
 .panel-actions > .log-link > .log-badge { position: static; margin-inline-start: auto; }
 .properties-panel > footer + footer { padding-top: 0; border-top: 0; margin-top: -4px; }
+.properties-panel > dl.property-public + footer { padding-top: 0; border-top: 0; }
 .property-download { display: inline-flex; align-items: center; gap: 5px; }

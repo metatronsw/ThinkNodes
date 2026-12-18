@@ -1,6 +1,7 @@
 // Lap áthelyezése a projekt egy másik mappájába (Server.swift /api/document, `move`; másolás: `copy`): az oldaltérképen a kártya
 // áthúzása (sitemap.js) és a kártya helyi menüjének „Áthelyezés…” pontja (cards.js) használja. Utána az oldal helyben
 // frissül, és alul rövid üzenet jelenik meg Visszavonás gombbal (a lap visszakerül a régi mappájába).
+import {closeHeader} from "./panel-close.js";
 import {refreshPage} from "./page-updates.js";
 
 const decode = path => path.split("/").map(part => { try { return decodeURIComponent(part); } catch { return part; } });
@@ -115,19 +116,17 @@ export async function chooseFolder(path, {title} = {}) {
     }
     const actions = document.createElement("div");
     actions.className = "name-dialog-actions";
-    const cancel = document.createElement("button");
-    Object.assign(cancel, {type: "button", className: "button", textContent: "Mégse"});
     const ok = document.createElement("button");
     Object.assign(ok, {type: "submit", className: "button primary", textContent: "Áthelyezés", disabled: true});
-    actions.append(cancel, ok);
+    actions.append(ok);
     form.append(heading, list, actions);
     dialog.append(form);
     document.body.append(dialog);
     let result = null;
     list.addEventListener("change", () => { ok.disabled = !form.querySelector("input:checked"); });
-    cancel.addEventListener("click", () => dialog.close());
     form.addEventListener("submit", () => { result = form.querySelector("input:checked")?.value ?? null; });
     dialog.addEventListener("close", () => { dialog.remove(); resolve(result); }, {once: true});
+    closeHeader(dialog);
     dialog.showModal();
   });
 }

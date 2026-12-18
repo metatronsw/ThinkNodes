@@ -1,3 +1,4 @@
+import {closeHeader} from "./panel-close.js";
 import {askName} from "./name-dialog.js";
 import {fetchPage, refreshPage, updateSection, watchPageUpdates} from "./page-updates.js";
 import {chooseZip, exportPackage, importPackage} from "./package.js";
@@ -98,16 +99,12 @@ function passwordDialog(card) {
   const save = document.createElement("button");
   save.className = "button primary";
   save.textContent = "Mentés";
-  const cancel = document.createElement("button");
-  cancel.className = "button";
-  cancel.type = "button";
-  cancel.textContent = "Mégse";
-  cancel.onclick = () => dialog.close();
   form.onsubmit = () => change(card, "password", password.value);
-  form.append(label, save, cancel);
+  form.append(label, save);
   dialog.append(form);
   dialog.addEventListener("close", () => dialog.remove(), {once: true});
   document.body.append(dialog);
+  closeHeader(dialog);
   dialog.showModal();
 }
 

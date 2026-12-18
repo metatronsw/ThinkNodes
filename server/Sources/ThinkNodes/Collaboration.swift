@@ -719,8 +719,15 @@ final class Collaboration: @unchecked Sendable {
     /// készül el (WorksheetStore.flushThumbnail; amíg bent volt valaki, a kártyákon a régi kép maradt).
     private func roomClosed(_ key: String) {
         let store = self.store
-        // A szoba bezárásakor az élő lap teljes kiírása, utána a bélyegkép.
-        DispatchQueue.global(qos: .utility).async { store.flushLive(); store.flushThumbnail(key) }
+        // A szoba bezárásakor az élő lap teljes kiírása, utána a bélyegkép. A fájlhasználati index (UsageIndex.swift): a lap
+        // elhagyásakor a lemezre kerül; ha a projektben már senki sincs, teljes felülvizsgálat.
+        let project = String(key.split(separator: "/").first ?? "")
+        let empty = roomKeys { $0.split(separator: "/").first.map(String.init) == project }.isEmpty
+        DispatchQueue.global(qos: .utility).async {
+            store.flushLive(); store.flushThumbnail(key)
+            store.usageSheetLeft(key)
+            if empty { store.usageProjectReview(project.removingPercentEncoding ?? project) }
+        }
     }
 
     /// Bent van-e valaki a lapon (a lap címe a kulcs): a bélyegkép addig nem készül újra (WorksheetStore.sheetOccupied).

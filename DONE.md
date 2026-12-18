@@ -1,3 +1,12 @@
+- 2026-12-18 · Felugró panelek: X bezáró gomb balra fent (`panel-close.js`), kívülre kattintás bezár, „Mégse” gombok törölve, egységes háttér; Safariban a panel nem nyúlik teljes magasságra.
+- 2026-12-18 · Fájltörlés megerősítése: az X-re nem csúszik rá a fájlnév, piros végleges gomb, Enter / Tab a gombokon.
+- 2026-12-18 · Egységes, 2 px-es, elemen belüli fókuszkeret.
+- 2026-12-18 · Files panel: Beillesztés gomb (fájl, weboldal, munkalap linkként), más projekt fájlja számozott névvel, kétsoros alsó sor középen rövidítve, Esc-lépcső a szűrőben.
+- 2026-12-18 · Fájlonkénti lapszám-index (`UsageIndex.swift`): mentéskor frissül, a lap elhagyásakor kiíródik, a projekt elhagyásakor újraépül; `[n]` / `⌀` a fájlböngészőben.
+- 2026-12-18 · Képek több példányban; klón kurzora a zöld +; a „Csak a doboz” törlés nem viszi a többi példányt.
+- 2026-12-18 · Rácshoz igazítás klónozásnál, másolásnál, beillesztésnél.
+- 2026-12-18 · Vászonmenü új sorrend; a Dobozok rendezése a kijelölésre szűkít.
+- 2026-12-18 · Új táblázat ablak tömörítve, a méretet megjegyzi.
 - 2026-12-18 · Füzetlap, egyenközű jegyzet: a sorköz egész képpont, a vonalak ehhez igazodnak; Safariban a szöveg nem csúszik el a vonalaktól (mindhárom állapot egyezik mindkét böngészőben).
 - 2026-12-18 · Safari: a görgetett formázott .md szerkesztésbe lépéskor nem ugrik a tetejére.
 - 2026-12-18 · Safari: a doboz középre / jobbra zárt és sorkizárt szövege nem csúszik el szerkesztéskor (a WebKit SVG-szöveg betűpár-szűkítés nélküli hosszal igazított).

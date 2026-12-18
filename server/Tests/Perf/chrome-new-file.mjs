@@ -41,7 +41,7 @@ try {
   await menu(...await free());
   const main = await labels(".quick-tools-above button"), opposite = await labels(".quick-tools-opposite button");
   check(opposite.length === 1 && opposite[0] === "Ping" && !main.includes("Ping"), "a Ping külön áll", {main, opposite});
-  check(main.includes("Új fájl létrehozása") && !main.some(label => /Új munkalap|Új mappa|mappa fájljai/.test(label)), "a vászonmenü gombjai", main);
+  check(main.includes("Files") && !main.some(label => /Új munkalap|Új mappa|mappa fájljai/.test(label)), "a vászonmenü gombjai", main);
   await shot("vaszonmenu");
   // A menü láthatatlan befoglaló négyzetén belül, de gombon kívül kattintva is bezárul.
   const gap = await js(`(() => { const q = document.querySelector(".quick-tools"); if (!q) return null; const all = [...q.querySelectorAll("button")].map(b => b.getBoundingClientRect()).filter(r => r.width);
@@ -49,7 +49,7 @@ try {
     for (let y = t + 4; y < B; y += 4) for (let x = l + 4; x < R; x += 4) { const e = document.elementFromPoint(x, y); if (e && !e.closest(".quick-tools, .context-menu")) return [x, y]; } return null; })()`);
   check(!!gap, "a menü gombjai közti hely a vászoné", gap);
   if (gap) { await io.click(...gap); await sleep(500); check(await js(`!document.querySelector(".quick-tools")`), "a gombok közé kattintva a menü bezárul"); await menu(...await free()); }
-  await press("Új fájl létrehozása"); await sleep(600);
+  await press("Files"); await sleep(600);
   check(await js(`document.activeElement?.getAttribute("aria-label") === "Fájlnév kiterjesztés nélkül"`), "a név mezője aktív");
   const formats = await js(`[...${named("Formátum")}.options].map(o => o.value)`);
   check(formats.join() === "txt,md,csv,xml,json,js,mjs,swift,html,css,sh", "formátumok", formats);
@@ -75,12 +75,24 @@ try {
   check(saved.includes("jegyzet.md"), "a fájl a választott mappában van", saved);
 
   // Újranyitva az utolsó mappában áll; ugyanaz a név ugyanott foglalt.
-  await menu(...await free()); await press("Új fájl létrehozása"); await sleep(700);
+  await menu(...await free()); await press("Files"); await sleep(700);
   check((await js(`document.querySelector("dialog[open] .file-browser-path").textContent`)).endsWith("proba_" + stamp), "az utoljára nyitott mappában nyílik");
   await js(`${named("Fájlnév kiterjesztés nélkül")}.focus()`); await type("jegyzet");
   await js(`(() => { const s = ${named("Formátum")}; s.value = "md"; s.dispatchEvent(new Event("change")); })()`);
   check(/már van/.test(await status()), "foglalt név jelzése", await status());
-  await press("Mégse");
+  // Files: a listában kijelölt fájl → Beillesztés aktív, Létrehozás inaktív; a névmezőbe lépve fordítva.
+  check(await js(`[...document.querySelectorAll("dialog[open] .file-browser-row")].find(b => b.textContent.includes("jegyzet.md")).disabled`), "a lapon lévő szöveges fájl halvány a Files panelen is");
+  // Egy még nem használt fájl a lap mappájában (feljebb lépve): kijelölve beilleszthető.
+  await js(`fetch("/api/attachment/${home}?name=valaszt.txt", {method: "POST", headers: {"Content-Type": "application/octet-stream", "X-CSRF-Token": document.querySelector("[data-csrf]").dataset.csrf}, body: "x"})`); await sleep(300);
+  await js(`[...document.querySelectorAll("dialog[open] .file-browser-path button")].find(b => b.textContent === "${homeName}").click()`); await sleep(700);
+  await js(`[...document.querySelectorAll("dialog[open] .file-browser-row")].find(b => b.textContent.includes("valaszt.txt")).click()`); await sleep(200);
+  check(await js(`!${named("Beillesztés")}.disabled && ${named("Létrehozás")}.disabled`), "kijelölt fájlnál a Beillesztés aktív");
+  // Vissza a próbamappába (a következő megnyitás ott folytatja).
+  await js(`[...document.querySelectorAll("dialog[open] .file-browser-row")].find(b => b.textContent.trim() === "proba_${stamp}").click()`); await sleep(700);
+  await js(`${named("Fájlnév kiterjesztés nélkül")}.focus()`); await sleep(100);
+  await js(`${named("Fájlnév kiterjesztés nélkül")}.select()`); await type("masik");
+  check(await js(`${named("Beillesztés")}.disabled && !${named("Létrehozás")}.disabled`), "a névmezőben a Létrehozás aktív");
+  await press("Bezárás");
 
   // A doboz Tulajdonságok panelje: helye a menüben, betűszín, címke.
   await io.key("Escape"); await sleep(600);   // az új fájl azonnal szerkeszthető: előbb kilépés
@@ -130,27 +142,27 @@ try {
   await press("Tallózás"); await sleep(700);
   const rowOf = name => `[...document.querySelectorAll("dialog[open] .file-browser-row")].find(r => r.title.split(" – ")[0] === ${JSON.stringify(name)})`;
   check(await js(`${named("Beillesztés")}.disabled`), "kijelölés nélkül nem illeszthető be");
-  await io.click(...await center(rowOf("jegyzet.md"))); await sleep(200);
-  check(await js(`!!document.querySelector("dialog[open]") && ${rowOf("jegyzet.md")}.getAttribute("aria-pressed") === "true" && !${named("Beillesztés")}.disabled`), "egy kattintás csak kijelöl");
-  check(!await js(`!!${rowOf("jegyzet.md")}.querySelector(".file-browser-missing")`), "a lapon lévő fájl sorában nincs jel");
-  check(!(await status()).includes("jegyzet"), "a kijelölt fájl neve nem ismétlődik az alsó sorban", await status());
+  check(await js(`${rowOf("jegyzet.md")}.disabled && ${rowOf("jegyzet.md")}.title.includes("már a lapon van")`), "a lapon már szereplő szöveges fájl halvány, nem választható");
+  check(!await js(`!!${rowOf("jegyzet.md")}.querySelector(".file-browser-uses")`), "egy lapon szereplő fájlnál nincs lapszám");
   const order = await js(`(() => { const texts = s => [...document.querySelectorAll("dialog[open] " + s)].map(e => e.getAttribute("aria-label") || e.textContent.trim()); return [texts(".file-browser-bar > *"), texts(".file-browser-footer > button")]; })()`);
-  check(order[0].join() === "Projekt,Közös könyvtár,Szűrés ebben a mappában,Új mappa" && order[1].join() === "Törlés,Mégse,Beillesztés", "felső sor és alsó gombok rendje", order);
+  check(order[0].join() === "Projekt,Közös könyvtár,Más projekt fájljai,Szűrés ebben a mappában,Új mappa" && order[1].join() === "Törlés,Beillesztés", "felső sor és alsó gombok rendje", order);
   await shot("beillesztes");
+  await js(`document.querySelector("dialog[open] .file-browser-row:not(:disabled)").focus()`);   // a listából (a lapon lévő fájl sora halvány)
   await io.key("Backspace"); await sleep(700);
   check((await js(`document.querySelector("dialog[open] .file-browser-path").textContent`)).endsWith(homeName), "Backspace: egy szinttel feljebb");
-  check(await js(`[...document.querySelectorAll("dialog[open] .file-browser-row")].filter(r => r.disabled).map(r => r.textContent.trim()).includes("${homeName}")`), "a megnyitott munkalap látszik, de nem választható");
+  check(await js(`[...document.querySelectorAll("dialog[open] .file-browser-row")].filter(r => r.disabled).map(r => r.textContent.trim()).includes("${homeName}.thnode")`), "a megnyitott munkalap látszik, de nem választható");
   await js(`${named("Szűrés ebben a mappában")}.focus()`); await type("proba_" + stamp); await sleep(200);
   check(await js(`document.querySelectorAll("dialog[open] .file-browser-row").length`) === 1, "szűrés a mappában");
   await io.key("Enter"); await sleep(700);
   await io.click(...await center(rowOf("jegyzet.md")), {count: 2}); await sleep(2000);
   const inserted = await added();
-  check(await js(`!document.querySelector("dialog[open]")`) && inserted.length === 0, "a lapon lévő fájl nem illeszthető be újra", inserted);
+  check(await js(`!!document.querySelector("dialog[open]")`) && inserted.length === 0, "a lapon lévő fájl nem illeszthető be újra (a halvány sor nem választ)", inserted);
+  await press("Bezárás");
 
   // Közös könyvtár lapja, vissza a projektre.
   await press("Tallózás"); await sleep(500); await press("Közös könyvtár"); await sleep(500);
   check((await js(`document.querySelector("dialog[open] .file-browser-path").textContent`)).startsWith("Közös könyvtár"), "a közös könyvtár lapja");
-  await press("Projekt"); await sleep(500); await press("Mégse");
+  await press("Projekt"); await sleep(500); await press("Bezárás");
   // Publikus jog a jobb gombos menüből (a lepke a sor végén), be és ki.
   await js(`(async () => { const csrf = document.querySelector("[data-csrf]").dataset.csrf;
     await fetch("/api/attachment/${home}?name=adat.csv", {method: "POST", headers: {"Content-Type": "application/octet-stream", "X-CSRF-Token": csrf}, body: "név;érték\\nalma;3\\n"}); })()`);
@@ -159,8 +171,12 @@ try {
   await press("Tallózás"); await sleep(700);
   const crumb = `[...document.querySelectorAll("dialog[open] .file-browser-path button")].find(b => b.textContent === "${homeName}")`;
   if (await js(`!!${crumb}`)) { await io.click(...await center(crumb)); await sleep(700); }
-  check(await js(`${rowOf("adat.csv")}.querySelector(".file-browser-missing")?.textContent`) === "☒", "a lapon nem szereplő fájl jele ☒");
-  check(await js(`(() => { const r = ${rowOf("adat.csv")}, m = r.querySelector(".file-browser-missing").getBoundingClientRect(); return r.getBoundingClientRect().right - m.right < 12; })()`), "a ☒ a sor végén áll");
+  check(await js(`${rowOf("adat.csv")}.querySelector(".file-browser-uses")?.textContent`) === "⌀", "a lapon sehol nem szereplő fájl jele ⌀", await js(`${rowOf("adat.csv")}.querySelector(".file-browser-uses")?.textContent`));
+  check(await js(`[...document.querySelectorAll("dialog[open] .file-browser-row")].some(r => /\\.thnode$/.test(r.textContent.trim()))`), "a munkalap a .thnode kiterjesztéssel látszik");
+  await io.click(...await center(rowOf("adat.csv"))); await sleep(200);
+  check(await js(`!!document.querySelector("dialog[open]") && ${rowOf("adat.csv")}.getAttribute("aria-pressed") === "true" && !${named("Beillesztés")}.disabled`), "egy kattintás csak kijelöl");
+  check(!(await status()).includes("adat.csv"), "a kijelölt fájl neve nem ismétlődik az alsó sorban", await status());
+  check(await js(`(() => { const r = ${rowOf("adat.csv")}, m = r.querySelector(".file-browser-uses").getBoundingClientRect(); return r.getBoundingClientRect().right - m.right < 12; })()`), "a lapszám a sor végén áll");
   const open = () => js(`!!${rowOf("adat.csv")}?.querySelector('use[href$="#butterfly"]')`);
   for (const [label, expected] of [["Publikus jog hozzáadása", true], ["Publikus jog elvétele", false]]) {
     await menu(...await center(rowOf("adat.csv"))); await press(label); await sleep(700);
@@ -174,11 +190,12 @@ try {
   await shot("munkalap-link");
   // Táblázat forrása (`pick`): csak a CSV / TSV választható.
   await io.key("Enter"); await sleep(400); await type("/táblázat"); await io.key("Enter"); await sleep(700);
-  await press("Önálló másolat egy projektfájlból (CSV, TSV)…"); await sleep(700);
+  await press("Projektfájlból…"); await sleep(700);
   check(await js(`!${rowOf("adat.csv")}.disabled`), "a CSV választható");
   await shot("tablazat-forras");
+  await js(`${rowOf("proba_" + stamp)}.scrollIntoView({block: "center"})`); await sleep(200);
   await io.click(...await center(rowOf("proba_" + stamp))); await sleep(700);
-  check(await js(`${rowOf("jegyzet.md")}.disabled`), "más fájl halvány, nem választható");
+  check(await js(`${rowOf("jegyzet.md")}?.disabled`), "más fájl halvány, nem választható", await js(`document.querySelector("dialog[open] .file-browser-path").textContent`));
   await io.click(...await center(`[...document.querySelectorAll("dialog[open] .file-browser-row")][0]`)); await sleep(700);
   await io.click(...await center(rowOf("adat.csv"))); await press("Kiválasztás"); await sleep(2500);
   const table = await added();

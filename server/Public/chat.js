@@ -1,3 +1,4 @@
+import {closeButton} from "./panel-close.js";
 import {avatarSymbol} from "./presence.js?v=3";
 import {playPingSound} from "./ping.js?v=6";
 import {chatLogDialog, element} from "./chat-log.js?v=1";
@@ -249,14 +250,9 @@ export function sharedChat({path, csrf, me, account = "", admin = () => false}) 
     logButton.title = "Üzenetek a Logba (kijelölés)";
     logButton.textContent = "Logba";
     logButton.addEventListener("click", () => (selecting ? stopSelect() : startSelect()), options);
-    const close = document.createElement("button");
-    close.type = "button";
-    close.className = "chat-close";
-    close.title = "Bezárás";
-    close.setAttribute("aria-label", "Bezárás");
-    close.textContent = "×";
-    close.addEventListener("click", () => toggle(false), options);
-    head.append(title, logButton, close);
+    const close = closeButton(() => toggle(false), {title: "Bezárás"});
+    head.classList.add("panel-head");
+    head.append(close, title, logButton);
     list = document.createElement("ol");
     list.className = "chat-list";
     form = document.createElement("form");

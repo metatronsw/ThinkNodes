@@ -3,6 +3,7 @@
 // (/api/name-check) még a jóváhagyás előtt jelzi, ha foglalt. Átnevezésnél foglalt névvel az „OK” nem nyomható meg,
 // létrehozásnál a név sorszámot kap (ezt is kiírja). Eredmény: a megadott név, vagy null (Mégse).
 //   askName({heading, label, initial, kind: "project" | "folder" | "sheet", parent: "projekt/mappa" | "", current, confirm})
+import {closeHeader} from "./panel-close.js";
 export function askName({heading, label = "Név", initial = "", kind, parent = "", current = null, confirm = "OK"}) {
   return new Promise(resolve => {
     const dialog = document.createElement("dialog");
@@ -26,16 +27,12 @@ export function askName({heading, label = "Név", initial = "", kind, parent = "
     status.setAttribute("role", "status");
     const actions = document.createElement("div");
     actions.className = "name-dialog-actions";
-    const cancel = document.createElement("button");
-    cancel.type = "button";
-    cancel.className = "button";
-    cancel.textContent = "Mégse";
     const ok = document.createElement("button");
     ok.type = "submit";
     ok.className = "button primary";
     ok.textContent = confirm;
     ok.disabled = true;
-    actions.append(cancel, ok);
+    actions.append(ok);
     form.append(title, field, status, actions);
     dialog.append(form);
     document.body.append(dialog);
@@ -62,12 +59,12 @@ export function askName({heading, label = "Név", initial = "", kind, parent = "
       } catch { if (mine === turn) show("A név nem ellenőrizhető (nincs kapcsolat).", true); }
     }
     input.addEventListener("input", () => { clearTimeout(timer); ok.disabled = true; timer = setTimeout(check, 200); });
-    cancel.addEventListener("click", () => dialog.close());
     form.addEventListener("submit", event => {
       if (ok.disabled) { event.preventDefault(); return; }
       result = input.value.trim();
     });
     dialog.addEventListener("close", () => { dialog.remove(); resolve(result || null); }, {once: true});
+    closeHeader(dialog);
     dialog.showModal();
     input.select();
     if (initial && current === null) check();

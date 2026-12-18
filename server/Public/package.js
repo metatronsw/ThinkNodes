@@ -1,5 +1,6 @@
 // Projektcsomag: letöltés ZIP-ben és importálás (új projektként vagy allapként).
 
+import {closeHeader} from "./panel-close.js";
 function el(tag, attributes = {}, children = []) {
   const node = document.createElement(tag);
   for (const [key, value] of Object.entries(attributes)) {
@@ -16,6 +17,7 @@ function modal(title) {
   const dialog = el("dialog", {class: "panel password-dialog package-dialog", "aria-label": title});
   const status = el("p", {class: "package-status", role: "status"});
   dialog.append(el("h3", {text: title}));
+  closeHeader(dialog);
   document.body.append(dialog);
   dialog.addEventListener("close", () => dialog.remove(), {once: true});
   return {dialog, status};
@@ -58,7 +60,7 @@ export function exportPackage({path, csrf, protected: locked = false}) {
       [navigation, "Navigációs oldal (HTML) és a lapok képei"]),
     el("label", {class: "package-choice"}, [encrypt, locked ? "Titkosítás jelszóval (jelszavas projektnél kötelező)" : "Titkosítás jelszóval"]),
     secret, status,
-    el("div", {class: "property-inline"}, [submit, el("button", {class: "button", type: "button", text: "Mégse", onclick: () => dialog.close()})]),
+    el("div", {class: "property-inline"}, [submit])
   ]);
   form.addEventListener("submit", async event => {
     event.preventDefault();
@@ -111,7 +113,6 @@ export function importPackage(file, {target = null, csrf}) {
       if (token) fetch("/api/package/cancel", {method: "POST", headers: {"Content-Type": "application/json", "X-CSRF-Token": csrf},
         body: JSON.stringify({token})}).catch(() => {});
     });
-    const cancel = () => el("button", {class: "button", type: "button", text: "Mégse", onclick: () => dialog.close()});
     dialog.append(body, status);
     dialog.showModal();
 
@@ -128,7 +129,7 @@ export function importPackage(file, {target = null, csrf}) {
       const form = el("form", {class: "stack"}, [
         el("p", {text: "A csomag titkosított. Add meg a csomagjelszót."}),
         el("label", {}, ["Csomagjelszó", password]),
-        el("div", {class: "property-inline"}, [open, cancel()]),
+        el("div", {class: "property-inline"}, [open]),
       ]);
       form.addEventListener("submit", async event => {
         event.preventDefault();
@@ -166,7 +167,7 @@ export function importPackage(file, {target = null, csrf}) {
         el("label", {}, [report.target === "project" ? "Projekt útvonalneve" : "Allap útvonalneve", name]),
         summary, warnings, editors, passwordField,
         report.target === "project" ? el("p", {class: "muted", text: "A tulajdonos te leszel. A csomag nem hoz jelszót; ha a projektet védeni akarod, itt adj meg egyet."}) : null,
-        el("div", {class: "property-inline"}, [submit, cancel()]),
+        el("div", {class: "property-inline"}, [submit]),
       ]);
       form.addEventListener("submit", async event => {
         event.preventDefault();
@@ -186,7 +187,7 @@ export function importPackage(file, {target = null, csrf}) {
     (async () => {
       const bar = el("progress", {max: 1, value: 0, class: "package-progress", "aria-label": "Feltöltés"});
       const retry = el("button", {class: "button primary", type: "button", text: "Folytatás", hidden: true});
-      body.replaceChildren(el("p", {text: file.name + " · " + megabytes(file.size)}), bar, el("div", {class: "property-inline"}, [retry, cancel()]));
+      body.replaceChildren(el("p", {text: file.name + " · " + megabytes(file.size)}), bar, el("div", {class: "property-inline"}, [retry]));
       const run = async () => {
         retry.hidden = true;
         try {

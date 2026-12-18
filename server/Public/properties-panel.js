@@ -1,5 +1,6 @@
 // A Tulajdonságok panel építőelemei (editor.js renderProperties): egy objektum adatai címke–érték sorokban, egy kis
 // lebegő panelen. A sorok tartalmát a szerkesztő adja; itt a másolható érték, a címkemező és a panel kerete van.
+import {closeIcon, closeProps} from "./panel-close.js";
 const {h, onMounted, onUnmounted, ref} = window.Vue;
 
 // Doboz címkéi: szabály mint a szerveren (DrawingModel.swift Idea.normalizedTags) – betűvel kezdődik, betű, szám, `_`,
@@ -123,8 +124,7 @@ export const PropertiesPanel = {
     return () => h("section", {ref: root, class: "context-menu panel properties-panel", "data-effects": props.effects, role: "dialog", tabindex: -1,
       "aria-label": "Tulajdonságok", style: {left: props.x + "px", top: props.y + "px"}, onVnodeUpdated: fit,
       onPointerdown: stop, onDblclick: stop, onContextmenu: event => { event.preventDefault(); event.stopPropagation(); }}, [
-      h("header", [h("h3", props.heading),
-        h("button", {type: "button", class: "property-link property-close", title: "Bezárás (Esc)", "aria-label": "Bezárás", onClick: () => props.close()}, "×")]),
+      h("header", {class: "panel-head"}, [h("button", closeProps(() => props.close()), [closeIcon(h)]), h("h3", props.heading)]),
       slots.default?.(),
     ]);
   },

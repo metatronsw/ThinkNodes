@@ -7,6 +7,7 @@
 //   /api/folder `new-folder`), alatta a szerkezet megmarad; a fájlok egyenként töltődnek fel (12 MiB-ig /api/attachment,
 //   fölötte streamelve /api/folder-upload). A .thnode fájlokból lap lesz a saját mappájában (/api/sheet-upload).
 
+import {closeHeader} from "./panel-close.js";
 const smallUpload = 12 * 1024 * 1024;
 const webLimit = 100 * 1024 * 1024, webEntries = 5000;
 const maxFiles = 2000, maxFolders = 300;
@@ -119,11 +120,12 @@ export function askFolderMode(folder) {
       Object.assign(element, {type: "submit", value, className: "button" + (primary ? " primary" : ""), textContent: label});
       return element;
     };
-    actions.append(button("Mégse", ""), button("Fájlokként", "files"), button("Weboldalként", "web", true));
+    actions.append(button("Fájlokként", "files"), button("Weboldalként", "web", true));
     form.append(heading, text, actions);
     dialog.append(form);
     document.body.append(dialog);
     dialog.addEventListener("close", () => { dialog.remove(); resolve(dialog.returnValue || null); }, {once: true});
+    closeHeader(dialog);
     dialog.showModal();
     actions.lastElementChild.focus();
   });

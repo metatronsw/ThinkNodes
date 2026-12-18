@@ -1,6 +1,7 @@
 // Meglévő .web oldal frissítése (docs/web-frissites-plan.md 1.): teljes csere ZIP-ből vagy mappából (a régi változat a
 // lomtárba kerül), illetve fájlok összefésülése (azonos nevű fájl cseréje, új fájl a gyökérbe). Szerver:
 // /api/web-replace, /api/web-file (WebUpdate.swift). A doboz linkje, a .web neve és publikus joga marad.
+import {closeHeader} from "./panel-close.js";
 import {hasWebPage, pickFolder, zipFolder} from "./folder-upload.js";
 
 const webLimit = 100 * 1024 * 1024, webEntries = 5000;
@@ -24,11 +25,12 @@ function askMode(title) {
       Object.assign(element, {type: "submit", value, className: "button" + (primary ? " primary" : ""), textContent: label});
       return element;
     };
-    actions.append(button("Mégse", ""), button("Fájlok…", "files"), button("Mappa…", "folder"), button("ZIP…", "zip", true));
+    actions.append(button("Fájlok…", "files"), button("Mappa…", "folder"), button("ZIP…", "zip", true));
     form.append(heading, text, actions);
     dialog.append(form);
     document.body.append(dialog);
     dialog.addEventListener("close", () => { dialog.remove(); resolve(dialog.returnValue || null); }, {once: true});
+    closeHeader(dialog);
     dialog.showModal();
     actions.lastElementChild.focus();
   });

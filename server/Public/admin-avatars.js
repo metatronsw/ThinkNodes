@@ -1,8 +1,13 @@
 import {fetchPage, updateSection, watchPageUpdates} from "./page-updates.js";
+import {closeOutside} from "./panel-close.js";
 
+// Avatarválasztó: kívülre kattintva is bezárul (DESIGN.md „Felugró panelek: bezárás”).
 document.addEventListener("click", event => {
   const button = event.target.closest("button[data-avatar-dialog]");
-  if (button) document.getElementById(button.dataset.avatarDialog)?.showModal();
+  const dialog = button && document.getElementById(button.dataset.avatarDialog);
+  if (!dialog) return;
+  if (!dialog.dataset.closeOutside) { dialog.dataset.closeOutside = "1"; closeOutside(dialog); }
+  dialog.showModal();
 });
 
 // Törölt projektek: a végleges törlés gombja csak a „Végleg” négyzet bejelölése után használható.

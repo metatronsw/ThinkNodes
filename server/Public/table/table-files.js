@@ -7,6 +7,7 @@ import {cellName, emptyTable, encodeTable, setCell, styleIndex} from "./table-do
 import {parseTSV} from "./table-clipboard.js";
 import {parseInput} from "./table-format.js";
 import {recalculate} from "./table-engine.js";
+import {closeHeader} from "../panel-close.js";
 
 // Táblázattá alakítható kiterjesztések (első kör; a második körben xlsx, xls, ods).
 export const importableExtensions = new Set(["csv", "tsv"]);
@@ -57,8 +58,11 @@ export async function storeNewTable(path, csrf, doc, stem = "Táblázat") {
   throw Error("Nem található szabad fájlnév a táblázatnak.");
 }
 
-export async function createEmptyTable(path, csrf) {
-  return storeNewTable(path, csrf, emptyTable("Táblázat", 10, 5));
+// Az új üres táblázat mérete: alapból 10 sor × 5 oszlop; a korlát 1000 sor × 100 oszlop (mint a beolvasásnál).
+export const newTableLimits = {rows: [1, 1000], cols: [1, 100]};
+export async function createEmptyTable(path, csrf, rows = 10, cols = 5) {
+  const fit = (value, [min, max]) => Math.min(max, Math.max(min, Math.round(Number(value) || min)));
+  return storeNewTable(path, csrf, emptyTable("Táblázat", fit(rows, newTableLimits.rows), fit(cols, newTableLimits.cols)));
 }
 
 // Beillesztett TSV (Excelből másolt tartomány) → új táblázat. Képlet nem jön át, az "=" kezdetű szöveg szöveg marad.
@@ -97,31 +101,97 @@ function dialogShell(title) {
   const dialog = element("dialog", "", {className: "panel table-dialog"});
   dialog.setAttribute("aria-label", title);
   dialog.append(element("h3", title));
+  closeHeader(dialog);
   document.body.append(dialog);
   return dialog;
 }
 
-// Új táblázat: {mode: "empty"} | {mode: "upload", file} | {mode: "browse"} vagy null (Mégse).
+// Léptetős számmező: − [mező] +, a határok között; a mező gépelhető, a nyíl- és PageUp / PageDown billentyű is léptet
+// (Shift vagy PageUp / PageDown: tízesével). `value()` a határok közé szorított egész értéket adja.
+function stepper(label, start, [min, max], onChange) {
+  const box = element("div", "", {className: "table-stepper"});
+  const id = "table-stepper-" + label.toLowerCase().replace(/[^a-z]/g, "") + "-" + Math.random().toString(36).slice(2, 7);
+  const name = element("label", label, {htmlFor: id});
+  const field = element("input", "", {id, type: "number", min, max, step: 1, value: start, inputMode: "numeric"});
+  const fit = value => Math.min(max, Math.max(min, Math.round(Number(value) || min)));
+  const less = element("button", "−", {type: "button", className: "table-stepper-button", tabIndex: -1, title: label + " −1 (Shift: −10)"});
+  const more = element("button", "+", {type: "button", className: "table-stepper-button", tabIndex: -1, title: label + " +1 (Shift: +10)"});
+  less.setAttribute("aria-label", label + " csökkentése");
+  more.setAttribute("aria-label", label + " növelése");
+  const refresh = () => {
+    const value = fit(field.value);
+    less.disabled = value <= min;
+    more.disabled = value >= max;
+    onChange();
+  };
+  const step = amount => { field.value = fit(fit(field.value) + amount); refresh(); };
+  less.addEventListener("click", event => step(event.shiftKey ? -10 : -1));
+  more.addEventListener("click", event => step(event.shiftKey ? 10 : 1));
+  field.addEventListener("input", refresh);
+  field.addEventListener("change", () => { field.value = fit(field.value); refresh(); });
+  field.addEventListener("keydown", event => {
+    const amount = {ArrowUp: 1, ArrowDown: -1, PageUp: 10, PageDown: -10}[event.key];
+    if (!amount) return;
+    event.preventDefault();
+    step(event.shiftKey && Math.abs(amount) === 1 ? amount * 10 : amount);
+  });
+  field.addEventListener("focus", () => field.select());
+  const control = element("div", "", {className: "table-stepper-control"});
+  control.append(less, field, more);
+  box.append(name, control);
+  return {box, field, value: () => fit(field.value), refresh};
+}
+
+// Új táblázat: {mode: "empty", rows, cols} | {mode: "upload", file} | {mode: "browse"} vagy null (bezárva).
+// Felül a méret (sorok × oszlopok léptetővel) és a Létrehozás, alatta a másolat fájlból; bal felül X (Esc).
+const newTableKey = "thinknodes.newTable";
+function lastNewTable() {
+  let saved = null;
+  try { saved = JSON.parse(localStorage.getItem(newTableKey) ?? "null"); } catch {}
+  const pick = (value, [min, max], fallback) => Number.isInteger(value) && value >= min && value <= max ? value : fallback;
+  return {rows: pick(saved?.rows, newTableLimits.rows, 10), cols: pick(saved?.cols, newTableLimits.cols, 5)};
+}
+
 export function askNewTable() {
   return new Promise(resolve => {
     const dialog = dialogShell("Új táblázat");
+    dialog.classList.add("table-new-dialog");
     let result = null;
-    const options = element("div", "", {className: "stack table-dialog-options"});
-    const empty = element("button", "Üres táblázat (5 × 10)", {type: "button", className: "button primary"});
-    empty.addEventListener("click", () => { result = {mode: "empty"}; dialog.close(); });
-    const browse = element("button", "Önálló másolat egy projektfájlból (CSV, TSV)…", {type: "button", className: "button"});
+    const summary = element("span", "", {className: "table-new-summary"});
+    const update = () => { summary.textContent = (rows.value() * cols.value()).toLocaleString("hu-HU") + " cella"; };
+    // Az utoljára létrehozott táblázat mérete a következő ablak kiinduló értéke (a böngészőben megjegyezve).
+    const last = lastNewTable();
+    const rows = stepper("Sorok", last.rows, newTableLimits.rows, update);
+    const cols = stepper("Oszlopok", last.cols, newTableLimits.cols, update);
+    const fields = element("div", "", {className: "table-new-fields"});
+    fields.append(rows.box, element("span", "×", {className: "table-new-times", ariaHidden: "true"}), cols.box);
+    const create = element("button", "Létrehozás", {type: "button", className: "button primary"});
+    const make = () => {
+      result = {mode: "empty", rows: rows.value(), cols: cols.value()};
+      try { localStorage.setItem(newTableKey, JSON.stringify({rows: result.rows, cols: result.cols})); } catch {}
+      dialog.close();
+    };
+    create.addEventListener("click", make);
+    fields.addEventListener("keydown", event => { if (event.key === "Enter" && !event.isComposing) { event.preventDefault(); make(); } });
+    const go = element("div", "", {className: "table-new-go"});
+    go.append(summary, create);
+    // Másolat fájlból (CSV, TSV): utána a fájl és a táblázat független.
+    const copy = element("div", "", {className: "table-new-copy"});
+    const browse = element("button", "Projektfájlból…", {type: "button", className: "button", title: "Önálló másolat egy projektfájlból (CSV, TSV)"});
     browse.addEventListener("click", () => { result = {mode: "browse"}; dialog.close(); });
     const input = element("input", "", {type: "file", accept: [...importableExtensions].map(ext => "." + ext).join(","), hidden: true});
-    const upload = element("button", "Önálló másolat a gépről (CSV, TSV)…", {type: "button", className: "button"});
+    const upload = element("button", "A gépről…", {type: "button", className: "button", title: "Önálló másolat egy fájlból a gépről (CSV, TSV)"});
     upload.addEventListener("click", () => input.click());
     input.addEventListener("change", () => { if (input.files?.[0]) { result = {mode: "upload", file: input.files[0]}; dialog.close(); } });
-    options.append(empty, browse, upload, input);
-    const cancel = element("button", "Mégse", {type: "button", className: "button"});
-    cancel.addEventListener("click", () => dialog.close());
-    dialog.append(options, cancel);
+    const sources = element("div", "", {className: "table-new-sources"});
+    sources.append(browse, upload, input);
+    copy.append(element("span", "Másolat fájlból (CSV, TSV)", {className: "table-new-label"}), sources);
+    // Felül a másolat fájlból, alatta az üres táblázat mérete és a Létrehozás.
+    dialog.append(copy, element("span", "Üres táblázat", {className: "table-new-label"}), fields, go);
+    rows.refresh(); cols.refresh();
     dialog.addEventListener("close", () => { dialog.remove(); resolve(result); });
     dialog.showModal();
-    empty.focus();
+    rows.field.focus();
   });
 }
 
@@ -152,9 +222,7 @@ export function askReimport() {
     upload.addEventListener("click", () => input.click());
     input.addEventListener("change", () => { if (input.files?.[0]) { result = {mode: mode(), source: "upload", file: input.files[0]}; dialog.close(); } });
     options.append(browse, upload, input);
-    const cancel = element("button", "Mégse", {type: "button", className: "button"});
-    cancel.addEventListener("click", () => dialog.close());
-    dialog.append(modes, options, cancel);
+    dialog.append(modes, options);
     dialog.addEventListener("close", () => { dialog.remove(); resolve(result); });
     dialog.showModal();
     browse.focus();

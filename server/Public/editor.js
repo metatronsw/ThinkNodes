@@ -3,10 +3,11 @@ import {fetchPage, onNewBuild, updateSection, watchPageUpdates} from "./page-upd
 import {bindAudioPlayers} from "./audio-player.js";
 import {assetURL, attachmentURL, checkText, displayLevels, displayURL, fileSheet, fileURL, isCommonFile, sharedFileBox, fileName, fileNameParts, importFile, nodeName, objectURL, plainFirstLine, scalesImage, pngForClipboard, validImageStem, writeText} from "./canvas-files.js";
 import {classify, hasTrait, nodeTypes, rootType, traits, typeLabel} from "./node-types.js";
+import {closeIcon, closeProps} from "./panel-close.js";
 import {chooseRemoval, openFileBrowser} from "./file-browser.js";
-import {createLogDialog} from "./log-create.js?v=1";
+import {createLogDialog} from "./log-create.js?v=3";
 import {askName} from "./name-dialog.js";
-import {CopyValue, PropertiesPanel, propertyRow, TagField, ValueField} from "./properties-panel.js?v=2";
+import {CopyValue, PropertiesPanel, propertyRow, TagField, ValueField} from "./properties-panel.js?v=3";
 import {chooseZip, exportPackage, importPackage, isPackageZip} from "./package.js";
 import {decodeWorksheet, encodeWorksheet, sharedPart, instanceOwnKeys} from "./worksheet-json.js?v=5";
 import {applyPatch, carryPrints, decodePatch, diffSheet, emptyPatch, encodePatch, forgetPrint, printDifference, printHash, sameContent, sheetPrint, touchedEdges as patchEdges, touchedNodes as patchNodes, warmPrints} from "./sheet-patch.js?v=3";
@@ -16,7 +17,7 @@ import {sharedLaser} from "./laser.js?v=7";
 import {csvFromReader, csvToReader, csvTopRow} from "./csv-scroll.js";
 import {clientRect, fontZoom, letterFixes} from "./font-zoom.js";
 import {textFromReader, textToReader} from "./text-scroll.js?v=2";
-import {sharedChat} from "./chat.js?v=8";
+import {sharedChat} from "./chat.js?v=9";
 import {worksheetChanges, undoable, replayChanges, mergeWorksheet, patchEntity, sameValue} from "./editor-history.js?v=6";
 import {flashPing, pingOffscreen, playPingSound, visibleBounds} from "./ping.js?v=7";
 import {fitMenuShape} from "./menu-shape.js?v=1";
@@ -3310,11 +3311,10 @@ createApp({
     function presentationBar() {
       const chooser = presentChooser.value && !presenting.value ? h("div", {class: "presentation-chooser panel", role: "dialog",
         "aria-label": "Előadás indítása", onPointerdown: event => event.stopPropagation()}, [
-        h("strong", null, "Előadás indítása"),
+        h("div", {class: "panel-head"}, [h("button", closeProps(() => { presentChooser.value = false; }), [closeIcon(h)]), h("strong", null, "Előadás indítása")]),
         h("p", {class: "muted"}, "A többiek a te látható vásznadat követik. A keretet a sarkoknál méretezheted, a felső fogónál mozgathatod."),
         button("Felkérés – a többiek leválhatnak", () => startPresentation("invite"), {symbol: "present"}),
         button("Kötelező követés", () => startPresentation("forced"), {symbol: "lock"}),
-        button("Mégse", () => { presentChooser.value = false; }, {symbol: "close"}),
       ]) : null;
       const p = presentation.value;
       if (!p) return chooser;
@@ -4077,7 +4077,7 @@ createApp({
         && Math.abs(other.position.y - spot.y) < (other.height + node.height) / 2 + 8;
       for (let tries = 0; tries < 40 && board.value.nodes.some(covers); tries++) spot.x += step;
       // Konténerben álló forrás példánya a konténeren kívülre kerülhet: akkor nincs szülője.
-      const twin = {...copy(sharedPart(toRaw(node))), id: id(), position: clampPoint(spot), parent: undefined};
+      const twin = {...copy(sharedPart(toRaw(node))), id: id(), position: snapNodePosition(node, spot), parent: undefined};
       joinInstance(twin, node);
       board.value.nodes.push(twin);
       modified();
@@ -5395,10 +5395,13 @@ createApp({
       return last && last.type === "box" ? {fill: last.fill ?? 2} : {};
     }
     // Egy munkalapon egy fájlnak egyetlen doboza lehet (DESIGN.md „Fájlok a munkalapon”; MCP-párja: Mcp.swift place_file).
+    // Kivétel a kép (bitmap és SVG): több példányban is a lapra tehető, klónozható (2026-12-18). A fájlböngésző „a lapon”
+    // jelzése típus nélkül kérdez, így a képre is megmarad.
     // Ugyanaz a fájl: azonos mappa, és azonos azonosító vagy fájlnév (ugyanarra a fájlra belső azonosító és név is mutathat).
     const onceNotice = "Egy munkalapon egy fájl csak egyszer szerepelhet";
+    const singlePlacement = node => !!node?.file && !isImage(node);
     function placedFile(node, nodes = board.value?.nodes ?? []) {
-      if (!node?.file) return null;
+      if (!node?.file || isImage(node)) return null;
       const place = file => file.source ?? ownSource, name = item => fileName(item.file, isImage(item));
       return nodes.find(other => other.file && other.id !== node.id && place(other.file) === place(node.file)
         && (other.file.asset === node.file.asset || name(other) === name(node))) ?? null;
@@ -5587,7 +5590,7 @@ createApp({
       });
     }
 
-    // A fájlböngésző a lapon még nem szereplő fájlokat és weboldalakat megjelöli (☒). `source`: a mappa a projekt után, `place`: a
+    // A fájlböngésző a lapon még nem szereplő fájlokat és weboldalakat lapszámmal jelöli („[n]”, a megnyitott lapon élőben számolva). `source`: a mappa a projekt után, `place`: a
     // weboldal útvonala a projektben.
     const browseFiles = options => openFileBrowser(path, csrf, {...options, sheet: decodeURIComponent(path), placed: (entry, source, place) => entry.kind === "web"
       ? board.value.nodes.some(node => node.link?.kind === "web" && node.link.target === place)
@@ -5595,13 +5598,14 @@ createApp({
     // Tallózó: a projekt bármely lapjának fájlja, .web oldala vagy egy másik munkalap (linkként) beilleszthető (feltöltés nélkül, közös
     // hivatkozással).
     function insertFromBrowser() {
-      transfer(async () => {
-        const choice = await browseFiles({mode: "insert"});
+      transfer(async () => placeChoice(await browseFiles({mode: "insert"})));
+    }
+    // A fájlböngészőben választott elem (fájl, .web, munkalap) doboza a vászonra (`position`: a doboz helye).
+    async function placeChoice(choice, position = worldAtCenter()) {
         if (!choice || !online.value) return;
         // Saját mappa: belső azonosítóval a megszokott hivatkozás; azonosító nélküli kép/hang közösként, valódi névvel.
         const source = choice.source === ownSource && (choice.asset || !/\.(png|jpe?g|webp|gif|svg|mp3|wav|ogg|flac|m4a|aac)$/i.test(choice.name))
           ? undefined : choice.source;
-        const position = worldAtCenter();
         // Másik munkalap: linkes doboz, a lap képével.
         if (choice.kind === "sheet") {
           addNode(position, {text: choice.name, link: {kind: "sheet", target: choice.target}, width: 320, height: 200});
@@ -5613,8 +5617,20 @@ createApp({
           return;
         }
         const sheet = choice.common ? "" : [choice.project, ...(choice.source ? choice.source.split("/").map(encodeURIComponent) : [])].join("/");
+        // Más projekt fájlja: önálló másolat a lap mappájába (mint a más projektből beillesztett dobozé, adoptCopiedFile).
+        if (!choice.common && choice.project !== path.split("/")[0]) {
+          const blob = await (await checked(await fetch("/api/attachment/" + sheet + "?name=" + encodeURIComponent(choice.asset ?? choice.name)))).blob();
+          // Foglalt név a lap mappájában: számozott név („név 2.svg”, „név 3.svg” …).
+          const dot = choice.name.lastIndexOf("."), stem = dot > 0 ? choice.name.slice(0, dot) : choice.name, ext = dot > 0 ? choice.name.slice(dot) : "";
+          let imported = null;
+          for (let n = 1; n <= 50 && !imported; n++) {
+            try { imported = await importFile(new File([blob], n === 1 ? choice.name : stem + " " + n + ext, {type: blob.type}), path, csrf, {htmlAsWeb: false, source: ownSource}); }
+            catch (error) { if (n === 50 || !/már létezik/.test(error.message)) throw error; }
+          }
+          if (imported) addNode(position, imported);
+          return;
+        }
         addNode(position, await sharedFileBox(choice.name, sheet, source, choice.asset ?? choice.name));
-      });
     }
 
     // Új szöveges fájl a projekt egy mappájába (file-browser.js), a doboza a vászonra. A választható formátumok rögzített
@@ -5625,6 +5641,8 @@ createApp({
       transfer(async () => {
         const made = await browseFiles({mode: "create", extensions: newFileFormats});
         if (!made) return;
+        // „Files” ablak: kijelölt meglévő fájl → Beillesztés (mint a Tallózásnál); beírt név → új fájl.
+        if (made.kind) { await placeChoice(made, position); return; }
         if (!online.value) throw Error("A fájl elkészült (" + made.name + "), de a kapcsolat megszakadt: a Tallózással tehető a vászonra.");
         const node = addNode(position, {type: classify(made.name, new Uint8Array()), width: 340, height: 240,
           file: {asset: made.asset, source: made.source === ownSource ? undefined : made.source, filename: made.name}}, false);
@@ -5786,7 +5804,15 @@ createApp({
       const points = edges.flatMap(edge => [edge.sourcePoint, edge.target.point]).filter(Boolean);
       const xs = [...nodes.flatMap(node => [node.position.x - node.width / 2, node.position.x + node.width / 2]), ...points.map(point => point.x)];
       const ys = [...nodes.flatMap(node => [node.position.y - node.height / 2, node.position.y + node.height / 2]), ...points.map(point => point.y)];
-      const dx = position.x - (Math.min(...xs) + Math.max(...xs)) / 2, dy = position.y - (Math.min(...ys) + Math.max(...ys)) / 2;
+      let dx = position.x - (Math.min(...xs) + Math.max(...xs)) / 2, dy = position.y - (Math.min(...ys) + Math.max(...ys)) / 2;
+      // Rácsra igazítás: az első doboz bal felső sarka (csomópontnál a közepe) rácspontra kerül, a többi vele együtt mozdul.
+      const lead = snapToGrid.value && nodes[0];
+      if (lead) {
+        const offset = isJunction(lead) ? {x: 0, y: 0} : {x: -lead.width / 2, y: -lead.height / 2};
+        const corner = gridPoint({x: lead.position.x + dx + offset.x, y: lead.position.y + dy + offset.y});
+        dx = corner.x - offset.x - lead.position.x;
+        dy = corner.y - offset.y - lead.position.y;
+      }
       const move = point => clampPoint({x: point.x + dx, y: point.y + dy});
       for (const node of nodes) node.position = move(node.position);
       for (const edge of edges) {
@@ -5954,8 +5980,11 @@ createApp({
       const shared = [...ids].map(id => nodeMap.value.get(id)).filter(node => (node?.file && !isCommonFile(node.file)) || node?.link?.kind === "web");
       if (!shared.length) { removeObjects(ids, preserve, edges); return; }
       const key = node => node.link?.kind === "web" ? "web:" + node.link.target : JSON.stringify([node.file.source ?? null, node.file.asset]);
+      // A lap többi, ugyanarra a fájlra mutató doboza (a kép több példányban is lehet): csak akkor törlődik, ha a fájl a
+      // lomtárba kerül; „Csak a doboz törlődik” választásnál a kijelölt dobozok mennek, a többi példány marad.
+      const all = new Set(ids);
       for (const node of board.value.nodes) if (((node.file && !isCommonFile(node.file)) || node.link?.kind === "web")
-        && shared.some(item => key(item) === key(node))) ids.add(node.id);
+        && shared.some(item => key(item) === key(node))) all.add(node.id);
       if (batchBlocked(ids)) return;
       transfer(() => enqueue(async () => {
         await commit();
@@ -5966,11 +5995,13 @@ createApp({
           for (const entry of usage) if (entry.sheet !== path) others.push({node, title: entry.title || entry.sheet, count: entry.nodes.length});
         }
         const names = targets.map(nodeName);
-        const local = [...ids].filter(id => { const item = nodeMap.value.get(id); return item && targets.some(target => key(target) === key(item)); }).length;
+        const local = [...all].filter(id => { const item = nodeMap.value.get(id); return item && targets.some(target => key(target) === key(item)); }).length;
         const webs = targets.filter(node => node.link?.kind === "web").length;
         const choice = await chooseRemoval(names, others, local, webs === targets.length ? "web" : webs ? "mixed" : "file");
         if (!choice) return;
         if (choice !== "keep") {
+          if (batchBlocked(all)) return;
+          for (const id of all) ids.add(id);
           const failed = [];
           for (const node of targets) {
             const result = await (await checked(await fetch("/api/release/" + path, {method: "POST",
@@ -6383,8 +6414,8 @@ createApp({
     }
 
     function cloneBox(source) {
-      // A konténerben lévő fájldobozok nem másolódnak (placedFile); a másolt doboz vonala az eredeti fájldobozhoz vezet.
-      const members = moveGroup(source).map(member => nodeMap.value.get(member.id)), originals = members.filter(member => !member.file);
+      // A konténerben lévő fájldobozok nem másolódnak (placedFile; a kép igen); a másolt doboz vonala az eredeti fájldobozhoz vezet.
+      const members = moveGroup(source).map(member => nodeMap.value.get(member.id)), originals = members.filter(member => !singlePlacement(member));
       if (originals.length < members.length) warnNotice(onceNotice + ", ezért a konténer fájldobozai nem másolódnak.");
       const ids = new Map(originals.map(n => [n.id,id()]));
       // A klón sima másolat (példányé is: önálló doboz); Shift-tel elengedve példány lesz (commitInsertion).
@@ -6416,6 +6447,16 @@ createApp({
     function moveInsertion(operation, point) {
       const draft = insertion.value;
       let dx = point.x-operation.initial.x, dy = point.y-operation.initial.y;
+      // Rácsra illesztés (klónozás, vonal megosztása): a húzott másolat bal felső sarka (csomópontnál a közepe) rácspontra
+      // kerül, mint a sima mozgatásnál (snapNodePosition); a többi tag ugyanannyit mozdul.
+      const root = snapToGrid.value && draft.nodes[0] && draft.points.find(origin => origin.point === draft.nodes[0].position);
+      if (root) {
+        const source = nodeMap.value.get(operation.nodeID);
+        const offset = cornerOffset(source && !isJunction(draft.nodes[0]) ? source : null);
+        const corner = gridPoint({x: root.x + dx + offset.x, y: root.y + dy + offset.y});
+        dx = corner.x - offset.x - root.x;
+        dy = corner.y - offset.y - root.y;
+      }
       for (const origin of draft.points) {
         dx = limit(dx,-100000-origin.x,100000-origin.x);
         dy = limit(dy,-100000-origin.y,100000-origin.y);
@@ -6487,7 +6528,7 @@ createApp({
       }
       if (event.altKey && !event.ctrlKey && event.button === 0 && !isJunction(node)) {
         if (!online.value || reconnect.value) return;
-        if (node.file) {
+        if (singlePlacement(node)) {
           event.preventDefault();
           event.stopPropagation();
           warnNotice(onceNotice + ", ezért a fájldoboz nem klónozható.");
@@ -8312,7 +8353,7 @@ createApp({
           // Shift + Alt: a másolat példány lesz (commitInsertion) – más kurzor, mint a sima másolásé.
           const id = shift.value && (element?.dataset?.node ?? element?.dataset?.nodePart);
           const over = element?.dataset?.node ?? element?.dataset?.nodePart;
-          cursor = nodeMap.value.get(over)?.file ? "not-allowed" : id && canInstance(nodeMap.value.get(id)) ? "alias" : "copy";
+          cursor = singlePlacement(nodeMap.value.get(over)) ? "not-allowed" : id && canInstance(nodeMap.value.get(id)) ? "alias" : "copy";
         }
       }
       if (cursorElement && cursorElement !== element) cursorElement.style.removeProperty("cursor");
@@ -10028,7 +10069,7 @@ createApp({
       const choice = await askNewTable();
       if (!choice || !online.value) return;
       let result;
-      if (choice.mode === "empty") result = await createEmptyTable(path, csrf);
+      if (choice.mode === "empty") result = await createEmptyTable(path, csrf, choice.rows, choice.cols);
       else if (choice.mode === "upload") {
         if (!importableExtensions.has(extensionOf(choice.file.name))) throw Error("Ebből a fájltípusból még nem készíthető táblázat (első körben: CSV, TSV).");
         result = await tableFromUpload(path, csrf, choice.file, choice.file.name);
@@ -14871,10 +14912,11 @@ createApp({
             h("span", {class: "property-text", title: node.link.target}, linkCaption(node.link)),
             web ? null : h("button", {type: "button", class: "property-link link-remove", ...controlName("Link törlése"), disabled: locked, onClick: () => removeLink(node)}, "Törlés"),
           ] : h("button", {type: "button", class: "property-link link-add", disabled: locked, onClick: () => chooseLink(node)}, "+ link")) : null,
-          publicKind ? propertyRow("Publikus", h("button", {type: "button", class: "property-switch", role: "switch", "aria-checked": !!node.webPublic, disabled: locked,
-            ...controlName(publicKind === "web" ? "Publikus: bárki megnézheti" : "Publikus: bárki letöltheti"),
-            onClick: () => publicKind === "web" ? toggleWebPublic(node) : toggleFilePublic(node)})) : null,
         ]),
+        // Publikussá tétel: az utolsó szakaszban, a Link másolása felett.
+        publicKind ? h("dl", {class: "property-public"}, [propertyRow("Publikus", h("button", {type: "button", class: "property-switch", role: "switch",
+          "aria-checked": !!node.webPublic, disabled: locked, ...controlName(publicKind === "web" ? "Publikus: bárki megnézheti" : "Publikus: bárki letöltheti"),
+          onClick: () => publicKind === "web" ? toggleWebPublic(node) : toggleFilePublic(node)}))]) : null,
         h("footer", [
           node.file ? h(CopyValue, {label: "Link másolása", value: objectURL(path, node.id), copy: copyText}) : null,
           logButton(() => logReference("#" + node.id)),
@@ -14942,17 +14984,20 @@ createApp({
         ...endpointActions(edge),
         button("Kapcsolat törlése", () => removeEdge(edge), {class: "button danger", symbol: "trash"}),
       ] : type === "arrange" ? layoutChoices.map(([layout, label]) =>
-        button(label, () => arrangeLayout(layout), {symbol: "layout-" + layout, disabled: readOnly})
+        button(label, () => arrangeLayout(layout, open.scope ?? {}), {symbol: "layout-" + layout, disabled: readOnly})
       ) : [
         // A vászon menüje: csak ikonok, a felirat súgóként (title) és akadálymentes névként marad.
         iconButton("Objektum létrehozása", () => {
           menu.value = null;
           addNode(open.position);
         }, {disabled: !board.value, symbol: "plus"}),
+        iconButton("Files", () => newFile(open.position), {symbol: "file", disabled: !board.value || !online.value || readOnly}),
         iconButton("Táblázat létrehozása", () => { menu.value = null; transfer(() => newTable(open.position)); }, {disabled: !board.value || !online.value, symbol: "table-grid"}),
-        iconButton("Új fájl létrehozása", () => newFile(open.position), {symbol: "file", disabled: !board.value || !online.value || readOnly}),
+        // Második sor: a lap egészére ható műveletek (canvasRowBreak: sortörés a menuRows előtt).
+        canvasRowBreak,
         iconButton("Középre állítás", () => { menu.value = null; centerOrigin(); }, {symbol: "fit-content"}),
-        iconButton("Dobozok rendezése (az egész lap)", () => { menu.value = {...open, kind: "arrange"}; },
+        // Rendezés: kijelölés nélkül az egész lap, kijelölésnél csak a kijelölt dobozok (egy konténernél a tartalma), mint a /rendezés.
+        iconButton(arrangeScope() ? "Dobozok rendezése (a kijelöltek)" : "Dobozok rendezése (az egész lap)", () => { menu.value = {...open, kind: "arrange", scope: arrangeScope() ?? {}}; },
           {symbol: "layout-down", disabled: readOnly || !online.value || !board.value?.nodes.length}),
         hasCircuitLines() ? iconButton("Circuit vonalak újravezetése", () => rerouteWires(), {symbol: "route", disabled: readOnly}) : null,
       ];
@@ -14968,7 +15013,7 @@ createApp({
       if (open.tools) return renderQuickTools(open, menuDisabled(type, open.id)
         ? null : h("div", {class: "context-menu panel", "data-effects": graphics.value.effects, "aria-label": "Műveletek"}, entries));
       // A vászon menüje ugyanolyan gombsorokból áll, mint az objektumoké; a Ping itt is külön, a kattintás túloldalán.
-      if (type !== "node" && type !== "edge" && type !== "arrange") return toolsFrame(open, {main: menuRows(entries.filter(Boolean)),
+      if (type !== "node" && type !== "edge" && type !== "arrange") return toolsFrame(open, {main: splitRows(entries.filter(Boolean)).flatMap(menuRows),
         opposite: [[iconButton("Ping", () => ping({point: clampPoint(open.position)}), {symbol: "center", disabled: !online.value})]], label: "Műveletek"});
       return h("div", {class: "context-menu panel", "data-effects": graphics.value.effects, "aria-label": "Műveletek",
         style: {left: open.x + "px", top: open.y + "px"}, onVnodeMounted: fit, onVnodeUpdated: fit}, entries);
@@ -15347,7 +15392,8 @@ createApp({
       return tool("uppercase", iconToggle(upper ? "NAGYBETŰS: be" : "NAGYBETŰS: ki", upper, () => change("uppercase", upper ? undefined : true), icon("uppercase")));
     }
 
-    function sidebar(label, contents, canvasSettings = false) {
+    // `close`: felugró oldalpanel (Megjelenés, Munkalap) – bal felül X és a cím (panel-close.js).
+    function sidebar(label, contents, canvasSettings = false, close = null) {
       return h("aside", {class: ["inspector", canvasSettings ? "canvas-inspector" : "object-inspector"], "aria-label": label,
         onFocusin: event => {
           // A panel szövegmezőjébe lépve a doboz szövegének dobozon szerkesztése véget ér (egy helyen szerkeszthető).
@@ -15362,6 +15408,7 @@ createApp({
         },
         onChange: event => { if (event.target.matches("select,input[type=checkbox],input[type=range],input[type=color]")) finishField(); },
         onInputCapture: () => { editingField = true; }}, [
+        close ? h("header", {class: "panel-head inspector-head"}, [h("button", closeProps(close), [closeIcon(h)]), h("h3", null, label)]) : null,
         h("div", {class: "inspector-content stack"}, contents),
       ]);
     }
@@ -15493,6 +15540,17 @@ createApp({
     }
 
     // A parancsok célpontjai a kijelölésből.
+    // A vászon menüjének kézi sortörése: a sorok külön-külön törnek tovább 6 gombonként (menuRows).
+    const canvasRowBreak = Symbol("sor");
+    const splitRows = items => items.reduce((rows, item) => { if (item === canvasRowBreak) rows.push([]); else rows.at(-1).push(item); return rows; }, [[]]).filter(row => row.length);
+    // A rendezés köre a kijelölésből: több doboz → csak azok; egy konténer → a tartalma; egy doboz → csak az; semmi → null (az egész lap).
+    function arrangeScope() {
+      const {boxes, nodes, edges} = commandTargets();
+      if (boxes.length > 1) return {only: boxes.map(node => node.id)};
+      const single = nodes.length === 1 && !edges.length ? nodes[0] : null;
+      if (single && containerIDs.value.has(single.id)) return {inside: single.id};
+      return boxes.length === 1 ? {only: [boxes[0].id]} : null;
+    }
     function commandTargets() {
       const group = selectionMembers();
       const nodes = [...group.nodes].map(key => nodeMap.value.get(key)).filter(Boolean);
@@ -16041,7 +16099,7 @@ createApp({
           button("Mappa feltöltése", uploadFolderFromPicker, {symbol: "folder", disabled: uploading.value || !online.value,
             title: "Teljes mappa feltöltése: weboldalként (webdoboz) vagy fájlokként (új almappa a lap mappájában)"}),
           button("Tallózás", insertFromBrowser, {symbol: "search", disabled: !online.value, title: "Már feltöltött fájl vagy weboldal beillesztése a projektből"}))]),
-      ], true);
+      ], true, () => { finishField(); canvasPanelOpen.value = false; });
     }
 
     function renderAppearancePopup() {
@@ -16054,8 +16112,7 @@ createApp({
           field("Rácsköz", numeric(sheet.gridSpacing ?? 32, value => updateItem(sheet, "gridSpacing", Math.round(value)), 6, 160,
             {...controlName("Rácsköz"), step: 1, clampValue: true})),
         ]),
-        h("div", {class: "panel-actions"}, [button("Bezárás", () => { appearanceOpen.value = false; }, {symbol: "close", title: "Bezárás (Esc)"})]),
-      ], true)]);
+      ], true, () => { appearanceOpen.value = false; })]);
     }
 
     // Sima szövegmező a panelen (a doboz szövege, a lap leírása).

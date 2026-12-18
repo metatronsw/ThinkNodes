@@ -6,6 +6,13 @@ Jelölés – minden tétel ezzel kezdődik:
 
 ## Nyitott
 
+### Felugró panelek, Files panel, lapszám (2026-12-18)
+
++ A felugró panelek X gombja, a kívülre kattintás, a fókuszkeret és a Files panel Safariban szemmel nincs végignézve (Chrome: rendben; az új táblázat ablaka Safariban is).
+- A lapszám-index törölt vagy áthelyezett lapnál csak a projekt felülvizsgálatakor (mindenki elhagyta a projektet) igazodik; addig egy szám eggyel több lehet.
+- `Tests/Editor/gestures.mjs`: 27 ellenőrzés bukik, a HEAD-en is ugyanígy (nem ebben a körben jött); át kell nézni.
+- Az ideiglenes próbaszkriptek (`server/Tests/Perf/zz-*.mjs`) nincsenek a tárolóban; törlésük vagy beépítésük eldöntendő.
+
 ### Dobozok szövege és szerkesztése (2026-12-17)
 
 + A sima doboz szövegének 1–2 képpontos vízszintes ugrása szerkesztés kezdetén a próbalapokon megszűnt (Safari: betűpár-szűkítés, mindkét böngésző: összevont szóközök; 2026-12-18) – valódi használatban, Safariban szemmel ellenőrizendő.

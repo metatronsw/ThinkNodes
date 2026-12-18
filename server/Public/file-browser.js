@@ -1,8 +1,10 @@
 // Egységes fájlböngésző (docs/fajlbongeszo-egysegesites-plan.md): a projekt mappáiban lépked, négy móddal. Saját, böngészőn
 // belüli ablak (nem az operációs rendszer fájlválasztója): a lista a szervertől jön (/api/browse), amely csak a projekt
 // fáján belül enged mozogni, így helyi szerverrel sem látszik más.
+import {closeHeader} from "./panel-close.js";
 import {storeAttachment} from "./canvas-files.js";
 import {askName} from "./name-dialog.js";
+import {mediaType} from "./node-types.js";
 
 function element(tag, text, attrs = {}, children = []) {
   const item = document.createElement(tag);
@@ -33,13 +35,32 @@ async function answer(response, problem) {
   return body;
 }
 
+// A szöveg az elem (fix magasságú) dobozába: ha nem fér el, a közepéből annyi marad ki („…”), hogy elférjen. A teljes
+// szöveg súgóként (title) olvasható.
+function fitMiddle(box, text) {
+  box.textContent = text;
+  box.title = "";
+  if (!text || box.scrollHeight <= box.clientHeight + 1) return;
+  const cut = keep => text.slice(0, Math.ceil(keep / 2)) + "…" + text.slice(text.length - Math.floor(keep / 2));
+  let low = 0, high = text.length - 1;
+  while (low < high) {
+    const keep = Math.ceil((low + high + 1) / 2);
+    box.textContent = cut(keep);
+    if (box.scrollHeight <= box.clientHeight + 1) low = keep; else high = keep - 1;
+  }
+  box.textContent = cut(low);
+  box.title = text;
+}
+
 // A módok: `selects` – választható fajták (a többi halványan látszik); `common` – a közös könyvtár is elérhető; `removes` – a kijelölt fájl
-// lomtárba tehető.
+// lomtárba tehető; `foreign` – más projekt fájlja is beilleszthető (a beillesztő másolatot tesz a lap mappájába).
 const modes = {
-  insert: {title: "Beillesztés a vászonra", action: "Beillesztés", selects: ["file", "web", "sheet"], common: true, removes: true},
+  insert: {title: "Beillesztés a vászonra", action: "Beillesztés", selects: ["file", "web", "sheet"], common: true, removes: true, foreign: true},
   pick: {title: "Fájl kiválasztása", action: "Kiválasztás", selects: ["file"], common: true, removes: true},
   link: {title: "Link létrehozása", action: "Link", selects: ["sheet", "web"]},
-  create: {title: "Új fájl létrehozása", action: "Létrehozás", selects: []},
+  // „Files”: új szöveges fájl (név a mezőben → Létrehozás), vagy meglévő fájl / weboldal / munkalap (linkként) a listából
+  // (kijelölés → Beillesztés).
+  create: {title: "Files", action: "Létrehozás", selects: ["file", "web", "sheet"], common: true, foreign: true},
 };
 const kindIcon = {folder: "folder", sheet: "canvas-menu", web: "website", file: "file"};
 const extensionOf = name => name.includes(".") ? name.split(".").pop().toLowerCase() : "";
@@ -54,8 +75,10 @@ const lastPlaces = new Map();
 //   ("" = projekt gyökere), a közös könyvtárban "@common/…"; a `pick` csak az `extensions` kiterjesztéseit engedi;
 // - `link`: {kind: "sheet", target: "/projekt/lap"} · {kind: "web", target: "mappa/nev.web"} · {kind: "url", target: "https://…"};
 //   kijelölés nélkül az éppen nyitott mappa (a főlapja) a cél;
-// - `create`: a létrejött szöveges fájl {name, asset, source, text}; az `extensions` a választható formátumok.
-// `placed(elem, mappa, útvonal)`: rajta van-e a fájl / weboldal a megnyitott munkalapon (ha nincs, a sor végén ☒ áll);
+// - `create`: a létrejött szöveges fájl {name, asset, source, text}; az `extensions` a választható formátumok. Ha a listából
+//   kijelölt fájlt illesztenek be („Beillesztés”), az `insert` eredménye ({kind, …}).
+// `placed(elem, mappa, útvonal)`: rajta van-e a fájl / weboldal a megnyitott munkalapon (a sor végi „[n]” lapszámhoz, és a
+// lapon már szereplő, újra be nem tehető fájl halvány sorához);
 // `sheet`: a megnyitott munkalap útvonala (önmagára nem linkelhető).
 export function openFileBrowser(path, csrf, {mode = "insert", extensions = [], placed = () => true, sheet = ""} = {}) {
   const project = path.split("/")[0], setup = modes[mode], creating = mode === "create", linking = mode === "link";
@@ -68,6 +91,9 @@ export function openFileBrowser(path, csrf, {mode = "insert", extensions = [], p
     const filter = labelled(element("input", "", {type: "search", placeholder: "Szűrés", autocomplete: "off", spellcheck: false}), "Szűrés ebben a mappában");
     const newFolder = element("button", "", {type: "button", className: "button"}, iconText("folder", "Új mappa"));
     const tabs = ["Projekt", "Közös könyvtár"].map(label => element("button", label, {type: "button", className: "button"}));
+    // Más projekt (beillesztéshez): a választott projekt mappái böngészhetők; a fájl másolatként kerül a lap mappájába.
+    const others = setup.foreign ? labelled(element("select", "", {className: "file-browser-projects"},
+      [element("option", "Más projekt…", {value: ""})]), "Más projekt fájljai") : null;
     const list = labelled(element("div", "", {className: "file-browser-list"}), "A mappa tartalma");
     list.setAttribute("role", "group");
     const name = labelled(element("input", "", {type: "text", maxLength: 120, autocomplete: "off", spellcheck: false, placeholder: "Fájlnév"}), "Fájlnév kiterjesztés nélkül");
@@ -75,35 +101,50 @@ export function openFileBrowser(path, csrf, {mode = "insert", extensions = [], p
     const address = labelled(element("input", "", {type: "text", inputMode: "url", placeholder: "Vagy külső webcím (https://…)", maxLength: 2048, autocomplete: "off"}), "Külső webcím");
     const status = element("p", "", {className: "file-browser-status muted"});
     status.setAttribute("role", "status");
-    const cancel = element("button", "Mégse", {type: "button", className: "button"});
     const remove = element("button", "", {type: "button", className: "button danger", disabled: true, title: "A kijelölt fájl a projekt lomtárába kerül"}, iconText("trash", "Törlés"));
     const ok = element("button", setup.action, {type: "submit", className: "button primary", disabled: true});
+    // „Files”: a kijelölt fájl beillesztése (ilyenkor a Létrehozás inaktív; a névmezőbe lépve fordítva).
+    const paste = element("button", "Beillesztés", {type: "button", className: "button primary", disabled: true, title: "A kijelölt fájl doboza a vászonra"});
     const form = element("form", "", {method: "dialog"}, [
       element("h3", setup.title),
-      element("div", "", {className: "file-browser-bar"}, [...(setup.common ? tabs : []), filter, newFolder]),
+      element("div", "", {className: "file-browser-bar"}, [...(setup.common ? tabs : []), ...(others ? [others] : []), filter, newFolder]),
       trail,
       list,
       ...(creating ? [element("div", "", {className: "file-browser-fields"}, [name, format])] : []),
       ...(linking ? [element("div", "", {className: "file-browser-fields"}, [address])] : []),
-      element("div", "", {className: "file-browser-footer"}, [...(setup.removes && csrf ? [remove] : []), status, cancel, ok]),
+      element("div", "", {className: "file-browser-footer"}, [...(setup.removes && csrf ? [remove] : []), status, ...(creating ? [paste] : []), ok]),
     ]);
     const dialog = labelled(element("dialog", "", {className: "panel file-browser-dialog"}, [form]), setup.title);
+    dialog.tabIndex = -1;   // a mezőből Esc-kel elvett fókusz az ablakon marad
 
-    const say = (text, error = false) => { status.textContent = text; status.classList.toggle("is-error", error); };
-    const shownName = entry => entry.kind === "web" ? entry.name.replace(/\.web$/, "") : entry.name;
+    // Az alsó sor fixen két sor magas: ami nem fér ki, annak a közepe „…” lesz (a fájlnév eleje és vége mindig látszik).
+    const say = (text, error = false) => { status.classList.toggle("is-error", error); fitMiddle(status, text); };
+    // A munkalap a kiterjesztésével látszik (mint a többi fájl), a .web oldal anélkül.
+    const shownName = entry => entry.kind === "web" ? entry.name.replace(/\.web$/, "") : entry.kind === "sheet" ? entry.name + ".thnode" : entry.name;
     const target = entry => "/" + [...folder.parts, ...(entry ? [entry.name] : [])].join("/");
-    const selectable = entry => setup.selects.includes(entry.kind) && !(mode === "insert" && entry.kind === "sheet" && target(entry) === "/" + sheet) && (mode !== "pick" || extensions.includes(extensionOf(entry.name)));
-    const removable = entry => entry?.kind === "file" && !!folder?.manageable && !folder.common;
+    const inserts = mode === "insert" || creating;
+    // Egy lapon csak egyszer szereplő fájl (a képen kívül minden, DESIGN.md): ha már a lapon van, a sora halvány, nem választható.
+    // Más projekt fájlja másolatként kerül a lapra, az mindig beilleszthető.
+    const taken = entry => inserts && !folder?.foreign && entry.kind === "file" && mediaType(extensionOf(entry.name)) !== "image"
+      && placed(entry, folder.source, inFolder(entry));
+    const selectable = entry => !(folder?.foreign && ["web", "sheet"].includes(entry.kind)) && setup.selects.includes(entry.kind)
+      && !(inserts && entry.kind === "sheet" && target(entry) === "/" + sheet) && !taken(entry)
+      && (mode !== "pick" || extensions.includes(extensionOf(entry.name)));
+    const removable = entry => entry?.kind === "file" && !!folder?.manageable && !folder.common && !folder.foreign;
     const filename = () => name.value.trim().normalize("NFC") + "." + format.value;
     const inFolder = entry => (folder.source ? folder.source + "/" : "") + entry.name;
 
     // Az alsó sáv a mostani állapothoz: mi történne a fő gombbal, vagy mi hiányzik még hozzá.
     function refresh() {
       let problem = "", hint = "", ready = !!folder && !busy;
-      if (creating) {
+      if (creating && picked) {
+        hint = "Beillesztés: " + shownName(picked);
+        ready = false;
+      } else if (creating) {
         const value = name.value.trim();
         // Csak név írható be: se pont (kiterjesztés), se a fájlnévben tiltott jel.
-        problem = !folder ? "" : !folder.manageable ? "Ebbe a mappába nincs jogod fájlt létrehozni."
+        problem = !folder ? "" : folder.foreign ? "Más projektből csak beilleszteni lehet: jelölj ki egy fájlt."
+          : !folder.manageable ? "Ebbe a mappába nincs jogod fájlt létrehozni."
           : /[.\/\\:\u0000-\u001f\u007f-\u009f]/u.test(value) ? "Csak nevet adj meg, pont és / \\ : nélkül; a formátum a listából választható."
           : value && folder.entries.some(entry => entry.kind === "file" && entry.name.normalize("NFC").toLowerCase() === filename().toLowerCase()) ? "Ilyen nevű fájl már van ebben a mappában." : "";
         hint = value ? filename() : "";
@@ -116,10 +157,11 @@ export function openFileBrowser(path, csrf, {mode = "insert", extensions = [], p
       else ready &&= !!picked;
       say(problem || hint, !!problem);
       ok.disabled = !ready || !!problem;
-      cancel.disabled = busy;
+      paste.disabled = !creating || busy || !picked;
       remove.disabled = busy || !removable(picked);
-      newFolder.disabled = busy || !folder?.manageable || folder.common;
-      tabs.forEach((tab, index) => tab.setAttribute("aria-pressed", String(!!folder && folder.common === (index === 1))));
+      newFolder.disabled = busy || !folder?.manageable || folder.common || folder.foreign;
+      tabs.forEach((tab, index) => tab.setAttribute("aria-pressed", String(!!folder && !folder.foreign && folder.common === (index === 1))));
+      if (others) others.value = folder?.foreign ? folder.parts[0] : "";
     }
 
     const rows = () => [...list.querySelectorAll("button:not(:disabled)")];
@@ -132,14 +174,22 @@ export function openFileBrowser(path, csrf, {mode = "insert", extensions = [], p
     // Mappa: belépés; más elemnél az első kattintás kijelöl, a dupla kattintás és az Enter választ.
     function rowFor(entry) {
       const enters = entry.kind === "folder", usable = enters || selectable(entry);
-      const missing = ["file", "web"].includes(entry.kind) && !placed(entry, folder.source, inFolder(entry));
-      const row = element("button", "", {type: "button", className: "file-browser-row", disabled: !usable, title: entry.name + (missing ? " – nincs ezen a munkalapon" : ""), entry},
-        [...iconText(kindIcon[entry.kind], shownName(entry)), ...(entry.publicAccess ? [icon("butterfly")] : []), ...(missing ? [element("span", "☒", {className: "file-browser-missing"})] : [])]);
+      // Hány lapon szerepel a projektben (a sor végén „[n]”, egy lapnál semmi, sehol: „⌀”): a többi lap a szerver indexéből (`sheets`), a
+      // megnyitott lap élőben (`placed`, a még nem mentett változással együtt).
+      const here = !folder.foreign && ["file", "web"].includes(entry.kind) && placed(entry, folder.source, inFolder(entry));
+      const uses = typeof entry.sheets === "number" ? entry.sheets + (here ? 1 : 0) : null;
+      const usage = (uses === null ? "" : uses ? " – " + uses + " lapon" + (here ? " (ezen is)" : "") : " – egyik lapon sincs")
+        + (!enters && taken(entry) ? " – már a lapon van" : "");
+      // A szám csak akkor áll ki, ha több lapon szerepel („[n]”), vagy egyiken sem („⌀”); egy lapnál nincs jel.
+      const mark = uses === null || uses === 1 ? null : uses ? "[" + uses + "]" : "⌀";
+      const row = element("button", "", {type: "button", className: "file-browser-row", disabled: !usable, title: entry.name + usage, entry},
+        [...iconText(kindIcon[entry.kind], shownName(entry)), ...(entry.publicAccess ? [icon("butterfly")] : []),
+          ...(mark ? [element("span", mark, {className: "file-browser-uses" + (here ? " is-here" : "")})] : [])]);
       if (enters) row.addEventListener("click", () => show(folder.path + "/" + encodeURIComponent(entry.name)));
       else if (usable) {
         row.addEventListener("click", () => select(entry));
         row.addEventListener("dblclick", () => { select(entry); finish(); });
-        if (mode === "insert" && entry.kind !== "sheet" && folder.manageable && !folder.common && csrf) row.addEventListener("contextmenu", event => publicMenu(event, entry));
+        if (mode === "insert" && entry.kind !== "sheet" && folder.manageable && !folder.common && !folder.foreign && csrf) row.addEventListener("contextmenu", event => publicMenu(event, entry));
       }
       return row;
     }
@@ -168,14 +218,15 @@ export function openFileBrowser(path, csrf, {mode = "insert", extensions = [], p
       const mine = ++turn, common = place.split("/")[0] === "@common";
       closeMenu();
       try {
-        const listing = await answer(await fetch(common ? "/api/browse-common/" + place.split("/").slice(1).join("/") : "/api/browse/" + place, {cache: "no-store"}), "A mappa nem nyitható meg.");
+        const listing = await answer(await fetch(common ? "/api/browse-common/" + place.split("/").slice(1).join("/")
+          : "/api/browse/" + place + "?sheet=" + encodeURIComponent(path), {cache: "no-store"}), "A mappa nem nyitható meg.");
         if (mine !== turn) return true;
         const parts = decoded(listing.path);
         // Közös könyvtárnál a forrás maga az útvonal ("@common/…"), projektben a projekt utáni rész.
-        folder = {...listing, parts, common, source: common ? parts.join("/") : parts.slice(1).join("/")};
+        folder = {...listing, parts, common, foreign: !common && parts[0] !== decodeURIComponent(project), source: common ? parts.join("/") : parts.slice(1).join("/")};
         picked = null;
         filter.value = "";
-        lastPlaces.set(project, listing.path);
+        if (!folder.foreign) lastPlaces.set(project, listing.path);
         const inside = list.contains(document.activeElement);
         drawPath();
         draw();
@@ -213,8 +264,10 @@ export function openFileBrowser(path, csrf, {mode = "insert", extensions = [], p
     }
 
     async function finish() {
-      if (ok.disabled) return;
-      if (creating) {
+      if (creating && picked ? paste.disabled : ok.disabled) return;
+      if (creating && picked?.kind === "sheet") result = {kind: "sheet", name: picked.name, target: target(picked)};
+      else if (creating && picked) result = {kind: picked.kind, name: picked.name, asset: picked.asset ?? null, source: folder.source, project: foreignProject() ?? project, common: folder.common};
+      else if (creating) {
         const target = folder, full = filename();
         busy = true;
         refresh();
@@ -229,7 +282,7 @@ export function openFileBrowser(path, csrf, {mode = "insert", extensions = [], p
           : picked?.kind === "web" ? {kind: "web", target: inFolder(picked)}
           : {kind: "sheet", target: target(picked)};
       } else if (picked.kind === "sheet") result = {kind: "sheet", name: picked.name, target: target(picked)};
-      else result = {kind: picked.kind, name: picked.name, asset: picked.asset ?? null, source: folder.source, project, common: folder.common};
+      else result = {kind: picked.kind, name: picked.name, asset: picked.asset ?? null, source: folder.source, project: foreignProject() ?? project, common: folder.common};
       dialog.close();
     }
 
@@ -258,11 +311,24 @@ export function openFileBrowser(path, csrf, {mode = "insert", extensions = [], p
     });
     tabs[0].addEventListener("click", () => show(path));
     tabs[1].addEventListener("click", () => show("@common"));
+    // Más projekt: a választóban a többi olvasható projekt (a sajátot kihagyva), a listát az első megnyitáskor kéri le.
+    const foreignProject = () => folder?.foreign ? encodeURIComponent(folder.parts[0]) : null;
+    if (others) {
+      fetch("/api/projects", {cache: "no-store"}).then(response => response.ok ? response.json() : []).then(items => {
+        for (const item of items) if (item.name !== decodeURIComponent(project)) others.append(element("option", item.title || item.name, {value: item.name}));
+        others.hidden = others.options.length < 2;
+        refresh();
+      }).catch(() => { others.hidden = true; });
+      others.addEventListener("change", () => { if (others.value) show(encodeURIComponent(others.value)); else show(path); });
+    }
     filter.addEventListener("input", () => { if (folder) draw(); });
-    name.addEventListener("input", refresh);
+    // A névmezőbe lépve a lista kijelölése megszűnik: a Létrehozás lesz a választás.
+    const typing = () => { if (picked) select(null); else refresh(); };
+    name.addEventListener("input", typing);
+    name.addEventListener("focus", typing);
+    paste.addEventListener("click", finish);
     format.addEventListener("change", refresh);
     address.addEventListener("input", () => { if (address.value.trim() && picked) { const typed = address.value; select(null); address.value = typed; } refresh(); });
-    cancel.addEventListener("click", () => dialog.close());
     form.addEventListener("submit", event => { event.preventDefault(); finish(); });
     dialog.addEventListener("pointerdown", event => { if (menu && !menu.contains(event.target)) closeMenu(); });
 
@@ -270,9 +336,19 @@ export function openFileBrowser(path, csrf, {mode = "insert", extensions = [], p
     dialog.addEventListener("keydown", event => {
       const items = rows(), at = items.indexOf(event.target), inFilter = event.target === filter;
       if (event.isComposing || event.ctrlKey || event.metaKey || event.altKey) return;
+      // Esc lépcsőzetesen a szövegmezőkben (szűrés, név, webcím): 1. a beírt szöveg törlése, 2. üres mezőből a fókusz
+      // elvétele, 3. (már mezőn kívül) az ablak bezárása.
+      const field = [filter, name, address].includes(event.target) ? event.target : null;
+      if (field && event.key === "Escape") {
+        event.preventDefault();
+        escaped = true;
+        queueMicrotask(() => { escaped = false; });
+        if (field.value) { field.value = ""; field.dispatchEvent(new Event("input")); }
+        else { field.blur(); dialog.focus({preventScroll: true}); }
+        return;
+      }
       if (inFilter && event.key === "Enter") { event.preventDefault(); items[0]?.click(); items[0]?.focus(); }
       else if (inFilter && event.key === "ArrowDown") { event.preventDefault(); items[0]?.focus(); }
-      else if (inFilter && event.key === "Escape" && filter.value) { event.preventDefault(); filter.value = ""; draw(); }
       else if (at < 0) return;
       else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
         event.preventDefault();
@@ -284,9 +360,12 @@ export function openFileBrowser(path, csrf, {mode = "insert", extensions = [], p
       else if (event.key.length === 1 && event.key !== " ") { event.preventDefault(); filter.value = event.key; draw(); filter.focus(); }
     });
     // Létrehozás közben az Esc sem zárja be: a kész fájl doboza különben elmaradna.
-    dialog.addEventListener("cancel", event => { if (busy) event.preventDefault(); });
+    // A mezőben kezelt Esc (törlés, fókusz elvétele) nem zárja be az ablakot.
+    let escaped = false;
+    dialog.addEventListener("cancel", event => { if (busy || escaped) event.preventDefault(); });
     dialog.addEventListener("close", () => { dialog.remove(); resolve(result); }, {once: true});
     document.body.append(dialog);
+    closeHeader(dialog);
     dialog.showModal();
     (creating ? name : filter).focus();
     refresh();
@@ -301,7 +380,7 @@ export function openFileBrowser(path, csrf, {mode = "insert", extensions = [], p
 // Törlés közös elemnél. `others`: a többi lap, ahol használják ({title, count}); `local`: dobozok száma ezen a lapon;
 // `kind`: "file" (fájldoboz), "web" (.web doboz: a weboldal mappája) vagy "mixed".
 // Alapból csak a doboz (a link) törlődik, a fájl / mappa marad; a lomtárba tétel külön választás.
-// Válasz: "keep" | "delete" | "unlink" | null (Mégse).
+// Válasz: "keep" | "delete" | "unlink" | null (bezárva: X, Esc, kattintás az ablakon kívül).
 export function chooseRemoval(names, others, local = 1, kind = "file") {
   return new Promise(resolve => {
     let answer = null;
@@ -315,7 +394,7 @@ export function chooseRemoval(names, others, local = 1, kind = "file") {
     const target = {file: "a fájl", web: "a weboldal mappája", mixed: "a fájl / mappa"}[kind] ?? "a fájl";
     const stays = {file: "a fájl marad", web: "csak a link, a weboldal marad", mixed: "a fájl / mappa marad"}[kind] ?? "a fájl marad";
     const boxes = others.reduce((sum, other) => sum + other.count, 0);
-    const here = local > 1 ? "Ezen a lapon " + local + " doboz használja (mind törlődik)." : null;
+    const here = local > 1 ? "Ezen a lapon " + local + " doboz használja (a lomtárba tételnél mind törlődik)." : null;
     const actions = element("div", "", {className: "stack"});
     const upper = text => text[0].toUpperCase() + text.slice(1);
     if (others.length) {
@@ -326,16 +405,18 @@ export function chooseRemoval(names, others, local = 1, kind = "file") {
       actions.append(
         choice("Csak ez a doboz törlődik (" + stays + ")", "keep", "button primary"),
         choice(upper(target) + " a lomtárba, a többi doboz is törlődik", "delete", "button danger"),
-        choice(upper(target) + " a lomtárba, a többi doboz üres doboz lesz", "unlink", "button danger"),
-        choice("Mégse", null));
+        choice(upper(target) + " a lomtárba, a többi doboz üres doboz lesz", "unlink", "button danger"));
     } else {
       dialog.append(element("h3", kind === "web" ? "Weboldal törlése" : "Doboz törlése"), element("p", names.join(", ")),
         element("p", "Más lapon nincs használva." + (here ? " " + here : "")), actions);
       actions.append(choice("Csak a doboz törlődik (" + stays + ")", "keep", "button primary"),
-        choice(upper(target) + " is a lomtárba kerül", "delete", "button danger"), choice("Mégse", null));
+        choice(upper(target) + " is a lomtárba kerül", "delete", "button danger"));
     }
     dialog.addEventListener("close", () => { dialog.remove(); resolve(answer); }, {once: true});
     document.body.append(dialog);
+    closeHeader(dialog);
     dialog.showModal();
+    // Enter: az első (kiemelt) gomb, „Csak a doboz törlődik”; Tab: a következő gomb. Bezárás: X, Esc, kattintás kívülre.
+    actions.querySelector(".primary")?.focus();
   });
 }

@@ -48,11 +48,34 @@ Az irányelv az új témák kiindulópontja; indokolt esetben (pl. monokróm ter
 
 ## Fájlok a munkalapon
 
-- **Egy munkalapon ugyanaz a fájl csak egyszer szerepelhet.** Minden fájldobozra igaz (szöveg, táblázat, dokumentum, kép, hang): a doboz magát a fájlt mutatja, két doboz ugyanazt szerkesztené.
+- **Egy munkalapon ugyanaz a fájl csak egyszer szerepelhet.** Minden fájldobozra igaz (szöveg, táblázat, dokumentum, hang): a doboz magát a fájlt mutatja, két doboz ugyanazt szerkesztené.
 - Ezért a fájldoboz nem klónozható, nem készül belőle példánymásolat, és nem illeszthető be ugyanarra a lapra. A helyi menüben nincs rá gomb, a billentyűs műveletek rövid üzenetet adnak.
+- **Kivétel a kép (bitmap és SVG):** csak megjeleníti a fájlt, ezért több példányban is a lapra tehető (klónozás, beillesztés, beszúrás). Az MCP `place_file` ismételt hívása továbbra is a meglévő dobozt adja vissza.
 - Szabad: kivágva áthelyezni, és másik munkalapon is megmutatni.
 - Új funkció (beszúrás, importálás, MCP-eszköz) a meglévő dobozt mutassa meg, ne tegyen fel másodikat.
 - Nem fájldoboz a grafikon és a `.web` oldal doboza.
+
+## Felugró panelek: bezárás
+
+- **Minden felugró panel bal felső sarkában X bezáró gomb áll**, mellette a panel címe (párbeszédablak, Tulajdonságok, vászonpanel, Megjelenés, Csevegés, Előadás indítása).
+- Közös elem: `server/Public/panel-close.js` (`closeHeader` a natív ablakokhoz, `closeProps` / `closeIcon` a Vue-s panelekhez), az ikonkészlet `close` jele, halvány szín, rámutatásra kiemelve.
+- Az X ugyanazt teszi, mint az Esc (foglalt ablak, pl. feltöltés közben, nem zárható be); a jobb oldalra, a fejléc végére nem kerül bezáró gomb.
+- Ha az X mellett a „Mégse” csak bezárna, elhagyható; a „Mégse” akkor marad, ha a gombsorban a választás része.
+- A panel a tartalmához méreteződik, nem nagyobb a szükségesnél.
+- A panelen kívülre kattintás is bezárja (mint az X); a háttér egységesen 70%-osan átlátszó sötétítést kap (`dialog::backdrop`).
+- Megerősítő ablakban az Enter az első (kiemelt) gombot nyomja meg, a Tab a következő gombra lép; a végleges (törlő) gomb piros.
+- A szűrő- és szövegmezőkben az Esc lépcsőzetes: előbb törli a beírt szöveget, üresen leveszi a fókuszt, fókusz nélkül bezárja a panelt.
+
+## Fókuszkeret
+
+- Egységes: legfeljebb 2 px vastag, élénk, világos szín (`--focus-ring`), a keret pontosan az elem méretén belül marad (`outline-offset: -2px`), nem lóg rá más gombra vagy szövegre.
+
+## Fájlböngésző: lapszám
+
+- A fájl és a .web oldal sorának végén `[n]`: hány lapon szerepel a projektben (a rejtett lapokkal együtt); ha csak egyen, nincs jel; ha egyiken sem: `⌀` (zárójel nélkül). Külön oszlop nincs.
+- A lapon már szereplő, egy lapra csak egyszer tehető fájl (a képen kívül minden) sora halvány, nem választható („már a lapon van”).
+- A munkalapok a `.thnode` kiterjesztéssel látszanak; a Files panelből is beilleszthetők, linkes dobozként.
+- A megnyitott lap élőben számít (a még nem mentett változással), kiemelt színnel, ha ezen a lapon is szerepel; a többi lap a szerver indexéből (`UsageIndex.swift`).
 
 ## Helyi menük: a sorok rendje
 

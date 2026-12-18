@@ -3015,11 +3015,31 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
         return response
     }
 
+    // A felhasználó által olvasható projektek (a fájlböngésző „Más projekt” választója): név (útvonal) és cím.
+    app.get("api", "projects") { req async throws -> [[String: String]] in
+        let identity = try session(req, store: store)
+        return try await req.application.threadPool.runIfActive {
+            var result: [[String: String]] = []
+            for item in try store.list(user: identity.user, rootsOnly: true, unlocks: identity.unlocks) {
+                guard try store.access(item.path, sheet: item.worksheet, user: identity.user, unlocks: identity.unlocks).readable else { continue }
+                let name = item.path.parts[0]
+                result.append(["name": name, "title": store.folderTitles([name]).first ?? item.worksheet.title])
+            }
+            for item in store.sheetlessProjects(user: identity.user, unlocks: identity.unlocks) where item.access.readable {
+                let name = item.path.parts[0]
+                result.append(["name": name, "title": store.folderTitles([name]).first ?? name])
+            }
+            return result.sorted { ($0["title"] ?? "").localizedStandardCompare($1["title"] ?? "") == .orderedAscending }
+        }
+    }
+
     app.get("api", "browse", "**") { req async throws -> BrowseListing in
         let identity = try session(req, store: store)
         let path = try await store.sheetPath(req)
         return try await req.application.threadPool.runIfActive {
-            try store.browse(path, user: identity.user, unlocks: identity.unlocks)
+            // `sheet`: a böngészőt nyitó lap (a saját előfordulását a kliens számolja élőben).
+            let sheet = req.query[String.self, at: "sheet"].flatMap { try? store.sheetPath(url: $0) }
+            return try store.browse(path, user: identity.user, unlocks: identity.unlocks, except: sheet, counts: true)
         }
     }
 
@@ -4247,8 +4267,8 @@ private func sitemapPage(_ req: Request, tree: FolderTree, selected: WorksheetPa
         let error = req.query[String.self, at: "err"] == "set" ? "<p class=\"error\" role=\"alert\">A beállítás nem sikerült.</p>" : ""
         let dialog = atRoot ? """
             <dialog class="panel account-dialog settings-dialog" id="project-settings" aria-labelledby="project-settings-title"\(panelOpen ? " open" : "")>
-              <header class="account-dialog-head"><h2 id="project-settings-title">Projekt beállítások</h2>\
-            <a class="button small" href="\(escaped(closeAddress))" data-dialog-close aria-label="Bezárás">\(uiIcon("close"))</a></header>
+              <header class="account-dialog-head panel-head"><a class="panel-close" href="\(escaped(closeAddress))" data-dialog-close aria-label="Bezárás" title="Bezárás (Esc)">\(uiIcon("close"))</a>\
+            <h2 id="project-settings-title">Projekt beállítások</h2></header>
               \(summary)
               \(error)
               <div class="setting-list\(controls ? " with-controls" : "")" role="list">\(rows.joined())</div>
@@ -4457,7 +4477,7 @@ private func indexPage(_ items: [ProjectCard], folders: [(path: WorksheetPath, a
     return htmlPage(title: "Munkalapok", body: """
         \(siteHeader(user: session.user, csrf: session.csrf, actions: buttonLink("/utmutato.html", "Útmutató", symbol: "file", classes: headerButtonClass), centerAction: openProject))
         <main class="shell">
-          <script type="module" src="/cards.js?v=5"></script>
+          <script type="module" src="/cards.js?v=7"></script>
           <div class="page-heading"><h1>Munkalapok</h1></div>
           \(guestNotice)
           <div class="project-sections" id="worksheet-cards" data-delete="\(session.user?.role == .admin)" data-csrf="\(session.csrf ?? "")">
@@ -5155,10 +5175,10 @@ private func adminPage(users: [User], settings: SiteSettings, requests: (pending
             <div class="account-row user-row">
               <button type="button" class="button current-avatar" data-avatar-dialog="\(dialogID)" aria-haspopup="dialog" aria-label="Avatar kiválasztása · \(escaped(account.name))">\(avatarIcon)</button>
               <dialog id="\(dialogID)" class="panel avatar-dialog" aria-labelledby="\(dialogID)-title">
-                <h3 id="\(dialogID)-title">Avatar és szín · \(escaped(account.name))</h3>
+                <form method="dialog" class="panel-head"><button class="panel-close" aria-label="Bezárás" title="Bezárás (Esc)">\(uiIcon("close"))</button>\
+                <h3 id="\(dialogID)-title">Avatar és szín · \(escaped(account.name))</h3></form>
                 \(photoNote)
                 \(appearanceForms(name: account.name, avatar: photo == nil ? currentAvatar : 0, color: currentColor, explicitColor: explicitColor, csrf: csrf, base: "/admin"))
-                <form method="dialog"><button class="button">Bezárás</button></form>
               </dialog>
               <form method="post" action="/admin/users" class="\(fieldsClass) user-fields">
                 \(csrfInput(csrf))<input type="hidden" name="name" value="\(escaped(account.name))">
@@ -5189,7 +5209,7 @@ private func adminPage(users: [User], settings: SiteSettings, requests: (pending
         + "</nav>"
     return htmlPage(title: "Beállítások", body: """
         \(siteHeader(user: user, csrf: csrf, showAdminLogout: true))
-        <script type="module" src="/admin-avatars.js?v=3"></script>
+        <script type="module" src="/admin-avatars.js?v=4"></script>
         <script type="module" src="/admin-presence.js?v=3"></script>
         <script type="module" src="/inplace-forms.js?v=2"></script>
         <script type="module" src="/admin-tabs.js?v=1"></script>
@@ -5657,8 +5677,8 @@ private func accountPage(user: User, stored: Bool, settings: SiteSettings, csrf:
     func dialog(_ id: String, _ title: String, _ content: String) -> String {
         """
         <dialog class="panel account-dialog" id="account-\(id)" aria-labelledby="account-\(id)-title"\(panel == id ? " open" : "")>
-          <header class="account-dialog-head"><h2 id="account-\(id)-title">\(title)</h2>\
-        <a class="button small" href="/account" data-dialog-close aria-label="Bezárás" title="Bezárás">\(uiIcon("close"))</a></header>
+          <header class="account-dialog-head panel-head"><a class="panel-close" href="/account" data-dialog-close aria-label="Bezárás" title="Bezárás (Esc)">\(uiIcon("close"))</a>\
+        <h2 id="account-\(id)-title">\(title)</h2></header>
           \(panel == id ? message : "")
           \(content)
         </dialog>
