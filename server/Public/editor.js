@@ -39,7 +39,7 @@ import {captureFrame, forgetStoredPreviews, rasterize, selfContained} from "./we
 import {activeIndex, cellName, columnName, decodeWorkbook, encodeWorkbook, limits as tableLimits} from "./table/table-document.js";
 import {TableEditor} from "./table/table-edit.js";
 import {addSheet, deleteSheet, duplicateSheet, moveSheet, renameSheet} from "./table/table-workbook.js";
-import {borderModes, copyCells, formatKey, leastRowHeight, numberFormats, pasteCells, peerMark, renderTable, renderTableEditor, revealActive, rowHeight, tableHeight, tableToolbar, tableWidth} from "./table/table-view.js";
+import {borderModes, copyCells, defaultColumnWidth, defaultRowHeight, formatKey, leastColumnWidth, leastRowHeight, numberFormats, pasteCells, peerMark, renderTable, renderTableEditor, revealActive, rowHeight, tableHeight, tableToolbar, tableWidth} from "./table/table-view.js";
 import {askNewTable, askReimport, askWorkbook, createEmptyTable, createTableFromTSV, exportURL, extensionOf, importableExtensions, importableLabel, tableBoxProperties, tableFromSource, tableFromUpload, tablesFromSource, tablesFromUpload, workbookBoxProperties, workbookContent} from "./table/table-files.js";
 import {looksTabular} from "./table/table-clipboard.js";
 import {detectSeparator, parseCSVRows, writeCSVRows} from "./table/table-csv.js";
@@ -3940,6 +3940,15 @@ createApp({
       if (heldNotice(id) || !(await selectNode(id))) return;
       const node = nodeMap.value.get(id);
       if (fileTexts.value.get(fileTextKey(node)) !== from) { drop(); problem.value = "A fájl szövege közben megváltozott, ez a lépés már nem vonható vissza."; return; }
+      // A lépés a lapot is módosította (arányos nagyítás: betűméret, doboz mérete): az is visszaáll / újra érvényes.
+      if (entry.length) {
+        const next = replayChanges(copy(board.value), entry, forward, occupied);
+        if (!next) { problem.value = "A művelet ütközik a munkalap jelenlegi állapotával vagy egy másik szerkesztő foglalásával."; return; }
+        adoptBoard(next);
+        historyBase = copy(next);
+        routeBase = null;
+        markDirty();
+      }
       drop();
       destination.value = [...destination.value, entry];
       editFileText(node, to);
@@ -7041,7 +7050,7 @@ createApp({
       return target ?? {point: gridPoint(point)};
     }
 
-    // `direct`: az egyedül kijelölt doboz sarokfogói (Alt nélkül).
+    // `direct`: az egyedül kijelölt doboz sarokfogói. Alt-tal (ahol a tartalom nagyítható, scalesContent) arányos nagyítás.
     function pressCorner(event, node, sx, sy) {
       if (readOnly) return;
       finishField();
@@ -7053,6 +7062,8 @@ createApp({
       const drawn = drawnNode(node.id);
       gesture.value = {type: "resize", pointer: event.pointerId, nodeID: node.id, sx, sy,
         original: JSON.parse(JSON.stringify(node)), width: drawn.width, height: drawn.height,
+        // `scalable`: a nagyítás kiindulása; `scaling`: most arányos-e (az Alt állapota, a felengedésig váltható).
+        scalable: scalesContent(node) ? contentScaleStart(node) : null, scaling: null,
         initial: world(event), screen: [event.clientX, event.clientY], moved: false};
       capturePointer(canvas.value, event.pointerId);
       claimGesture(node);
@@ -7163,6 +7174,17 @@ createApp({
       dx *= 2 / (1 + cornerReach(node, sx, sy));
       // A területkorlátnál az az oldal rövidül, amelyik arányaiban jobban nőne.
       const wanted = {width: width + sx * dx, height: height + sy * dy};
+      // Alt + sarok (scaling): a doboz és a tartalma együtt, arányosan nő; a lépés egy betűméret (amit húzás közben látni,
+      // az marad az elengedés után). Az Alt húzás közben is váltható: lenyomva arányos, felengedve sima átméretezés; az
+      // egérgomb felengedésekor érvényes állapot számít.
+      operation.scaling = alt.value && operation.scalable ? operation.scalable : null;
+      if (operation.scaling) {
+        const scale = contentScaleStep(operation.scaling, width, height, (wanted.width * width + wanted.height * height) / (width ** 2 + height ** 2));
+        node.width = Math.round(width * scale * 10) / 10;
+        node.height = Math.round(height * scale * 10) / 10;
+        node.position = clampPoint({x: original.position.x + sx * (node.width - width) / 2, y: original.position.y + sy * (node.height - height) / 2});
+        return;
+      }
       // „Tartalom a dobozhoz” táblázat (döntés: 2026-12-08): arányzár – a doboz a táblázat arányát tartja, így a táblázat
       // mindig teljesen kitölti, a szöveg nem torzul. A sarok a mutatóhoz legközelebbi, arányos pontra kerül (vetítés).
       if (operation.aspect === undefined) operation.aspect = fittedTable(node) ? fitTableSize(node) : null;
@@ -7363,7 +7385,8 @@ createApp({
           if (operation.shared) live.endMotion(operation.nodeID, baseline.revision);
         } else {
           if (operation.shared) live.flushMotion();
-          modified(); structureResized(operation.nodeID);
+          if (operation.scaling) finishContentScale(operation);
+          else { modified(); structureResized(operation.nodeID); }
         }
       } else if (operation.type === "move" && operation.moved) {
         lastClick = null;
@@ -8566,8 +8589,10 @@ createApp({
       // Macen a ⌘ (macCommand; a vászon egéreseményeiben a ctrlKey már átfordítva érkezik).
       // A belső, összerakott események (updatePointer({… ctrlKey: ctrl.value})) metaKey nélkül jönnek: azoknál a ctrlKey.
       const control = macCommand && "metaKey" in event ? event.metaKey : event.ctrlKey;
-      const toggled = event.type?.startsWith?.("key") && ctrl.value !== control && pointerScreen &&
-        (["cable", "endpoint"].includes(gesture.value?.type) || (!gesture.value && reconnect.value));
+      const toggled = event.type?.startsWith?.("key") && pointerScreen && ((ctrl.value !== control &&
+        (["cable", "endpoint"].includes(gesture.value?.type) || (!gesture.value && reconnect.value)))
+        // Átméretezés közben az Alt vált a sima és az arányos (tartalommal együtt nagyító) mód között.
+        || (alt.value !== event.altKey && gesture.value?.type === "resize" && !!gesture.value.scalable));
       ctrl.value = control;
       alt.value = event.altKey;
       shift.value = event.shiftKey;
@@ -10936,6 +10961,8 @@ createApp({
     // A nagy CSV (`key` megadva) csak valódi változásra igazodik: ott a mért méret a kirajzolt sorokból pontosodik.
     const gridSheet = new Map();                   // doboz → a legutóbb mért munkalap (munkafüzetnél)
     function followGrid(id, size, fitted = false, key = null) {
+      // Arányos nagyítás (Alt + sarok) közben a doboz a húzást követi, nem a táblát.
+      if (gesture.value?.type === "resize" && gesture.value.scaling && gesture.value.nodeID === id) return;
       const before = gridSeen.get(id);
       gridSeen.set(id, key ?? size.width + "x" + size.height);
       // Munkalapváltás után a doboz mérete marad (docs/munkalapok-plan.md 5.): az új munkalap mérete csak a kiindulás.
@@ -10984,6 +11011,76 @@ createApp({
       const least = Math.min(most, Math.max(.05, boxLimits.width / size.width, boxLimits.height / size.height));
       const s = Math.min(most, Math.max(least, scale));
       return {width: Math.round(size.width * s * 10) / 10, height: Math.round(size.height * s * 10) / 10};
+    }
+    // Arányos nagyítás Alt + sarokhúzással (2026-12-19, a táblázat „Tartalom a dobozhoz” kapcsolója helyett; később a többi
+    // szöveges doboz is): húzás közben a doboz belseje a kezdeti méretén rajzolódik, és a kerettel együtt nagyítódik;
+    // elengedéskor a betűméret (és a táblázat oszlopszélességei, beállított sormagasságai) a nagyítással szorzódik, így a
+    // tartalom a saját méretén marad akkora, amekkorának húzás közben látszott. A betűméret egész: a nagyítás egy-egy
+    // betűméret-lépésben halad. A régi, illesztett („Tartalom a dobozhoz”) táblázatnál a mostani nagyítás is beleszámít, és az
+    // illesztés megszűnik. Egy visszavonási lépés: a lap változása és a fájl szövege együtt (replayFileText).
+    const scalesContent = node => node?.type === "table" && !readOnly;
+    function contentScaleStart(node) {
+      const fit = fittedTable(node) ? tableFitZoom(node, fitDocument(node)) : 1;
+      return {font: node.fontSize ?? 13, fit};
+    }
+    // A kért nagyításhoz legközelebbi betűméret-lépés; a dobozkorlátok (64 × 40 – 4096) és a betűméret (10–) között.
+    function contentScaleStep(start, width, height, wanted) {
+      const shown = start.font * start.fit;
+      const most = Math.min(boxLimits.side / width, boxLimits.side / height), least = Math.max(boxLimits.width / width, boxLimits.height / height);
+      const low = Math.max(minFontSize, Math.ceil(shown * least - 1e-9)), high = Math.floor(shown * most + 1e-9);
+      if (low > high) return 1;
+      const font = Math.min(high, Math.max(low, Math.round(shown * wanted)));
+      start.next = font;
+      return font / shown;
+    }
+    // Az élő nagyítás alatt a doboz belseje (a nem illesztett táblázatnál): kezdeti méret, CSS-nagyítás a bal felső sarokból.
+    function scalingBody(node) {
+      const operation = gesture.value;
+      if (operation?.type !== "resize" || !operation.scaling || operation.nodeID !== node.id || !operation.moved || fittedTable(node)) return undefined;
+      const scale = node.width / operation.width;
+      return {width: operation.width + "px", height: operation.height + "px", transform: "scale(" + scale + ")", transformOrigin: "0 0"};
+    }
+    function finishContentScale(operation) {
+      const node = nodeMap.value.get(operation.nodeID), start = operation.scaling;
+      if (!node) return;
+      const font = start.next ?? start.font;
+      if (font === start.font && start.fit === 1) {
+        // Nincs változás (egy lépésnyi sem): a doboz az eredeti.
+        Object.assign(node, {width: operation.original.width, height: operation.original.height, position: operation.original.position});
+        return;
+      }
+      const factor = font / start.font;
+      const key = fileTextKey(node), before = fileTexts.value.get(key);
+      const after = factor !== 1 && before != null ? scaledWorkbook(before, factor) : null;
+      node.fontSize = font;
+      if (node.contentFit) node.contentFit = undefined;
+      fitMeasured.delete(node.id);
+      gridSeen.delete(node.id);
+      const count = undo.value.length;
+      modified();
+      structureResized(node.id);
+      if (after != null && after !== before) {
+        editFileText(node, after, 100);
+        const entry = undo.value.length > count ? undo.value.at(-1) : null;
+        if (entry) entry.fileText = {id: node.id, before, after};
+      }
+    }
+    // A munkafüzet minden munkalapjának oszlopszélessége (a beállítatlan is) és beállított sormagassága × `factor`.
+    function scaledWorkbook(text, factor) {
+      let book;
+      try { book = decodeWorkbook(text); } catch { return null; }
+      for (const sheet of book.sheets) {
+        const cols = {};
+        for (let c = 0; c < sheet.size.cols; c++) {
+          const name = columnName(c), width = sheet.cols?.[name]?.w ?? defaultColumnWidth;
+          cols[name] = {w: Math.max(leastColumnWidth, Math.min(2000, Math.round(width * factor)))};
+        }
+        sheet.cols = cols;
+        if (sheet.rows) {
+          for (const [name, row] of Object.entries(sheet.rows)) if (row?.h) sheet.rows[name] = {...row, h: Math.max(defaultRowHeight / 2, Math.min(2000, Math.round(row.h * factor)))};
+        }
+      }
+      return encodeWorkbook(book);
     }
     // A kapcsoló bekapcsolásakor a doboz a táblázat arányát veszi fel (a területe és a bal felső sarka marad);
     // kikapcsoláskor a doboz a táblázat saját mérete lesz (döntés: 2026-12-08; a legnagyobb dobozméreten túl görgethető).
@@ -12011,7 +12108,7 @@ createApp({
           h("div", {class: ["node-file", "node-" + root, isGrid(node) && "node-grid", paperKind(node) && "paper-" + paperKind(node), tableOutside && "table-editing", tableEdit.value?.id === node.id && "table-edit-open"], style: {height: node.height + "px",
             color: paperKind(node) ? paperInk(node) : boxInk(node), "--tn-paper": paperKind(node) ? paperColor(node, paperKind(node)) : surfaceColor(node),
             "--paper-rule": graphics.value.paper?.rule}},
-            [h("div", {class: "node-body"}, [...(Array.isArray(content) ? content : [content]), isGrid(node) ? renderGridFar(node) : null])]),
+            [h("div", {class: "node-body", style: scalingBody(node)}, [...(Array.isArray(content) ? content : [content]), isGrid(node) ? renderGridFar(node) : null])]),
           below ? h("div", {class: "node-below", style: {color: outsideInk(node, node.position.y + node.height / 2 + 15)}}, [marker, comment]) : null,
         ]),
       ]), fittedTable(node) ? renderTableFit(node) : null];
@@ -13296,10 +13393,11 @@ createApp({
       return [
         // Egyedül kijelölt doboz: a sarkai foghatók (átméretezés); a fogható
         // terület a jelnél nagyobb.
-        // Alt lenyomva nincs átméretezés: az Alt + húzás a dobozt klónozza.
+        // Alt lenyomva nincs átméretezés (az Alt + húzás a dobozt klónozza), kivéve ahol a tartalom nagyítható (scalesContent):
+        // ott az Alt + sarok arányos nagyítás, az Alt + húzás a doboz belsejéből továbbra is klónoz.
         // Táblázat szerkesztése közben nincs sarokfogó: a doboz a rácsot követi, a fogó pedig a fejlécsávok szélére (az utolsó
         // oszlop szélességfogójára, a sor / oszlop fogóra) lógott, és elvette a lenyomást (2026-12-18).
-        ...(ui.single && !alt.value && !junction && !ui.occupied && !ui.texting && !ui.editing && tableEdit.value?.id !== node.id && gesture.value?.type !== "rectangle"
+        ...(ui.single && (!alt.value || scalesContent(node)) && !junction && !ui.occupied && !ui.texting && !ui.editing && tableEdit.value?.id !== node.id && gesture.value?.type !== "rectangle"
           && !(gesture.value?.type === "move" && gesture.value.moved) ? (() => {
             // A fogó csak akkor látszik, ha a mutató a sarok közelében van (app.css .node-grip-hit:hover + .node-grip).
             const k = zoomScale.value, reach = 14 / k;
@@ -16900,8 +16998,6 @@ createApp({
             tool("font-size", fieldButton("Betűméret", {value: single.fontSize ?? 13},
               [fontSizeInput(single.fontSize ?? 13, v => change("fontSize", v))])),
             fitContentButton(single),
-            tool("content-fit", iconToggle("Tartalom a dobozhoz (arányos nagyítás, torzítás nélkül)", single.contentFit === true,
-              () => toggleContentFit(single), icon("aspect"))),
           ),
           editing ? tableToolbar(h, tableEdit.value.editor, {icon}) : h("p", {class: "muted"}, "Cellák szerkesztése: dupla kattintás a táblázaton."),
           propertyTools(button("Grafikon létrehozása", () => addChartBox(single), {symbol: "chart", disabled: !online.value})),

@@ -10,6 +10,10 @@ Jelölés – minden tétel ezzel kezdődik:
 - Böngészőben kipróbálni az új függvényeket (képletírás, automatikus zárójel a függvénynév után).
 * A SUMIF / AVERAGEIF kisebb összegzendő tartománya nem nyúlik túl a megadotton (Excel kinyújtja): maradjon így, vagy a függőségkövetés is kövesse.
 
+# Arányos nagyítás Alt + sarokhúzással (2026-12-19, a táblázat „Tartalom a dobozhoz” kapcsolója helyett)
+* Táblázaton kész (`editor.js` scalesContent / finishContentScale): kipróbálás után kiterjeszteni a sima dobozra, CSV-re, szöveg- és kódfájlra, Markdownra, xlsx-re; a CSV és az xlsx „Tartalom a dobozhoz” kapcsolója még megvan.
+- A régi „Tartalom a dobozhoz” táblázatok (contentFit) Alt + sarokkal alakulnak át; sima átméretezésnél a régi viselkedés marad – később a contentFit teljes kivezetése (szerkesztő, StaticBoxes, MCP).
+
 # Munkafüzet munkalapokkal (`server/docs/munkalapok-plan.md`, `munkalapok` ág, 2026-12-18)
 - Böngészőben kipróbálni (próbalap: `test/munkalapok`): fülsor (váltás, „+”, átnevezés, helyi menü, visszavonás), illesztett táblázat fülekkel, grafikon munkalapválasztója, xlsx feltöltés mindhárom választással, teljes munkafüzet cseréje, xlsx letöltés.
 * Nem kijelölt táblázat fülére kattintva az első kattintás csak kijelöl (a nyugalmi kép nem kattintható), a váltás a második kattintásra jön: váltson-e rögtön.
