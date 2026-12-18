@@ -3,14 +3,14 @@
 // nincs kapcsolat a fájl és a táblázat között (független másolat).
 
 import {storeAttachment} from "../canvas-files.js";
-import {cellName, emptyTable, encodeTable, setCell, styleIndex} from "./table-document.js";
+import {cellName, emptyTable, encodeWorkbook, setCell, styleIndex} from "./table-document.js";
 import {parseTSV} from "./table-clipboard.js";
 import {parseInput} from "./table-format.js";
 import {recalculate} from "./table-engine.js";
 import {closeHeader} from "../panel-close.js";
 import {defaultColumnWidth, leastRowHeight, rowHeight} from "./table-view.js";
 
-// Táblázattá alakítható kiterjesztések (az xlsx munkalaponként egy táblázat; később xls, ods).
+// Táblázattá alakítható kiterjesztések (az xlsx minden munkalapja egy munkafüzetbe; később xls, ods).
 export const importableExtensions = new Set(["csv", "tsv", "xlsx"]);
 export const importableLabel = "CSV, TSV, XLSX";
 export const extensionOf = name => name.includes(".") ? name.split(".").pop().toLowerCase() : "";
@@ -35,24 +35,28 @@ function gridBox(rows, cols, fontSize) {
   return {width: Math.max(64, w), height: Math.max(40, h)};
 }
 export function tableBoxProperties({asset, filename, rows, cols}) {
+  // A doboz a legnagyobb munkalaphoz igazodik (docs/munkalapok-plan.md 5. fejezet; a szerver válaszának rows / cols mezője).
   return {type: "table", file: {asset, filename, showFilename: true}, fontSize: newTableFont, ...gridBox(rows, cols, newTableFont)};
 }
 
-// Csak nézhető Excel-doboz (`xlsx` típus): a feltöltött munkafüzet egy munkalapja (`sheet`, 0-tól; az első nem tárolódik).
+// Csak nézhető Excel-doboz (`xlsx` típus): a feltöltött munkafüzet, minden munkalapjával (az első látszik).
 // A betű a táblázat alapmérete (13): a munkafüzetből így több látszik.
-export function workbookBoxProperties({asset, filename, sheet, rows, cols}) {
-  return {type: "xlsx", file: {asset, filename, showFilename: true, ...(sheet ? {sheet} : {})}, ...gridBox(rows, cols, 13)};
+export function workbookBoxProperties({asset, filename, rows, cols}) {
+  return {type: "xlsx", file: {asset, filename, showFilename: true}, ...gridBox(rows, cols, 13)};
 }
 
-// A munkafüzet munkalapjai: [{name, rows, cols}] (a szerver alakítja át; az attachment `sheets=1` kérése).
-export async function workbookSheets(url) {
-  const response = await fetch(url + (url.includes("?") ? "&" : "?") + "sheets=1");
+// A feltöltött munkafüzet `.table`-JSON-ként (a szerver alakítja át; az attachment `table=1` kérése).
+export async function workbookContent(url) {
+  const response = await fetch(url + (url.includes("?") ? "&" : "?") + "table=1");
   if (!response.ok) throw await failure(response, "A munkafüzet nem olvasható");
-  return (await response.json()).sheets ?? [];
+  return response.json();
 }
 
-// Újraimportálás meglévő táblázatba: {into: a táblázat asset-je, mode: "partial" | "full"}.
-const reimportQuery = ({into, mode} = {}) => into ? "&into=" + encodeURIComponent(into) + "&mode=" + (mode === "full" ? "full" : "partial") : "";
+// Újraimportálás meglévő táblázatba: {into: a táblázat asset-je, sheet: munkalap-azonosító, mode: "partial" | "full",
+// scope: "sheet" (a mutatott munkalap, a forrás első munkalapjából) | "book" (a teljes munkafüzet: a munkalapok név szerint
+// párosítva, az újak hozzáadva)}.
+const reimportQuery = ({into, sheet, mode, scope} = {}) => into ? "&into=" + encodeURIComponent(into) + (sheet ? "&sheet=" + encodeURIComponent(sheet) : "")
+  + "&mode=" + (mode === "full" ? "full" : "partial") + (scope === "book" ? "&scope=book" : "") : "";
 
 // A lap egy mellékletéből (pl. .csv) új, független táblázat a szerveren (vagy újraimportálás `target`-be).
 export async function tableFromSource(path, csrf, from, target) {
@@ -61,15 +65,15 @@ export async function tableFromSource(path, csrf, from, target) {
   return response.json();
 }
 
-// Több munkalapos fájlból (xlsx) munkalaponként egy táblázat: a szerver válasza a táblázatok listája.
+// Több munkalapos fájlból (xlsx) munkalaponként külön táblázat (`split=1`): a szerver válasza a táblázatok listája.
 export async function tablesFromSource(path, csrf, from) {
-  const response = await fetch("/api/table/" + path + "?all=1&from=" + encodeURIComponent(from), {method: "POST", headers: {"X-CSRF-Token": csrf}});
+  const response = await fetch("/api/table/" + path + "?split=1&from=" + encodeURIComponent(from), {method: "POST", headers: {"X-CSRF-Token": csrf}});
   if (!response.ok) throw await failure(response, "A táblázat létrehozása sikertelen");
   return response.json();
 }
 export async function tablesFromUpload(path, csrf, blob, name) {
   if (blob.size > 12 * 1024 * 1024) throw Error("A fájl legfeljebb 12 MiB lehet.");
-  const response = await fetch("/api/table/" + path + "?all=1&name=" + encodeURIComponent(name), {method: "POST",
+  const response = await fetch("/api/table/" + path + "?split=1&name=" + encodeURIComponent(name), {method: "POST",
     headers: {"X-CSRF-Token": csrf, "Content-Type": "application/octet-stream"}, body: blob});
   if (!response.ok) throw await failure(response, "A táblázat létrehozása sikertelen");
   return response.json();
@@ -84,12 +88,12 @@ export async function tableFromUpload(path, csrf, blob, name, target) {
   return response.json();
 }
 
-// Új táblázatfájl feltöltése szabad néven ("Táblázat", "Táblázat 2", …).
+// Új táblázatfájl feltöltése szabad néven ("Táblázat", "Táblázat 2", …); `doc`: a munkafüzet egy munkalapja.
 export async function storeNewTable(path, csrf, doc, stem = "Táblázat") {
   for (let attempt = 1; attempt <= 50; attempt++) {
-    const filename = (attempt === 1 ? stem : stem + " " + attempt) + ".tntable";
+    const filename = (attempt === 1 ? stem : stem + " " + attempt) + ".table";
     try {
-      const asset = await storeAttachment(new Blob([encodeTable(doc)], {type: "application/json"}), path, csrf, filename);
+      const asset = await storeAttachment(new Blob([encodeWorkbook(doc)], {type: "application/json"}), path, csrf, filename);
       return {asset, filename, rows: doc.size.rows, cols: doc.size.cols};
     } catch (error) {
       if (!/létezik|409/.test(error.message)) throw error;
@@ -125,8 +129,9 @@ export async function createTableFromTSV(path, csrf, text) {
   return storeNewTable(path, csrf, doc, "Beillesztett táblázat");
 }
 
-export const exportURL = (path, name, format = "csv") =>
-  "/api/table-export/" + path + "?name=" + encodeURIComponent(name) + "&format=" + format;
+// CSV: a `sheet` munkalap (nincs: a mutatott); xlsx: a teljes munkafüzet.
+export const exportURL = (path, name, format = "csv", sheet = null) =>
+  "/api/table-export/" + path + "?name=" + encodeURIComponent(name) + "&format=" + format + (sheet && format === "csv" ? "&sheet=" + encodeURIComponent(sheet) : "");
 
 // MARK: Párbeszédablakok (natív <dialog>, a file-browser.js mintájára)
 
@@ -235,7 +240,8 @@ export function askNewTable() {
   });
 }
 
-// Tartalom cseréje fájlból (újraimportálás): {mode: "partial" | "full", source: "project" | "upload", file?} vagy null.
+// Tartalom cseréje fájlból (újraimportálás): {mode: "partial" | "full", scope: "sheet" | "book", source: "project" | "upload", file?}
+// vagy null.
 export function askReimport() {
   return new Promise(resolve => {
     const dialog = dialogShell("Tartalom cseréje fájlból");
@@ -253,25 +259,40 @@ export function askReimport() {
     option("partial", "Részleges – a formázás marad",
       "Minden érték az új fájlé (ami ott üres, itt is üres lesz); a színek, keretek, formátumok, oszlopszélességek maradnak.", true);
     option("full", "Teljes csere", "Az adat és a formázás is az új fájlé; a táblázat neve és helye marad.", false);
-    const mode = () => modes.querySelector("input:checked")?.value ?? "partial";
+    const mode = () => modes.querySelector("input[name=reimport-mode]:checked")?.value ?? "partial";
+    // Munkafüzet (docs/munkalapok-plan.md 4.): a mutatott munkalap, vagy az egész munkafüzet.
+    const scopes = element("fieldset", "", {className: "stack table-dialog-modes"});
+    scopes.append(element("legend", "Mit cserél?"));
+    const scopeOption = (value, label, hint, checked) => {
+      const row = element("label", "", {className: "table-dialog-mode"});
+      const radio = element("input", "", {type: "radio", name: "reimport-scope", value, checked});
+      const text = element("span", "");
+      text.append(element("b", label), element("small", hint));
+      row.append(radio, text);
+      scopes.append(row);
+    };
+    scopeOption("sheet", "A mutatott munkalapot", "A fájl (Excel-munkafüzetnél az első munkalapja) a mutatott munkalapra kerül.", true);
+    scopeOption("book", "Az egész munkafüzetet", "Excel-munkafüzetből: a munkalapok név szerint párosítva cserélődnek, az újak hozzáadódnak.", false);
+    const scope = () => scopes.querySelector("input:checked")?.value ?? "sheet";
     const options = element("div", "", {className: "stack table-dialog-options"});
     const browse = element("button", "Fájl a projektből (" + importableLabel + ")…", {type: "button", className: "button primary"});
-    browse.addEventListener("click", () => { result = {mode: mode(), source: "project"}; dialog.close(); });
+    browse.addEventListener("click", () => { result = {mode: mode(), scope: scope(), source: "project"}; dialog.close(); });
     const input = element("input", "", {type: "file", accept: [...importableExtensions].map(ext => "." + ext).join(","), hidden: true});
     const upload = element("button", "Fájl a gépről (" + importableLabel + ")…", {type: "button", className: "button"});
     upload.addEventListener("click", () => input.click());
-    input.addEventListener("change", () => { if (input.files?.[0]) { result = {mode: mode(), source: "upload", file: input.files[0]}; dialog.close(); } });
+    input.addEventListener("change", () => { if (input.files?.[0]) { result = {mode: mode(), scope: scope(), source: "upload", file: input.files[0]}; dialog.close(); } });
     options.append(browse, upload, input);
-    dialog.append(modes, options);
+    dialog.append(modes, scopes, options);
     dialog.addEventListener("close", () => { dialog.remove(); resolve(result); });
     dialog.showModal();
     browse.focus();
   });
 }
 
-// Feltöltött Excel-munkafüzet (docs/xlsx-import-plan.md): "table" (szerkeszthető táblázat munkalaponként; az eredeti
-// fájl nem tárolódik), "view" (a fájl feltöltve, csak nézhető táblázatként jelenik meg) vagy null (Mégse, Esc).
-export function askWorkbook(name) {
+// Excel-munkafüzet (docs/munkalapok-plan.md 4.): "table" (szerkeszthető táblázat, egy doboz fülekkel; a munkalapközi
+// képletek megmaradnak), "split" (munkalaponként külön táblázat), "view" (a fájl feltöltve, csak nézhető, fülekkel; `view`
+// nélkül nincs ilyen választás) vagy null (Mégse, Esc). Az első két esetben az eredeti fájl nem tárolódik.
+export function askWorkbook(name, {view = true} = {}) {
   return new Promise(resolve => {
     const dialog = dialogShell("Excel-munkafüzet");
     dialog.classList.add("table-workbook-dialog");
@@ -286,10 +307,13 @@ export function askWorkbook(name) {
       options.append(button);
       return button;
     };
-    const first = option("table", "Szerkeszthető táblázat",
-      "Munkalaponként önálló táblázat készül (értékek, támogatott képletek, formázás). Az eredeti .xlsx fájl nem marad meg.", true);
-    option("view", "Csak feltöltés",
-      "Az .xlsx fájl a lap mappájába kerül, és táblázatként látszik: görgethető, nagyítható, de nem szerkeszthető.", false);
+    const first = option("table", "Szerkeszthető táblázat – egy doboz, fülekkel",
+      "A munkalapok fülekkel válthatók a doboz alján; a munkalapközi képletek megmaradnak (értékek, támogatott képletek, formázás).", true);
+    option("split", "Szerkeszthető táblázat – munkalaponként külön doboz",
+      "Minden munkalapból önálló táblázat; a más munkalapra mutató képletek helyén a kiszámolt érték marad.", false);
+    if (view) option("view", "Csak feltöltés",
+      "Az .xlsx fájl a lap mappájába kerül, és táblázatként látszik fülekkel: görgethető, nagyítható, de nem szerkeszthető.", false);
+    if (view) options.append(element("small", "Az első két esetben az eredeti .xlsx fájl nem marad meg.", {className: "muted"}));
     dialog.append(element("p", "„" + name + "”"), options);
     dialog.addEventListener("close", () => { dialog.remove(); resolve(result); });
     dialog.showModal();

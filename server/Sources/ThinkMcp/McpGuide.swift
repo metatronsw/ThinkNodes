@@ -41,7 +41,7 @@ enum McpGuide {
         - Web pages: write_web (from text files), upload_zip kind "web" (a whole site), read_web, place_web (as a box \
         on a sheet), render_web (make the box's picture on the server, where enabled), set_public, manage_file (rename, \
         trash). Details: guide topic "web".
-        - Tables and charts: write_table, read_table, add_chart. Details: guide topic "tables".
+        - Tables and charts: write_table, read_table, table_sheets, add_chart. Details: guide topic "tables".
         - Lines to an element inside a web page box (a button, a heading): guide topic "web_lines".
         - A .json file shown as nested boxes, and the JSON Schema view (typed property boxes, rules, arrows): \
         add_structure, guide topic "structures".
@@ -130,8 +130,11 @@ enum McpGuide {
         # Tables and charts
 
         ## Tables
-        write_table with `name` creates a spreadsheet table (name.tntable in the sheet's folder) and its box on the \
+        write_table with `name` creates a spreadsheet table (name.table in the sheet's folder) and its box on the \
         sheet; with `box` it writes cells of an existing table box (read_sheet shows it with type table).
+        - A table is a workbook: it can have several sheets (tabs at the bottom of the box). read_table and write_table \
+        work on the sheet the box shows; give `sheet` (name or id) for another one. A formula may refer to another \
+        sheet: =Costs!B2, ='Sales 2024'!A1:A9. table_sheets adds, renames, copies, deletes, moves or shows a sheet         (renaming updates the formulas that point to it; deleting turns them into #REF!). add_chart `sheet` picks the         sheet a chart draws. read_table format "xlsx" gives the whole workbook as an Excel file (download address).
         - `rows`: a list of rows written from `start` (default "A1") to the right and down. `cells`: single cells by \
         address, e.g. {"B5": "=SUM(B2:B4)"}. Both can be used in one call.
         - A value is a number, text, true / false, null (clears the cell), or a formula: a string starting with "=". \

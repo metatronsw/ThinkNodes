@@ -337,28 +337,54 @@ export function references(expr) {
 }
 
 // Token szintű átírás: csak a saját táblázatra mutató hivatkozások szövege változik (Swift rewrite).
-function rewrite(formula, transform) {
+// Token szintű átírás: csak az `applies` szerinti munkalapra mutató hivatkozások (null: a saját) szövege változik, minden más
+// változatlan. A tartomány (`Munka2!A1:B5`) egyben. A `transform` null eredménye #REF!; `prefix`: új munkalap-előtag (átnevezés).
+function rewrite(formula, transform, applies = table => table == null, newPrefix = null) {
   let tokens;
   try { tokens = tokenize(formula); } catch { return formula; }
   let result = "", cursor = 0;
+  const same = (a, b) => b == null || (a != null && String(a).toLowerCase() === String(b).toLowerCase());
   for (let index = 0; index < tokens.length; index++) {
     const token = tokens[index];
-    if (token.type !== "ref" || token.ref.table != null) continue;
-    result += formula.slice(cursor, token.start);
-    let end = token.end, second = null;
+    if (token.type !== "ref") continue;
+    let end = token.end, second = null, secondPrefix = "";
     const colon = tokens[index + 1], following = tokens[index + 2];
-    if (colon?.type === "op" && colon.value === ":" && following?.type === "ref" && following.ref.table == null) {
-      second = following.ref; end = following.end; index += 2;
-    }
+    const paired = colon?.type === "op" && colon.value === ":" && following?.type === "ref" && same(token.ref.table, following.ref.table);
+    if (paired) { second = following.ref; secondPrefix = following.prefix; end = following.end; }
+    if (!applies(token.ref.table)) { if (paired) index += 2; continue; }
+    if (paired) index += 2;
+    result += formula.slice(cursor, token.start);
     const out = transform({...token.ref}, second && {...second});
-    result += out && out[0] ? token.prefix + refText(out[0]) + (out[1] ? ":" + refText(out[1]) : "") : "#REF!";
+    const head = token.prefix ? newPrefix ?? token.prefix : "", tail = secondPrefix ? newPrefix ?? secondPrefix : "";
+    result += out && out[0] ? head + refText(out[0]) + (out[1] ? ":" + tail + refText(out[1]) : "") : "#REF!";
     cursor = end;
   }
   return result + formula.slice(cursor);
 }
 
+// Munkalap átnevezése: a rá mutató hivatkozások előtagja az új név (szükség esetén idézőjelben).
+export function renameSheet(formula, from, to) {
+  const old = String(from).toLowerCase();
+  return rewrite(formula, (a, b) => [a, b], table => table != null && String(table).toLowerCase() === old, sheetPrefix(to));
+}
+
+// Munkalap törlése: a rá mutató hivatkozásokból #REF! lesz.
+export function removeSheet(formula, name) {
+  const old = String(name).toLowerCase();
+  return rewrite(formula, () => null, table => table != null && String(table).toLowerCase() === old);
+}
+
+// Munkalap-előtag a képletbe: `Munka2!`, vagy idézőjelben, ha a név nem egyszerű azonosító (`'Bevétel 2024'!`).
+export function sheetPrefix(name) {
+  const plain = /^[\p{L}_][\p{L}\p{N}_.]*$/u.test(name) && !parseRef(name, true) && !["TRUE", "FALSE", "IGAZ", "HAMIS"].includes(name.toUpperCase());
+  return plain ? name + "!" : "'" + name.replaceAll("'", "''") + "'!";
+}
+
 // Sorok/oszlopok beszúrása (count > 0) vagy törlése (count < 0) az `at` helytől (axis: "row" | "col").
-export function shift(formula, axis, at, count) {
+// A saját munkalapra (`own`) és a `sheet` nevű munkalapra mutató hivatkozások eltolódnak (Swift shift).
+export function shift(formula, axis, at, count, sheet = null, own = true) {
+  const target = sheet == null ? null : String(sheet).toLowerCase();
+  const applies = table => table == null ? own : String(table).toLowerCase() === target;
   const get = r => axis === "row" ? r.row : r.col;
   const set = (r, v) => { if (axis === "row") r.row = v; else r.col = v; };
   return rewrite(formula, (a, b) => {
@@ -387,7 +413,7 @@ export function shift(formula, axis, at, count) {
       if (ia >= end) set(a, ia + count);
     }
     return [a, null];
-  });
+  }, applies);
 }
 
 // Másolás / beillesztés: a relatív hivatkozások eltolódnak; ha a tábla szélén kívülre esnének, #REF!.
@@ -402,5 +428,5 @@ export function move(formula, rows, cols) {
     if (!ma) return null;
     if (b) { const mb = moved(b); return mb ? [ma, mb] : null; }
     return [ma, null];
-  });
+  }, () => true);
 }

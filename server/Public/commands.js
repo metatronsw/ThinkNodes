@@ -164,6 +164,11 @@ export const commands = [
   {name: "mappa", symbol: "folder", mcp: ["create_folder"], summary: "Új mappa ebben a mappában (a megadott névvel)", param: {kind: "text", hint: "név"}},
   {name: "táblázat", symbol: "table-grid", edits: true, summary: "Új táblázat a nézet közepén"},
   {name: "cellák", symbol: "table-grid", edits: true, mcp: ["write_table"], summary: "A kijelölt táblázat celláinak szerkesztése"},
+  // A táblázat munkafüzetének lapjai (a „munkalap” parancs a vászon lapja; docs/munkalapok-plan.md).
+  {name: "táblázatlap", symbol: "table-grid", edits: true, mcp: ["table_sheets"], argRequired: true, summary: "A kijelölt táblázat munkalapjai (fülek a doboz alján)",
+    args: [{word: "új", value: "add", summary: "új, üres munkalap a mutatott után"}, {word: "másolat", value: "duplicate", summary: "a mutatott munkalap másolata"},
+      {word: "törlés", value: "delete", summary: "a mutatott munkalap törlése"}, {word: "balra", value: "left", summary: "a mutatott munkalap eggyel balra"},
+      {word: "jobbra", value: "right", summary: "a mutatott munkalap eggyel jobbra"}, {word: "átnevezés", value: "rename", summary: "a mutatott munkalap átnevezése a fülön"}]},
   {name: "grafikon", symbol: "chart", edits: true, mcp: ["add_chart"], summary: "Grafikon a kijelölt táblázatból",
     args: [["bar", "oszlop"], ["line", "vonal"], ["pie", "kör"], ["scatter", "pont"]].map(([value, word]) => ({word, value, summary: word + "diagram"}))},
   {name: "konténer", symbol: "structure", edits: true, mcp: ["add_structure"], summary: "Doboz-konténer a kijelölt .json / .yaml fájlból",

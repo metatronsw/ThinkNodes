@@ -13,14 +13,14 @@ private let at = Point(x: 0, y: 0)
         Idea(id: "txt", type: "text", file: CanvasFile(asset: "file-txt", filename: "j.txt"), position: Point(x: 300, y: 0)),
         Idea(id: "code", type: "code", file: CanvasFile(asset: "file-js", filename: "a.js"), position: Point(x: 600, y: 0)),
         Idea(id: "csv", type: "csv", file: CanvasFile(asset: "file-csv", filename: "a.csv"), position: Point(x: 0, y: 300)),
-        Idea(id: "table", type: "table", file: CanvasFile(asset: "file-tb", filename: "t.tntable"), position: Point(x: 300, y: 300)),
+        Idea(id: "table", type: "table", file: CanvasFile(asset: "file-tb", filename: "t.table"), position: Point(x: 300, y: 300)),
         Idea(id: "image", type: "image", file: CanvasFile(asset: "kep.png", filename: "kep.png"), position: Point(x: 600, y: 300)),
         Idea(id: "audio", type: "audio", file: CanvasFile(asset: "hang.mp3", filename: "hang.mp3"), position: Point(x: 0, y: 600)),
         Idea(id: "doc", type: "document", file: CanvasFile(asset: "leiras.pdf", filename: "leiras.pdf"), position: Point(x: 300, y: 600)),
         Idea(id: "chart", type: "chart", text: "Megjegyzés **félkövér**", position: Point(x: 600, y: 600)),
     ]
     nodes[0].text = "Alatta"
-    let table = #"{"cells":{"A1":{"v":"Fejléc"},"B2":{"v":1500}},"format":"thinknodes-table","grid":true,"header":{"rows":1,"cols":0},"id":"t","size":{"cols":3,"rows":4},"styles":[{}],"version":1}"#
+    let table = #"{"format":"thinknodes-table","id":"t","sheets":[{"cells":{"A1":{"v":"Fejléc"},"B2":{"v":1500}},"grid":true,"header":{"rows":1,"cols":0},"id":"sh-1","name":"Munka1","size":{"cols":3,"rows":4}}],"styles":[{}],"version":2}"#
     let texts = ["md": "# Cím\n\n- a\n- b", "txt": "sima szöveg", "code": "let a = 1", "csv": "a,b\n1,2", "table": table]
     let edges = [Connection(id: "adat", source: "csv", target: ConnectionTarget(node: "chart", point: nil))]
     let sheet = Worksheet(title: "Mind", nodes: nodes, edges: edges)
@@ -44,8 +44,8 @@ private let at = Point(x: 0, y: 0)
 @Test func standaloneTableDrawsVisibleCellsOnly() throws {
     var cells: [String] = []
     for row in 1...300 { cells.append("\"A\(row)\":{\"v\":\"sor \(row) nagyon hosszú szöveg, ami nem fér ki\"},\"B\(row)\":{\"v\":\(row)}") }
-    let table = #"{"cells":{"# + cells.joined(separator: ",") + #"},"format":"thinknodes-table","grid":true,"header":{"rows":1,"cols":0},"id":"t","size":{"cols":2,"rows":300},"styles":[{}],"version":1}"#
-    var node = Idea(id: "tb", type: "table", file: CanvasFile(asset: "file-tb", filename: "t.tntable"), position: at)
+    let table = #"{"format":"thinknodes-table","id":"t","sheets":[{"cells":{"# + cells.joined(separator: ",") + #"},"grid":true,"header":{"rows":1,"cols":0},"id":"sh-1","name":"Munka1","size":{"cols":2,"rows":300}}],"styles":[{}],"version":2}"#
+    var node = Idea(id: "tb", type: "table", file: CanvasFile(asset: "file-tb", filename: "t.table"), position: at)
     node.width = 300
     node.height = 200
     let svg = boardSVG(Worksheet(title: "Nagy", nodes: [node]), fileText: { _ in table })
@@ -171,4 +171,43 @@ private let at = Point(x: 0, y: 0)
     check("nyugalmi kép", rest: true)
     check("címek alapja", base: "/masik/lap")
     check("előnézet", base: nil)
+}
+
+/// Munkafüzet (docs/munkalapok-plan.md): a nyugalmi kép a doboz mutatott munkalapját rajzolja, alul a fülsorral (a mutatott
+/// fül félkövér); egy munkalapnál nincs fülsor. A grafikon a saját munkalapját rajzolja, nem a dobozon mutatottat.
+@Test func standaloneWorkbookShowsSheetTabs() throws {
+    let table = #"{"format":"thinknodes-table","id":"t","styles":[{}],"version":2,"sheets":["#
+        + #"{"id":"sh-1","name":"Bevétel","size":{"rows":2,"cols":2},"cells":{"A1":{"v":"Egy"},"A2":{"v":"x"},"B2":{"v":5}}},"#
+        + #"{"id":"sh-2","name":"Kiadás","size":{"rows":2,"cols":2},"cells":{"A1":{"v":"Kettő"},"A2":{"v":"y"},"B2":{"v":7}}}]}"#
+    var node = Idea(id: "tb", type: "table", file: CanvasFile(asset: "file-tb", filename: "t.table"), position: at)
+    node.width = 300
+    node.height = 200
+    var svg = boardSVG(Worksheet(title: "Füzet", nodes: [node]), fileText: { _ in table })
+    #expect(svg.contains(">Egy</text>") && !svg.contains(">Kettő</text>"))
+    #expect(svg.contains("font-weight=\"650\" text-anchor=\"middle\">Bevétel</text>") && svg.contains(">Kiadás</text>"))
+    node.file?.sheet = "sh-2"
+    svg = boardSVG(Worksheet(title: "Füzet", nodes: [node]), fileText: { _ in table })
+    #expect(svg.contains(">Kettő</text>") && svg.contains("font-weight=\"650\" text-anchor=\"middle\">Kiadás</text>"))
+    // Illesztett táblázatnál a fülsor a skálázott rétegben.
+    node.contentFit = true
+    svg = boardSVG(Worksheet(title: "Füzet", nodes: [node]), fileText: { _ in table })
+    #expect(svg.contains("class=\"table-fit\"") && svg.contains(">Kiadás</text>"))
+    // Egy munkalap: nincs fülsor.
+    let single = #"{"format":"thinknodes-table","id":"t","styles":[{}],"version":2,"sheets":[{"id":"sh-1","name":"Egyetlen","size":{"rows":1,"cols":1},"cells":{"A1":{"v":1}}}]}"#
+    node.contentFit = nil
+    svg = boardSVG(Worksheet(title: "Füzet", nodes: [node]), fileText: { _ in single })
+    #expect(!svg.contains(">Egyetlen</text>"))
+    // Grafikon: a saját munkalapja (alapból az első), nem a dobozon mutatott. A doboz itt az elsőt mutatja (x), a grafikon
+    // címkéje (y) csak a második munkalapon van.
+    node.file?.sheet = nil
+    var chart = Idea(id: "ch", type: "chart", position: Point(x: 500, y: 0))
+    chart.chart = ChartSettings(kind: "bar")
+    let edges = [Connection(id: "e", source: "tb", target: ConnectionTarget(node: "ch", point: nil))]
+    svg = boardSVG(Worksheet(title: "Füzet", nodes: [node, chart], edges: edges), fileText: { $0.id == "tb" ? table : nil })
+    #expect(!svg.contains(">y</text>"))
+    chart.chart = ChartSettings(kind: "bar", sheet: "sh-2")
+    svg = boardSVG(Worksheet(title: "Füzet", nodes: [node, chart], edges: edges), fileText: { $0.id == "tb" ? table : nil })
+    #expect(svg.contains(">y</text>"))
+    let parser = XMLParser(data: Data(svg.utf8))
+    #expect(parser.parse())
 }

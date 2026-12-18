@@ -2555,9 +2555,9 @@ package final class WorksheetStore: @unchecked Sendable {
                 if let seconds = AudioDuration.seconds(of: file) { result[source.textKey] = String(seconds) }
                 continue
             }
-            // Csak nézhető Excel-doboz: a munkalap táblázat-JSON-ként (a táblázat dobozéval azonos rajzolás).
+            // Csak nézhető Excel-doboz: a munkafüzet `.table`-JSON-ként (a táblázat dobozéval azonos rajzolás).
             if node.type == "xlsx" {
-                if let json = try? TableFiles.sheetJSON(file, sheet: source.sheet ?? 0) { result[source.textKey] = String(decoding: json, as: UTF8.self) }
+                if let json = try? TableFiles.workbookJSON(file) { result[source.textKey] = String(decoding: json, as: UTF8.self) }
                 continue
             }
             guard let handle = try? FileHandle(forReadingFrom: file) else { continue }

@@ -100,8 +100,8 @@ package struct CanvasFile: Codable, Equatable, Sendable {
     @OptionalPaint package var alphaBackground: String? = nil
     /// Szövegfájl változásszámlálója: mentés után nő, a többi kliens ebből tudja, hogy újra kell tölteni.
     package var rev: Int?
-    /// Csak nézhető Excel-doboz (`xlsx` típus): a munkafüzet hányadik (látható) munkalapját mutatja; nil = az elsőt.
-    package var sheet: Int?
+    /// Táblázat és csak nézhető Excel-doboz: a mutatott munkalap azonosítója (`sh-…`); nil vagy ismeretlen: az első.
+    package var sheet: String?
 
     /// Közös könyvtár (Public/common): minden projekt olvashatja, senki nem módosíthatja.
     package static let common = "@common"
@@ -117,7 +117,7 @@ package struct CanvasFile: Codable, Equatable, Sendable {
 
     /// A szövegtartalom kulcsa (WorksheetStore.fileTexts): a forrással együtt, mert két lap mappájában lehet
     /// azonos nevű fájl, és egy lapon mindkettőre mutathat doboz.
-    package var textKey: String { (source.map { $0 + "\u{0}" + asset } ?? asset) + (sheet.map { "\u{0}#" + String($0) } ?? "") }
+    package var textKey: String { source.map { $0 + "\u{0}" + asset } ?? asset }
 
     package var isCommon: Bool { source == Self.common || source?.hasPrefix(Self.common + "/") == true }
 
@@ -262,15 +262,18 @@ package struct ChartSettings: Codable, Equatable, Sendable {
     package var values: [Int]?
     /// false: az első sor is adat (nincs fejlécsor).
     package var header: Bool?
+    /// A munkafüzet munkalapja (azonosító, docs/munkalapok-plan.md); nil vagy ismeretlen: az első munkalap. A grafikon nem
+    /// követi a táblázat dobozán mutatott munkalapot.
+    package var sheet: String?
 
     package var isValid: Bool {
-        Self.kinds.contains(kind) && (labels.map { (-1..<16384).contains($0) } ?? true)
+        Self.kinds.contains(kind) && (labels.map { (-1..<16384).contains($0) } ?? true) && (sheet.map { !$0.isEmpty && $0.count <= 64 } ?? true)
             && (values.map { !$0.isEmpty && $0.count <= Self.maximumSeries && $0.allSatisfy((0..<16384).contains) } ?? true)
     }
 
     /// Tagonkénti konstruktor (kifejezetten megírva: más modulból a fordító által készített nem érhető el).
-    package init(kind: String, labels: Int? = nil, values: [Int]? = nil, header: Bool? = nil) {
-        self.kind = kind; self.labels = labels; self.values = values; self.header = header
+    package init(kind: String, labels: Int? = nil, values: [Int]? = nil, header: Bool? = nil, sheet: String? = nil) {
+        self.kind = kind; self.labels = labels; self.values = values; self.header = header; self.sheet = sheet
     }
 }
 
@@ -540,7 +543,7 @@ package struct Idea: Codable, Equatable, Sendable {
         guard let kind = NodeTypes.fileKind(type) else { return file == nil }
         guard let file, validImageStem(file.asset), file.filename.map(validImageStem) ?? true,
               file.fileExtension.map({ !$0.isEmpty && !$0.contains(".") && validImageStem($0) }) ?? true,
-              (file.rev ?? 0) >= 0, file.sheet.map({ type == "xlsx" && (0...255).contains($0) }) ?? true, file.alphaBackground.map(validColor) ?? true,
+              (file.rev ?? 0) >= 0, file.sheet.map({ (type == "table" || type == "xlsx") && !$0.isEmpty && $0.count <= 64 }) ?? true, file.alphaBackground.map(validColor) ?? true,
               file.source.map(CanvasFile.validSource) ?? true else { return false }
         switch kind {
         case "media":

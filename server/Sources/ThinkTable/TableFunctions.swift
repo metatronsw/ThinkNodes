@@ -379,11 +379,7 @@ extension TableEngine {
         case .ref(let ref):
             return Area(table: ref.table, row: ref.row ?? 0, col: ref.col, rows: 1, cols: 1, limitRows: 1, limitCols: 1)
         case .range(let a, let b):
-            let size: TableSize
-            if let table = a.table {
-                guard let bounds = context.resolver?.bounds(table: table) else { return nil }
-                size = bounds
-            } else { size = context.document.size }
+            guard let size = context.bounds(a.table) else { return nil }
             let c0 = min(a.col, b.col), c1 = min(max(a.col, b.col), size.cols - 1)
             let r0 = min(a.row ?? 0, b.row ?? 0)
             let r1 = a.row == nil ? size.rows - 1 : min(max(a.row!, b.row!), size.rows - 1)

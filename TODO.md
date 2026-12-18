@@ -10,12 +10,14 @@ Jelölés – minden tétel ezzel kezdődik:
 - Böngészőben kipróbálni az új függvényeket (képletírás, automatikus zárójel a függvénynév után).
 * A SUMIF / AVERAGEIF kisebb összegzendő tartománya nem nyúlik túl a megadotton (Excel kinyújtja): maradjon így, vagy a függőségkövetés is kövesse.
 
-# Munkafüzet munkalapokkal (`server/docs/munkalapok-plan.md`, 2026-12-18)
-- 1. fázis: `.table` formátum (Swift + JS), munkalapközi hivatkozás, munkafüzet-szintű újraszámolás, közös tesztesetek; a `.tntable` kód és a generátorok átírása.
-- 2. fázis: fülsor a doboz alján (egy munkalapnál rejtve), váltás, munkalapműveletek, visszavonás.
-- 3. fázis: nyugalmi kép, grafikon, MCP (`sheet`), `/` parancsok.
-- 4. fázis: xlsx import egy dobozba / külön dobozokba / csak nézhető fülekkel; CSV; tartalom cseréje.
-- 5. fázis: xlsx-export, oda-vissza teszt.
+# Munkafüzet munkalapokkal (`server/docs/munkalapok-plan.md`, `munkalapok` ág, 2026-12-18)
+- Böngészőben kipróbálni (próbalap: `test/munkalapok`): fülsor (váltás, „+”, átnevezés, helyi menü, visszavonás), illesztett táblázat fülekkel, grafikon munkalapválasztója, xlsx feltöltés mindhárom választással, teljes munkafüzet cseréje, xlsx letöltés.
+* Nem kijelölt táblázat fülére kattintva az első kattintás csak kijelöl (a nyugalmi kép nem kattintható), a váltás a második kattintásra jön: váltson-e rögtön.
+- Képlet írásakor fülre kattintva hivatkozás a másik munkalapra.
+- Fülek húzással rendezése; nyilak sok fülnél (most kerékkel görgethető).
+- A többi résztvevő cellajelölése munkalap szerint (most minden munkalapon látszik).
++ A letöltött .xlsx megnyitása valódi Excelben, Numbersben, LibreOffice-ban.
+* A régi `.tntable` fájlok az éles szerveren elvesznek (döntés: nincs átalakító) – beolvasztás és release előtt még egyszer jelezni.
 
 # Excel-import (`server/docs/xlsx-import-plan.md`, 2026-12-18)
 - Böngészőben kipróbálni: feltöltéskor a kérdés, mindhárom választás, a csak nézhető doboz görgetése / nagyítása / munkalapváltása, „Szerkeszthető táblázat készítése”.

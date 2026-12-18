@@ -25,7 +25,8 @@ function tableDocument(rows, cols) {
     else if (c % 4 === 3) cells[key] = {v: sentence(6)};
     else cells[key] = {v: Math.round(random() * 100000) / 100};
   }
-  return {format: "thinknodes-table", version: 1, id: "tbl-perf" + rows, size: {rows, cols}, grid: true, styles: [{}], cells};
+  return {format: "thinknodes-table", version: 2, id: "tbl-perf" + rows, styles: [{}],
+    sheets: [{id: "sh-perf" + rows, name: "Munka1", size: {rows, cols}, grid: true, cells}]};
 }
 
 // Egyszerű színátmenetes PNG (zajjal, hogy ne legyen triviálisan tömöríthető/gyorsan dekódolható).
@@ -112,7 +113,7 @@ function project(name, boxes, {files = 0, tables = [], images = 0, containers = 
       file: {asset, filename, showFilename: true}, pos: {x: -520 - (i % 4) * 360, y: 1000 + Math.floor(i / 4) * 280}, w: 320, h: 210, ...(i % 3 === 0 ? {frame: true} : {})});
   }
   tables.forEach(([rows, cols, w, h], i) =>
-    addFile("table", `tabla-${i}-${rows}x${cols}.tntable`, JSON.stringify(tableDocument(rows, cols)), -500 - i * 900, -700, w, h));
+    addFile("table", `tabla-${i}-${rows}x${cols}.table`, JSON.stringify(tableDocument(rows, cols)), -500 - i * 900, -700, w, h));
   writeFileSync(join(folder, name + ".thnode"), JSON.stringify({schemaVersion: 3, revision: 1, title: name, creator: "Tester1",
     appearance, nodes, edges}, null, 1));
   writeFileSync(join(folder, ".settings.json"), JSON.stringify({guestReadable: false, owner: "Tester1", mediaFiles: media}, null, 1));

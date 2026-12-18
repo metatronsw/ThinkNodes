@@ -36,10 +36,11 @@ import {ancestors, layerOrder, overlapFraction} from "./containers.js?v=38";
 import {glowFilter, glowId, glowMargin, glowVNode} from "./glow.js?v=3";
 import {actLimit, actLog, boxLimits, fitBoxSize, frameAttributes, liveFrames, liveSlots, pageCost, validAct, validSelector} from "./web-live.js?v=6";
 import {captureFrame, forgetStoredPreviews, rasterize, selfContained} from "./web-snapshot.js?v=4";
-import {cellName, columnName, decodeTable, encodeTable, limits as tableLimits} from "./table/table-document.js";
+import {activeIndex, cellName, columnName, decodeWorkbook, encodeWorkbook, limits as tableLimits} from "./table/table-document.js";
 import {TableEditor} from "./table/table-edit.js";
+import {addSheet, deleteSheet, duplicateSheet, moveSheet, renameSheet} from "./table/table-workbook.js";
 import {borderModes, copyCells, formatKey, leastRowHeight, numberFormats, pasteCells, peerMark, renderTable, renderTableEditor, revealActive, rowHeight, tableHeight, tableToolbar, tableWidth} from "./table/table-view.js";
-import {askNewTable, askReimport, askWorkbook, createEmptyTable, createTableFromTSV, exportURL, extensionOf, importableExtensions, importableLabel, tableBoxProperties, tableFromSource, tableFromUpload, tablesFromSource, tablesFromUpload, workbookBoxProperties, workbookSheets} from "./table/table-files.js";
+import {askNewTable, askReimport, askWorkbook, createEmptyTable, createTableFromTSV, exportURL, extensionOf, importableExtensions, importableLabel, tableBoxProperties, tableFromSource, tableFromUpload, tablesFromSource, tablesFromUpload, workbookBoxProperties, workbookContent} from "./table/table-files.js";
 import {looksTabular} from "./table/table-clipboard.js";
 import {detectSeparator, parseCSVRows, writeCSVRows} from "./table/table-csv.js";
 import {colouredLimit, highlightHTML, highlightTokens, supportsHighlight, tokensHTML} from "./highlight/index.js?v=5";
@@ -5448,10 +5449,8 @@ createApp({
     function placedFile(node, nodes = board.value?.nodes ?? []) {
       if (!node?.file || isImage(node)) return null;
       const place = file => file.source ?? ownSource, name = item => fileName(item.file, isImage(item));
-      // A munkafüzet (xlsx) munkalaponként külön dobozban állhat.
-      const otherSheet = other => node.type === "xlsx" && other.type === "xlsx" && (other.file.sheet ?? 0) !== (node.file.sheet ?? 0);
       return nodes.find(other => other.file && other.id !== node.id && place(other.file) === place(node.file)
-        && (other.file.asset === node.file.asset || name(other) === name(node)) && !otherSheet(other)) ?? null;
+        && (other.file.asset === node.file.asset || name(other) === name(node))) ?? null;
     }
     function addNode(position = worldAtCenter(), properties = {}, write = true) {
       if (readOnly) return null;
@@ -5583,7 +5582,7 @@ createApp({
             const choice = await askWorkbook(blob.name);
             if (!choice) continue;
             if (!online.value) throw Error(connectionLost);
-            for (const properties of choice === "table" ? await workbookTables(blob) : await workbookViews(blob)) {
+            for (const properties of choice === "view" ? await workbookViews(blob) : await workbookTables(blob, choice === "split")) {
               const y = bottom + (belowButton || bottom !== position.y ? properties.height / 2 : 0);
               add({x: position.x, y}, properties);
               bottom = y + properties.height / 2 + 46;
@@ -5602,49 +5601,177 @@ createApp({
       if (failures.length) throw Error(failures.join("\n"));
     }
 
-    // Szerkeszthető táblázat a feltöltött munkafüzetből, munkalaponként egy. Az .xlsx csak a kérés törzsében megy át,
-    // nem tárolódik: a sikeres átalakítás után az eredetiből nem marad semmi a lapon.
-    async function workbookTables(blob) {
-      const results = await tablesFromUpload(path, csrf, blob, blob.name);
+    // Szerkeszthető táblázat a feltöltött munkafüzetből: egy doboz, minden munkalappal, vagy (`split`) munkalaponként külön
+    // doboz (docs/munkalapok-plan.md 4.). Az .xlsx csak a kérés törzsében megy át, nem tárolódik: a sikeres átalakítás után
+    // az eredetiből nem marad semmi a lapon.
+    async function workbookTables(blob, split = false) {
+      const results = split ? await tablesFromUpload(path, csrf, blob, blob.name) : [await tableFromUpload(path, csrf, blob, blob.name)];
       if (results.some(result => result.truncated)) problem.value = "A munkafüzet túl nagy volt; a korlát (1000 sor × 100 oszlop) fölötti rész kimaradt.";
       return results.map(tableBoxProperties);
     }
-    // Csak nézhető feltöltés: az .xlsx a lap mappájába kerül, munkalaponként egy `xlsx` doboz mutatja. Ha a fájl nem
+    // Csak nézhető feltöltés: az .xlsx a lap mappájába kerül, egy `xlsx` doboz mutatja (minden munkalapjával). Ha a fájl nem
     // olvasható munkafüzet, dokumentumdoboz lesz (letölthető marad).
     async function workbookViews(blob) {
       const asset = await storeAttachment(blob, path, csrf, blob.name);
-      let sheets;
-      try { sheets = await workbookSheets(assetURL(path, asset)); }
+      let book;
+      try { book = await workbookContent(assetURL(path, asset)); }
       catch (error) {
         problem.value = error.message;
         return [{type: "document", file: {asset, filename: blob.name, showFilename: true}, width: 260, height: 120}];
       }
-      return sheets.map((sheet, index) => workbookBoxProperties({asset, filename: blob.name, sheet: index, rows: sheet.rows, cols: sheet.cols}));
+      const largest = book.sheets.reduce((best, sheet) => sheet.size.rows * sheet.size.cols > best.rows * best.cols ? sheet.size : best, {rows: 1, cols: 1});
+      return [workbookBoxProperties({asset, filename: blob.name, rows: largest.rows, cols: largest.cols})];
     }
-    // A munkafüzet munkalapjainak listája a panel munkalapválasztójához (fájlváltozatonként egyszer töltődik be).
-    const workbookLists = shallowRef(new Map());
-    function workbookSheetList(node) {
-      const key = JSON.stringify([node.file.source ?? null, node.file.asset]) + "#" + (node.file.rev ?? 0);
-      if (!workbookLists.value.has(key)) {
-        workbookLists.value = new Map(workbookLists.value).set(key, null);
-        workbookSheets(fileURL(path, node.file)).then(list => { workbookLists.value = new Map(workbookLists.value).set(key, list); })
-          .catch(error => { problem.value = error.message; });
+    // Munkalapok (docs/munkalapok-plan.md): a doboz mutatott munkalapja közös, a dobozon tárolódik (`file.sheet`, a
+    // munkalap azonosítója; az elsőé nem), mindenki ugyanazt látja. Olvasó módban a váltás helyi (`localSheets`).
+    const localSheets = reactive(new Map());       // doboz → munkalap-azonosító (csak olvasó módban)
+    const sheetScrolls = new Map();                // "doboz/munkalap" → {top, left}: munkalaponként a görgetés helye
+    // A fülsor magassága (app.css .sheet-tabs; StaticBoxes.swift sheetTabsHeight).
+    const sheetTabsHeight = 26;
+    function sheetOf(node) {
+      return (readOnly ? localSheets.get(node.id) : undefined) ?? node.file?.sheet ?? null;
+    }
+    // A fülsor adatai, ha a dobozban egynél több munkalap van: {sheets, index, editing}; különben null (nincs fülsor).
+    function sheetTabs(node) {
+      if (node?.type !== "table" && !viewOnlyGrid(node)) return null;
+      const editor = tableEdit.value?.id === node.id ? tableEdit.value.editor : null;
+      if (editor) {
+        tableTick.value;
+        const book = editor.book;
+        return book && book.sheets.length > 1 ? {sheets: book.sheets, index: editor.sheetIndex, editing: true} : null;
       }
-      return workbookLists.value.get(key);
+      const book = tableWorkbook(fileTexts.value.get(fileTextKey(node)));
+      return book && book.sheets.length > 1 ? {sheets: book.sheets, index: activeIndex(book, sheetOf(node)), editing: false} : null;
     }
-    function changeWorkbookSheet(node, sheet) {
-      const current = nodeMap.value.get(node.id);
-      if (!current || held.value !== current.id || readOnly) return;
+    const tabSpace = node => sheetTabs(node) ? sheetTabsHeight : 0;
+    // A mutatott munkalap mentése a dobozra (közös); olvasó módban helyben.
+    function storeSheet(id, book, sheet) {
+      const current = nodeMap.value.get(id);
+      if (!current?.file || !sheet) return;
+      if (readOnly) { localSheets.set(id, sheet.id); return; }
+      if (held.value !== id) return;
       const file = {...current.file};
-      if (sheet > 0) file.sheet = sheet; else delete file.sheet;
-      updateItem(current, "file", file);
+      if (book && book.sheets.indexOf(sheet) > 0) file.sheet = sheet.id; else delete file.sheet;
+      if (file.sheet !== current.file.sheet) updateItem(current, "file", file);
     }
-    // Csak nézhető munkafüzetből szerkeszthető táblázat(ok) a doboz mellé (jobbra, egymás alá). A munkafüzet és a doboza marad.
+    // A görgethető elem (szerkesztéskor a szerkesztő rácsa, különben az olvasó nézet).
+    const sheetScroller = id => tableEdit.value?.id === id ? fileNote(id)?.querySelector(".tn-table-scroll") : fileNote(id);
+    // Munkalapváltás a fülsorról: a görgetés munkalaponként megmarad.
+    async function chooseSheet(node, index) {
+      const tabs = sheetTabs(node);
+      if (!tabs || index === tabs.index || !tabs.sheets[index]) return;
+      const before = sheetScroller(node.id);
+      if (before) sheetScrolls.set(node.id + "/" + tabs.sheets[tabs.index].id, {top: before.scrollTop, left: before.scrollLeft});
+      const target = tabs.sheets[index];
+      const editor = tableEdit.value?.id === node.id ? tableEdit.value.editor : null;
+      if (editor) editor.switchSheet(index);
+      else {
+        if (!readOnly && !(await selectNode(node.id))) return;
+        storeSheet(node.id, tableWorkbook(fileTexts.value.get(fileTextKey(node))), target);
+      }
+      const saved = sheetScrolls.get(node.id + "/" + target.id) ?? {top: 0, left: 0};
+      if (editor) { editor.scrollTop = saved.top; editor.scrollLeft = saved.left; }
+      await nextTick();
+      const after = sheetScroller(node.id);
+      if (after) { after.scrollTop = saved.top; after.scrollLeft = saved.left; }
+    }
+    // Munkalap-művelet (table-workbook.js) a táblázat szerkesztőjében; ha még nincs szerkesztés, előbb megnyílik.
+    // `run(book, index)`: a művelet; igazat / munkalapot ad, ha sikerült, szöveget hibánál.
+    async function sheetAction(node, run, select = null) {
+      if (readOnly || viewOnlyGrid(node)) return;
+      if (tableEdit.value?.id !== node.id) await startTableEdit(node);
+      const editor = tableEdit.value?.id === node.id ? tableEdit.value.editor : null;
+      if (!editor?.book) return;
+      const result = editor.sheetChange(book => run(book, editor.sheetIndex), select);
+      if (typeof result === "string" && result) problem.value = result;
+      else if (!result) problem.value = "A munkalap-művelet nem sikerült (legfeljebb " + tableLimits.maxSheets + " munkalap, összesen " + tableLimits.maxBookCells.toLocaleString("hu-HU") + " cella).";
+    }
+    const newTableSheet = node => sheetAction(node, (book, index) => addSheet(book, index + 1), null);
+    const copyTableSheet = node => sheetAction(node, (book, index) => duplicateSheet(book, index));
+    const removeTableSheet = async node => {
+      const tabs = sheetTabs(node);
+      if (!tabs) return;
+      if (!confirm("Törlöd a(z) „" + tabs.sheets[tabs.index].name + "” munkalapot? A rá mutató képletek helyén #REF! lesz. (Visszavonható.)")) return;
+      sheetAction(node, (book, index) => deleteSheet(book, index));
+    };
+    const moveTableSheet = (node, step) => sheetAction(node, (book, index) => moveSheet(book, index, index + step));
+    // Átnevezés a fülön (dupla kattintás vagy a helyi menü): a fül helyén beviteli mező.
+    const sheetRename = ref(null);                 // {id: doboz, index, name}
+    async function startSheetRename(node, index) {
+      if (readOnly || viewOnlyGrid(node)) return;
+      if (tableEdit.value?.id !== node.id) await startTableEdit(node);
+      const editor = tableEdit.value?.id === node.id ? tableEdit.value.editor : null;
+      if (!editor?.book?.sheets[index]) return;
+      // Egy munkalapnál nincs fülsor: a név kérdéssel.
+      if (editor.book.sheets.length < 2) {
+        const name = prompt("A munkalap neve", editor.book.sheets[0].name);
+        if (name != null) sheetAction(node, book => renameSheet(book, 0, name.trim()) || true);
+        return;
+      }
+      if (index !== editor.sheetIndex) await chooseSheet(node, index);
+      sheetRename.value = {id: node.id, index, name: editor.book.sheets[index].name};
+    }
+    function finishSheetRename(save) {
+      const open = sheetRename.value;
+      sheetRename.value = null;
+      if (!open || !save) return;
+      const name = open.name.trim(), node = nodeMap.value.get(open.id);
+      if (node) sheetAction(node, book => renameSheet(book, open.index, name) || true);
+    }
+    function openSheetMenu(node, index, event) {
+      if (readOnly || viewOnlyGrid(node)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      chooseSheet(node, index);
+      menu.value = {kind: "sheet", id: node.id, x: event.clientX, y: event.clientY};
+    }
+    function sheetMenu(open) {
+      tableTick.value;
+      const node = nodeMap.value.get(open.id), tabs = node && sheetTabs(node);
+      if (!tabs) return null;
+      const done = action => () => { menu.value = null; action(); };
+      return toolsFrame(open, {label: "Munkalap: " + tabs.sheets[tabs.index].name, main: menuRows([
+        iconButton("Átnevezés", done(() => startSheetRename(node, tabs.index)), {symbol: "edit"}),
+        iconButton("Másolat", done(() => copyTableSheet(node)), {symbol: "copy"}),
+        iconButton("Áthelyezés balra", done(() => moveTableSheet(node, -1)), {symbol: "left", disabled: tabs.index === 0}),
+        iconButton("Áthelyezés jobbra", done(() => moveTableSheet(node, 1)), {symbol: "right", disabled: tabs.index === tabs.sheets.length - 1}),
+        iconButton("Új munkalap", done(() => newTableSheet(node)), {symbol: "plus", disabled: tabs.sheets.length >= tableLimits.maxSheets}),
+        iconButton("Törlés", done(() => removeTableSheet(node)), {symbol: "trash", class: "danger"}),
+      ])});
+    }
+    // A fülsor a doboz alján (egy munkalapnál nincs). Szerkeszthető táblázatnál a végén „+”; a fül dupla kattintásra
+    // átnevezhető, jobb kattintásra helyi menüt nyit. A csak nézhető munkafüzetnél csak váltani lehet.
+    function renderSheetTabs(node) {
+      const tabs = sheetTabs(node);
+      if (!tabs) return null;
+      const editable = !readOnly && !viewOnlyGrid(node), renaming = sheetRename.value?.id === node.id ? sheetRename.value : null;
+      const stop = event => { if (!event.altKey && !event.ctrlKey) event.stopPropagation(); };
+      return h("div", {key: "sheet-tabs", class: "sheet-tabs", role: "tablist", "aria-label": "Munkalapok", style: {height: sheetTabsHeight + "px"},
+        onPointerdown: stop, onMousedown: stop, onDblclick: event => event.stopPropagation(),
+        onWheel: event => { const el = event.currentTarget; if (el.scrollWidth > el.clientWidth) { el.scrollLeft += event.deltaY + event.deltaX; event.preventDefault(); event.stopPropagation(); } }}, [
+        ...tabs.sheets.map((sheet, index) => renaming?.index === index
+          ? h("input", {key: "rename", class: "sheet-tab-input", value: renaming.name, maxlength: tableLimits.maxSheetName, "aria-label": "Munkalap neve",
+            onInput: event => { renaming.name = event.target.value; },
+            onKeydown: event => { event.stopPropagation(); if (event.key === "Enter") finishSheetRename(true); else if (event.key === "Escape") finishSheetRename(false); },
+            onBlur: () => finishSheetRename(true),
+            onVnodeMounted: ({el}) => { el.focus(); el.select(); }})
+          : h("button", {key: sheet.id, type: "button", role: "tab", class: ["sheet-tab", {active: index === tabs.index}], "aria-selected": String(index === tabs.index),
+            title: sheet.name, onClick: () => chooseSheet(node, index),
+            onDblclick: editable ? event => { event.stopPropagation(); startSheetRename(node, index); } : undefined,
+            onContextmenu: editable ? event => openSheetMenu(node, index, event) : undefined}, sheet.name)),
+        editable && tabs.sheets.length < tableLimits.maxSheets ? h("button", {key: "add", type: "button", class: "sheet-tab-add", title: "Új munkalap", "aria-label": "Új munkalap",
+          onClick: () => newTableSheet(node)}, [icon("plus")]) : null,
+      ]);
+    }
+    // Csak nézhető munkafüzetből szerkeszthető táblázat a doboz mellé (jobbra). A munkafüzet és a doboza marad.
     async function convertWorkbook(node) {
       if (!online.value || readOnly) return;
-      const own = node.file.source == null;
-      const results = own ? await tablesFromSource(path, csrf, node.file.asset)
-        : await tablesFromUpload(path, csrf, await (await checked(await fetch(fileURL(path, node.file)))).blob(), node.file.filename ?? node.file.asset);
+      const choice = await askWorkbook(node.file.filename ?? node.file.asset, {view: false});
+      if (!choice || !online.value) return;
+      const own = node.file.source == null, split = choice === "split";
+      const blob = own ? null : await (await checked(await fetch(fileURL(path, node.file)))).blob(), name = node.file.filename ?? node.file.asset;
+      const results = [own ? await (split ? tablesFromSource : tableFromSource)(path, csrf, node.file.asset)
+        : await (split ? tablesFromUpload : tableFromUpload)(path, csrf, blob, name)].flat();
       if (results.some(result => result.truncated)) problem.value = "A munkafüzet túl nagy volt; a korlát (1000 sor × 100 oszlop) fölötti rész kimaradt.";
       const current = nodeMap.value.get(node.id) ?? node, placed = [];
       let top = current.position.y - current.height / 2;
@@ -8824,8 +8951,8 @@ createApp({
     // Kulcs: asset + változásszámláló; mentés után a `file.rev` nő, a többi kliens ebből tölti újra.
     const fileTexts = shallowRef(new Map());
     const fileSaveState = ref(new Map());
-    // A csak nézhető Excel-doboz kulcsa a munkalappal bővül: a szöveg a munkalap táblázat-JSON-ja (a szerver alakítja át).
-    const fileTextKey = (node, rev = node.file.rev ?? 0) => JSON.stringify(node.type === "xlsx" ? [node.file.source ?? null, node.file.asset, node.file.sheet ?? 0]
+    // A csak nézhető Excel-doboz szövege a munkafüzet `.table`-JSON-ja (a szerver alakítja át: `table=1`).
+    const fileTextKey = (node, rev = node.file.rev ?? 0) => JSON.stringify(node.type === "xlsx" ? [node.file.source ?? null, node.file.asset, 1]
       : [node.file.source ?? null, node.file.asset]) + "#" + rev;
     const pendingFileSaves = new Map();
     // Egy lapon több doboz is mutathat ugyanarra a fájlra (klón, a táblázat grafikonja). A számláló dobozonként tárolódik,
@@ -8837,11 +8964,11 @@ createApp({
     // kívül változik meg (pl. betöltéskor a munkalap frissítésekor), a hiányzó változat így is betöltődik (BUGS.md).
     async function loadFileText(key) {
       if (fileTexts.value.has(key)) return;
-      const [source, asset, sheet] = JSON.parse(key.slice(0, key.lastIndexOf("#")));
+      const [source, asset, workbook] = JSON.parse(key.slice(0, key.lastIndexOf("#")));
       fileTexts.value = new Map(fileTexts.value).set(key, null);
       try {
         const url = fileURL(path, {source: source ?? undefined, asset});
-        const text = await (await checked(await fetch(sheet == null ? url : url + (url.includes("?") ? "&" : "?") + "table=" + sheet))).text();
+        const text = await (await checked(await fetch(workbook == null ? url : url + (url.includes("?") ? "&" : "?") + "table=1"))).text();
         fileTexts.value = new Map(fileTexts.value).set(key, text);
         // A szövegre váró struktúra-szinkron (structureText) most futhat le.
         if (awaitedStructureTexts.delete(key)) scheduleStructureSync();
@@ -9982,21 +10109,32 @@ createApp({
     const parsedTables = new Map();
     let revealedCell = null;
 
-    // Önálló táblázat (.tntable). Fájlból (CSV, később xls) csak import készül, a fájllal nincs kapcsolat (docs/EXCEL.md).
-    function tableDocument(text) {
+    // Önálló táblázat (.table munkafüzet, docs/munkalapok-plan.md). Fájlból (CSV, XLSX) csak import készül, a fájllal nincs
+    // kapcsolat (docs/EXCEL.md). A beolvasott munkafüzet a szövege szerint gyorsítótárban marad (csak olvasásra).
+    function tableWorkbook(text) {
       if (text == null) return null;
       if (parsedTables.has(text)) return parsedTables.get(text);
-      let doc;
-      try { doc = decodeTable(text); } catch { doc = null; }
+      let book;
+      try { book = decodeWorkbook(text); } catch { book = null; }
       if (parsedTables.size > 50) parsedTables.clear();
-      parsedTables.set(text, doc);
-      return doc;
+      parsedTables.set(text, book);
+      return book;
+    }
+    // A munkafüzet `sheet` azonosítójú munkalapja (ismeretlennél az első), csak olvasásra.
+    function tableDocument(text, sheet = null) {
+      const book = tableWorkbook(text);
+      return book ? book.sheets[activeIndex(book, sheet)] : null;
+    }
+    // Módosításhoz: a munkafüzet saját, friss példányának munkalapja (a gyorsítótárbeli közös, nem módosítható).
+    function editableTable(text, sheet = null) {
+      try { const book = decodeWorkbook(text); return book.sheets[activeIndex(book, sheet)]; } catch { return null; }
     }
 
-    const tableOf = node => tableEdit.value?.id === node.id ? tableEdit.value.editor.doc : tableDocument(fileTexts.value.get(fileTextKey(node)));
+    const tableOf = node => tableEdit.value?.id === node.id ? tableEdit.value.editor.doc
+      : tableDocument(fileTexts.value.get(fileTextKey(node)), sheetOf(node));
     const isGrid = node => node?.type === "table" || node?.type === "csv" || node?.type === "xlsx";
     // Csak nézhető táblázat: feltöltött Excel-munkafüzet (`xlsx` típus, docs/xlsx-import-plan.md). Görgethető, nagyítható,
-    // a cellái nem szerkeszthetők; a tartalmát a szerver adja táblázat-JSON-ként (loadFileText `&table=`).
+    // a cellái nem szerkeszthetők; a tartalmát a szerver adja `.table`-JSON-ként (loadFileText `table=1`).
     const viewOnlyGrid = node => node?.type === "xlsx";
 
     // Önálló CSV a vásznon: a cellái közvetlenül szerkeszthetők (kijelölés, törlés, átírás), formázás és képletek nélkül.
@@ -10068,7 +10206,7 @@ createApp({
       const current = nodeMap.value.get(node.id);
       if (current?.file && isCommonFile(current.file)) { problem.value = "A közös könyvtár fájlja csak olvasható."; return; }
       const text = current && fileTexts.value.get(fileTextKey(current));
-      let doc, encode = encodeTable;
+      let doc, encode = encodeWorkbook;
       const plain = current?.type === "csv";
       if (plain) {
         if (text == null) { problem.value = "A fájl még nem töltődött be."; return; }
@@ -10077,14 +10215,18 @@ createApp({
         doc = source.doc;
         encode = next => csvText(next, source);
       } else {
-        const stored = current && tableDocument(text);
-        if (!stored) { problem.value = "A táblázat még nem töltődött be, vagy hibás."; return; }
-        doc = structuredClone(stored);
+        doc = current && text != null ? editableTable(text, sheetOf(current)) : null;
+        if (!doc) { problem.value = "A táblázat még nem töltődött be, vagy hibás."; return; }
       }
       const editor = new TableEditor(doc, {plain, onChange: next => {
         const target = nodeMap.value.get(node.id);
         if (target?.file && held.value === node.id) editFileText(target, encode(next), 250);
         followTable(node.id);
+      }, onSheet: next => {
+        storeSheet(node.id, next.book, next);
+        // Munkalapváltáskor a doboz mérete marad (docs/munkalapok-plan.md 5.): followTable csak a fülsor megjelenését /
+        // eltűnését követi.
+        if (tableEdit.value?.id === node.id) tableEdit.value.switched = true;
       }});
       editor.touch = () => { editor.version++; tableTick.value++; };
       const note = fileNote(node.id);
@@ -10106,7 +10248,7 @@ createApp({
       // „Tartalom a dobozhoz”: a szerkesztés alatt a megnyitáskori nagyítás marad, a doboz a táblával nő / zsugorodik
       // (followTable; docs/tablazat-illesztes-plan.md, 2026-12-18).
       const fitScale = fitted ? tableFitZoom(current, doc) : null;
-      tableEdit.value = {id: node.id, editor, fitScale, size: {width: tableWidth(doc) + 1, height: tableHeight(doc, Infinity, current.fontSize ?? 13) + 1}};
+      tableEdit.value = {id: node.id, editor, fitScale, tabs: tabSpace(current), size: {width: tableWidth(doc) + 1, height: tableHeight(doc, Infinity, current.fontSize ?? 13) + 1 + tabSpace(current)}};
     }
 
     // Szerkesztés közben a doboz a táblázatot követi (2026-12-18): a doboz a táblázat mérete, vagy kisebb és görgethető –
@@ -10116,8 +10258,28 @@ createApp({
     function followTable(id) {
       const active = tableEdit.value, current = nodeMap.value.get(id);
       if (!active || active.id !== id || !current || held.value !== id) return;
+      const tabs = tabSpace(current), tabDelta = tabs - (active.tabs ?? tabs);
+      active.tabs = tabs;
+      if (active.switched) {
+        // Másik munkalap: a doboz marad (a kisebb munkalap mellett üres hely, a nagyobb görgethető); csak a fülsor helye
+        // jön hozzá / megy el. Illesztett táblázatnál a nagyítás az új munkalaphoz igazodik.
+        active.switched = false;
+        const doc = active.editor.doc;
+        active.size = {width: tableWidth(doc) + 1, height: tableHeight(doc, Infinity, current.fontSize ?? 13) + 1 + tabs};
+        if (fittedTable(current)) {
+          const size = fitTableSize(current);
+          if (size) { gridSeen.set(current.id, size.width + "x" + size.height); active.fitScale = Math.min(current.width / size.width, (current.height + tabDelta) / size.height); }
+        }
+        if (tabDelta) {
+          const height = Math.max(boxLimits.height, Math.min(boxLimits.side, current.height + tabDelta));
+          current.position = clampPoint({x: current.position.x, y: current.position.y + (height - current.height) / 2});
+          current.height = height;
+          modified();
+        }
+        return;
+      }
       if (fittedTable(current)) { followFitted(active, current); return; }
-      const doc = active.editor.doc, size = {width: tableWidth(doc) + 1, height: tableHeight(doc, Infinity, current.fontSize ?? 13) + 1};
+      const doc = active.editor.doc, size = {width: tableWidth(doc) + 1, height: tableHeight(doc, Infinity, current.fontSize ?? 13) + 1 + tabSpace(current)};
       const before = active.size ?? size, bar = ownScroll ? 11 : 0;
       active.size = size;
       const {width: w, height: h} = current;
@@ -10200,6 +10362,17 @@ createApp({
       if (key !== revealedCell) { revealedCell = key; revealActive(mount, editor); }
     }));
 
+    // Táblázat letöltése: CSV (a mutatott munkalap) vagy xlsx (a teljes munkafüzet, TableExportXLSX). Szerkesztés közben
+    // előbb a még el nem mentett módosítás megy ki (a letöltés a szerver példányából készül).
+    async function downloadTable(node, format) {
+      if (tableEdit.value?.id === node.id) tableEdit.value.editor.commitDraft();
+      if (pendingFileSaves.has(node.id)) await saveFileText(node.id);
+      const link = document.createElement("a");
+      link.href = exportURL(fileSheet(path, node.file), node.file.asset, format, sheetOf(node));
+      link.download = "";
+      document.body.append(link); link.click(); link.remove();
+    }
+
     // Panelről végzett módosítás (név, fejlécsor, rács).
     function modifyTable(node, update) {
       if (tableEdit.value?.id === node.id) {
@@ -10209,11 +10382,11 @@ createApp({
         editor.changed([]);
         return;
       }
-      const doc = tableDocument(fileTexts.value.get(fileTextKey(node)));
-      if (!doc || held.value !== node.id) return;
-      const next = structuredClone(doc);
+      const text = fileTexts.value.get(fileTextKey(node));
+      const next = text == null || held.value !== node.id ? null : editableTable(text, sheetOf(node));
+      if (!next) return;
       update(next);
-      editFileText(node, encodeTable(next));
+      editFileText(node, encodeWorkbook(next));
     }
 
     // Fájl választása a projektből: saját lapon a melléklet tartalmából, máshonnan letöltve készül a független táblázat.
@@ -10222,14 +10395,20 @@ createApp({
       const choice = await browseFiles({mode: "pick", extensions: [...importableExtensions]});
       if (!choice || choice.kind !== "file") return null;
       if (!importableExtensions.has(extensionOf(choice.name))) throw Error("Ebből a fájltípusból még nem készíthető táblázat (" + importableLabel + ").");
-      // Új táblázatnál a munkafüzet minden munkalapja (lista); újraimportálásnál az első.
-      const all = !target && extensionOf(choice.name) === "xlsx";
+      // Új táblázatnál a munkafüzet minden munkalapja: egy doboz fülekkel, vagy (kérésre) munkalaponként külön doboz;
+      // újraimportálásnál a `target` szerint (a mutatott munkalap, vagy az egész munkafüzet).
+      let split = false;
+      if (!target && extensionOf(choice.name) === "xlsx") {
+        const how = await askWorkbook(choice.name, {view: false});
+        if (!how) return null;
+        split = how === "split";
+      }
       const own = folder.split("/").slice(1).map(decodeURIComponent).join("/");
-      if (!choice.common && choice.source === own) return all ? tablesFromSource(path, csrf, choice.asset ?? choice.name) : tableFromSource(path, csrf, choice.asset ?? choice.name, target);
+      if (!choice.common && choice.source === own) return split ? tablesFromSource(path, csrf, choice.asset ?? choice.name) : tableFromSource(path, csrf, choice.asset ?? choice.name, target);
       const sheet = choice.common ? "" : [choice.project, ...(choice.source ? choice.source.split("/").map(encodeURIComponent) : [])].join("/");
       const url = choice.common ? fileURL("", {source: choice.source, asset: choice.asset ?? choice.name}) : assetURL(sheet, choice.asset ?? choice.name);
       const blob = await (await checked(await fetch(url))).blob();
-      return all ? tablesFromUpload(path, csrf, blob, choice.name) : tableFromUpload(path, csrf, blob, choice.name, target);
+      return split ? tablesFromUpload(path, csrf, blob, choice.name) : tableFromUpload(path, csrf, blob, choice.name, target);
     }
 
     // Tartalom cseréje fájlból (docs/EXCEL.md 7. fejezet): részleges (adatcsere, a formázás marad) vagy teljes csere.
@@ -10239,7 +10418,7 @@ createApp({
       if (!choice || !online.value) return;
       if (!(await selectNode(node.id))) return;
       stopTableEdit();
-      const target = {into: node.file.asset, mode: choice.mode};
+      const target = {into: node.file.asset, sheet: node.file.sheet, mode: choice.mode, scope: choice.scope};
       let result;
       if (choice.source === "upload") {
         if (!importableExtensions.has(extensionOf(choice.file.name))) throw Error("Most " + importableLabel + " fájlból lehet importálni.");
@@ -10260,8 +10439,10 @@ createApp({
       if (choice.mode === "empty") result = await createEmptyTable(path, csrf, choice.rows, choice.cols);
       else if (choice.mode === "upload") {
         if (!importableExtensions.has(extensionOf(choice.file.name))) throw Error("Ebből a fájltípusból még nem készíthető táblázat (" + importableLabel + ").");
-        result = extensionOf(choice.file.name) === "xlsx" ? await tablesFromUpload(path, csrf, choice.file, choice.file.name)
-          : await tableFromUpload(path, csrf, choice.file, choice.file.name);
+        // Excel-munkafüzetből: egy doboz fülekkel, vagy munkalaponként külön doboz.
+        const split = extensionOf(choice.file.name) === "xlsx" ? await askWorkbook(choice.file.name, {view: false}) : "table";
+        if (!split) return;
+        result = split === "split" ? await tablesFromUpload(path, csrf, choice.file, choice.file.name) : await tableFromUpload(path, csrf, choice.file, choice.file.name);
       } else {
         result = await tableFromProject();
         if (!result) return;
@@ -10294,7 +10475,7 @@ createApp({
       if (doc) {
         // Olvasó nézetben a kirajzolt tábla mérete (nagy betűnél a sor a szöveghez nő, a becslés néhány képponttal eltérhet).
         const drawn = editing ? null : fileNote(node.id)?.querySelector("table.tn-table");
-        const height = drawn?.offsetHeight || tableHeight(doc, Infinity, node.fontSize ?? 13) + 1;
+        const height = (drawn?.offsetHeight || tableHeight(doc, Infinity, node.fontSize ?? 13) + 1) + tabSpace(node);
         return {width: drawn?.offsetWidth || tableWidth(doc) + 1, height};
       }
       const table = fileNote(node.id)?.querySelector("table.node-csv");
@@ -10373,8 +10554,10 @@ createApp({
       if (!board.value || !online.value) return;
       finishField();
       const width = 380, height = 260;
+      // Munkafüzetből a táblázat éppen mutatott munkalapja (utána a grafikon ezen marad).
+      const tabs = sheetTabs(table), sheet = tabs ? tabs.sheets[tabs.index].id : undefined;
       const node = {...makeNode({x: table.position.x + table.width / 2 + width / 2 + 80, y: table.position.y}, "chart"),
-        width, height, chart: {kind}};
+        width, height, chart: sheet ? {kind, sheet} : {kind}};
       board.value.nodes.push(node);
       board.value.edges.push({id: id(), source: table.id, target: {node: node.id}, type: "straight", appearance: "plain", labelInLine: true});
       modified();
@@ -10733,11 +10916,13 @@ createApp({
     function fitTableSize(node) {
       const editing = tableEdit.value?.id === node.id, doc = editing ? tableEdit.value.editor.doc : fitDocument(node);
       if (!doc) return null;
-      const width = tableWidth(doc) + 1, height = tableHeight(doc, Infinity, node.fontSize ?? 13) + 1, estimate = width + "x" + height;
+      // A fülsor (több munkalapnál) a táblával együtt nagyítódik: a doboz = (tábla + fülsor) × nagyítás.
+      const tabs = tabSpace(node);
+      const width = tableWidth(doc) + 1, height = tableHeight(doc, Infinity, node.fontSize ?? 13) + 1 + tabs, estimate = width + "x" + height;
       const known = fitMeasured.get(node.id);
       if (known && (!editing || known.estimate === estimate)) return known;
       const reader = !editing ? fileNote(node.id)?.querySelector("table.tn-table") : null;
-      if (reader?.offsetWidth) return {width: reader.offsetWidth, height: reader.offsetHeight};
+      if (reader?.offsetWidth) return {width: reader.offsetWidth, height: reader.offsetHeight + tabs};
       return {width, height};
     }
     // A táblázat magától zsugorodik (döntés: 2026-12-08): ha a kirajzolt tábla mérete megváltozik (sor / oszlop törlése,
@@ -10749,9 +10934,16 @@ createApp({
     // A dobozt fogó szerkesztőnél a táblázatnál nagyobb doboz (régi mentés, más betűméret, beolvasott oszlopszélességek) a
     // táblázathoz zsugorodik akkor is, ha a tábla nem változott: a doboz és a rács között nem maradhat hézag (2026-12-18).
     // A nagy CSV (`key` megadva) csak valódi változásra igazodik: ott a mért méret a kirajzolt sorokból pontosodik.
+    const gridSheet = new Map();                   // doboz → a legutóbb mért munkalap (munkafüzetnél)
     function followGrid(id, size, fitted = false, key = null) {
       const before = gridSeen.get(id);
       gridSeen.set(id, key ?? size.width + "x" + size.height);
+      // Munkalapváltás után a doboz mérete marad (docs/munkalapok-plan.md 5.): az új munkalap mérete csak a kiindulás.
+      const node = nodeMap.value.get(id), sheet = node && (node.type === "table" || viewOnlyGrid(node)) ? sheetOf(node) ?? "" : null;
+      if (sheet != null && gridSheet.has(id) && gridSheet.get(id) !== sheet) { gridSheet.set(id, sheet); return; }
+      if (sheet != null) gridSheet.set(id, sheet);
+      // Több munkalapnál a doboz csak a munkalap valódi változására igazodik: a kisebb munkalap mellett maradhat hely.
+      if (sheet != null && tabSpace(node) && before === gridSeen.get(id)) return;
       if (readOnly || held.value !== id || occupied(id)) return;
       if (key != null && (before === undefined || before === key)) return;
       queueMicrotask(() => {
@@ -10780,8 +10972,9 @@ createApp({
     function measureFit(node, element) {
       const doc = tableEdit.value?.id === node.id ? null : fitDocument(node), table = doc && element.querySelector("table.tn-table");
       if (!table?.offsetWidth) return;
-      const estimate = (tableWidth(doc) + 1) + "x" + (tableHeight(doc, Infinity, node.fontSize ?? 13) + 1);
-      const next = {width: table.offsetWidth, height: table.offsetHeight, estimate}, known = fitMeasured.get(node.id);
+      const tabs = tabSpace(node);
+      const estimate = (tableWidth(doc) + 1) + "x" + (tableHeight(doc, Infinity, node.fontSize ?? 13) + 1 + tabs);
+      const next = {width: table.offsetWidth, height: table.offsetHeight + tabs, estimate}, known = fitMeasured.get(node.id);
       if (!known || known.width !== next.width || known.height !== next.height || known.estimate !== estimate) fitMeasured.set(node.id, next);
       followGrid(node.id, next, true);
     }
@@ -11013,13 +11206,14 @@ createApp({
     }
     const chartRowCache = new Map();
     // undefined: még töltődik; null: a fájl nem olvasható.
-    function chartRows(source) {
+    // `sheet`: a grafikon munkalapja (chart.sheet; nincs: az első) – nem a táblázat dobozán éppen mutatott munkalap.
+    function chartRows(source, sheet = null) {
       const text = chartText(source), module = chartModule.value;
       if (text == null || !module) return undefined;
-      const cached = chartRowCache.get(source.id);
+      const key = source.id + "/" + (sheet ?? ""), cached = chartRowCache.get(key);
       if (cached?.text === text) return cached.rows;
-      const rows = module.fileRows(source.type, text, source.file.filename ?? source.file.asset);
-      chartRowCache.set(source.id, {text, rows});
+      const rows = module.fileRows(source.type, text, source.file.filename ?? source.file.asset, sheet);
+      chartRowCache.set(key, {text, rows});
       return rows;
     }
     const chartViews = new Map();
@@ -11028,7 +11222,7 @@ createApp({
       if (!source) return h("div", {class: "node-chart"}, [h("p", {class: "muted"}, "Köss be egy táblázatot.")]);
       const module = chartModule.value;
       if (!module) loadChartModule();
-      const rows = chartRows(source);
+      const rows = chartRows(source, node.chart?.sheet ?? null);
       let html = '<p class="muted">…</p>';
       if (rows !== undefined) {
         // A rajz mérete a doboz tartalomterülete (.node-file: 8 px belső margó); a megtekintő a kirajzolt elemet méri.
@@ -11579,7 +11773,7 @@ createApp({
           onScroll: element => { trackScroll(node, element); shareScroll(node, element); }});
       }
       if (node.type === "table" || viewOnlyGrid(node)) {
-        const doc = tableDocument(text);
+        const doc = tableDocument(text, sheetOf(node));
         if (!doc) return h("p", {class: "muted"}, viewOnlyGrid(node) ? "A munkafüzet nem olvasható." : "A táblázat nem olvasható.");
         // Minden sor, mint a szerkesztőben (2026-12-18; korábban az első 200 és „… további N sor”, szerkesztésbe lépve
         // a kép megváltozott); sok sornál csak a látható sorok és ráhagyás (renderGridWindow).
@@ -11766,8 +11960,11 @@ createApp({
           h("small", {"data-audio-status": "", role: "status"}),
         ]);
       } else if (root === "text" && !fittedTable(node) && restingBox(node)) {
+        // A nyugalmi kép a fülsort is tartalmazza (StaticBoxes.swift).
         content = restImage(node);
       } else if (root === "text") {
+        // Munkafüzet: a fülsor a doboz alján, a rács alatt (illesztett táblázatnál a skálázott rétegben, renderTableFit).
+        const tabs = isGrid(node) && !fittedTable(node) ? renderSheetTabs(node) : null;
         handoverTick.value;
         // Ugyanaz a képelem (`key: "rest"`) marad: a Vue áthelyezi, nem kell újra betölteni és dekódolni.
         const handover = restHandover.has(node.id) ? h("img", {key: "rest", class: "node-rest-handover", alt: "", draggable: false,
@@ -11782,7 +11979,7 @@ createApp({
         // A sáv elemeit az own-scroll.js teszi bele; megfogva görget, és a dobozt is kijelöli.
         const bars = ownScroll ? h("div", {key: "bars", class: "note-bars", onPointerdown: e => {
           if (e.button === 0 && !e.ctrlKey && !e.altKey) restBarDrag(e, node, e.target.classList.contains("x") ? "x" : "y"); }}) : null;
-        content = [content, bars, handover];
+        content = [content, tabs, bars, handover];
       } else {
         const ext = (file.filename ?? file.asset).split(".").pop().toUpperCase();
         content = h("div", {class: "node-document"}, [
@@ -11848,7 +12045,8 @@ createApp({
               onVnodeMounted: ({el}) => measureFit(node, el), onVnodeUpdated: ({el}) => measureFit(node, el)}, [editing
               ? renderTableEditor(h, tableEdit.value.editor, {onExit: stopTableEdit, focusGrid: tableFocus.value, fontSize: node.fontSize ?? 13, fitted: true, grow: (axis, phase) => growTable(node, axis, phase),
                 contextMenu: event => openCellMenu(node, event)})
-              : cachedGrid(node.id + "/fit", doc, peerCells.get(node.id), marks => renderTable(h, doc, {marks, maxRows: doc.size.rows, fontSize: node.fontSize ?? 13}), node.fontSize ?? 13)]),
+              : cachedGrid(node.id + "/fit", doc, peerCells.get(node.id), marks => renderTable(h, doc, {marks, maxRows: doc.size.rows, fontSize: node.fontSize ?? 13}), node.fontSize ?? 13),
+              renderSheetTabs(node)]),
           ]),
         ]),
       ]);
@@ -12613,7 +12811,7 @@ createApp({
         element.toggleAttribute("data-fits", width <= element.offsetWidth && height <= element.offsetHeight);
         const large = table?.classList.contains("virtual") ? csvParsed.get(node.id) : null;
         if (Number.isFinite(width) && Number.isFinite(height))
-          followGrid(node.id, {width, height}, false, large ? large.rows.length + " sor, " + large.columns?.lefts.at(-1) + " px" : undefined);
+          followGrid(node.id, {width, height: height + tabSpace(node)}, false, large ? large.rows.length + " sor, " + large.columns?.lefts.at(-1) + " px" : undefined);
       }
     }
     function contentRect(node, anchor) {
@@ -15305,6 +15503,9 @@ createApp({
           iconButton("Oszlop beszúrása elé", run(() => edit.insertCols(true), true), {symbol: "col-left"}),
           iconButton("Oszlop beszúrása mögé", run(() => edit.insertCols(false), true), {symbol: "col-right"}),
           iconButton("Oszlop törlése", run(() => edit.deleteCols(), true), {symbol: "col-delete"})],
+        // Munkalapok (docs/munkalapok-plan.md): egy munkalapnál nincs fülsor, az új munkalap innen (vagy a „/” keresőből) jön.
+        plain || !edit.book ? null : [
+          iconButton("Új munkalap", () => { menu.value = null; newTableSheet(nodeMap.value.get(open.id)); }, {symbol: "plus", disabled: edit.book.sheets.length >= tableLimits.maxSheets})],
       ].filter(Boolean);
       return toolsFrame(open, {main: rows.flatMap(menuRows), label: "Cellák",
         opposite: [[iconButton("Szerkesztés vége (Esc)", () => { menu.value = null; stopTableEdit(); }, {symbol: "check"})]]});
@@ -15314,12 +15515,14 @@ createApp({
       const open = menu.value;
       if (!open) return null;
       if (open.kind === "cells") return cellMenu(open);
+      if (open.kind === "sheet") return sheetMenu(open);
       const node = nodeMap.value.get(open.id);
       const edge = board.value?.edges.find(item => item.id === open.id);
       const type = open.kind;
       const entries = type === "node" && node ? [
         button("Ping", () => ping({node: node.id}), {symbol: "center", disabled: !online.value}),
         isGrid(node) && !viewOnlyGrid(node) ? button("Cellák szerkesztése", () => { menu.value = null; startTableEdit(node); }, {symbol: "table-grid", disabled: !!occupied(node.id)}) : null,
+        node.type === "table" ? button("Új munkalap", () => { menu.value = null; newTableSheet(node); }, {symbol: "plus", disabled: !!occupied(node.id) || !online.value}) : null,
         viewOnlyGrid(node) ? button("Szerkeszthető táblázat készítése", () => { menu.value = null; transfer(() => convertWorkbook(node)); }, {symbol: "table-grid", disabled: !online.value}) : null,
         isGrid(node) ? button("Grafikon létrehozása", () => { menu.value = null; addChartBox(node); }, {symbol: "chart", disabled: !online.value}) : null,
         isBox(node) ? button("Név szerkesztése", () => { menu.value = null; startNameEdit(node); }, {symbol: "title-outside", disabled: !!occupied(node.id)}) : null,
@@ -16254,6 +16457,17 @@ createApp({
         if (!single || !isGrid(single)) { need("Egy táblázatot jelölj ki"); return; }
         if (name === "cellák") startTableEdit(single); else addChartBox(single, value ?? "bar");
         return;
+      case "táblázatlap": {
+        if (single?.type !== "table") { need("Egy táblázatot jelölj ki"); return; }
+        const tabs = sheetTabs(single);
+        if (value === "add") newTableSheet(single);
+        else if (value === "duplicate") copyTableSheet(single);
+        else if (value === "rename") startSheetRename(single, tabs?.index ?? 0);
+        else if (!tabs) tell("A táblázatnak egy munkalapja van.");
+        else if (value === "delete") removeTableSheet(single);
+        else moveTableSheet(single, value === "left" ? -1 : 1);
+        return;
+      }
       case "konténer":
         if (!single || !isStructureFileNode(single)) { need("Egy .json vagy .yaml fájldobozt jelölj ki"); return; }
         if (value === "schema" && !isSchemaFile(single)) { tell("A fájl nem JSON Schema."); return; }
@@ -16655,12 +16869,7 @@ createApp({
 
       // Csak nézhető Excel-munkafüzet (xlsx): munkalapválasztó, betűméret, illesztés; szerkesztéshez táblázat készül belőle.
       if (single && viewOnlyGrid(single)) {
-        const sheets = workbookSheetList(single), current = single.file.sheet ?? 0;
         panels.push(group("Excel-munkafüzet", [
-          sheets && sheets.length > 1 ? propertyTools(tool("workbook-sheet", fieldButton("Munkalap: " + (sheets[current]?.name ?? current + 1), {symbol: "table-grid"}, [
-            h("select", {class: "input", "aria-label": "Munkalap", value: current,
-              onChange: event => changeWorkbookSheet(single, Number(event.target.value))},
-              sheets.map((sheet, index) => h("option", {value: index}, sheet.name || "Munkalap " + (index + 1))))]))) : null,
           propertyTools(
             tool("font-size", fieldButton("Betűméret", {value: single.fontSize ?? 13},
               [fontSizeInput(single.fontSize ?? 13, v => change("fontSize", v))])),
@@ -16698,11 +16907,10 @@ createApp({
           propertyTools(button("Grafikon létrehozása", () => addChartBox(single), {symbol: "chart", disabled: !online.value})),
           propertyTools(
             button("Tartalom cseréje fájlból…", () => transfer(() => reimportTable(single)), {symbol: "restore", disabled: !online.value || !!occupied(single.id)}),
-            tool("table-csv", button("", () => {
-              const link = document.createElement("a");
-              link.href = exportURL(fileSheet(path, single.file), single.file.asset, "csv"); link.download = "";
-              document.body.append(link); link.click(); link.remove();
-            }, {class: "button option-icon", symbol: "download", ...controlName("Letöltés CSV-ként")})),
+            tool("table-csv", button("", () => downloadTable(single, "csv"), {class: "button option-icon", symbol: "download",
+              ...controlName(sheetTabs(single) ? "A mutatott munkalap letöltése CSV-ként" : "Letöltés CSV-ként")})),
+            tool("table-xlsx", button("", () => downloadTable(single, "xlsx"), {class: "button option-icon", symbol: "package",
+              ...controlName("Letöltés Excel-munkafüzetként (.xlsx, minden munkalappal)")})),
             h("small", {class: "muted", role: "status"}, fileSaveState.value.get(single.id) ?? ""),
           ),
         ]));
@@ -16751,8 +16959,11 @@ createApp({
         const chart = single.chart ?? {kind: "bar"}, module = chartModule.value;
         if (!module) loadChartModule();
         const source = chartSource(single);
-        const rows = source ? chartRows(source) : undefined;
+        const rows = source ? chartRows(source, chart.sheet ?? null) : undefined;
         const data = rows && module ? module.chartData(rows, chart) : null;
+        // Munkafüzet: a grafikon munkalapja (a táblázat szövegéből; egy munkalapnál nincs választó).
+        const sourceBook = source && (source.type === "table" || viewOnlyGrid(source)) ? tableWorkbook(chartText(source)) : null;
+        const chartSheet = sourceBook && sourceBook.sheets.length > 1 ? sourceBook.sheets[activeIndex(sourceBook, chart.sheet)] : null;
         const update = patch => {
           const next = {...chart, ...patch};
           for (const key of Object.keys(next)) if (next[key] === undefined) delete next[key];
@@ -16794,6 +17005,9 @@ createApp({
               ]);
             }) : h("small", {class: "muted"}, "Nincs számoszlop."),
           ]), data?.truncated ? h("p", {class: "muted"}, "A grafikon a táblázat elejét mutatja (" + data.labels.length + " sor).") : null])) : null,
+          chartSheet ? tool("chart-sheet", fieldButton("Munkalap: " + chartSheet.name, {symbol: "table-grid"}, [
+            picker("Munkalap", chartSheet.id, sourceBook.sheets.map(sheet => [sheet.id, sheet.name]),
+              value => update({sheet: value, labels: undefined, values: undefined}))])) : null,
           source ? tool("chart-header", iconToggle("Az első sor fejléc", chart.header !== false,
             () => update({header: chart.header !== false ? false : undefined}), icon("heading"), !online.value)) : null,
         )]));

@@ -1,5 +1,15 @@
 # Változások
 
+## 2026-12-18 – Munkafüzet munkalapokkal
+
+- **Új táblázatformátum (`.table`):** a táblázat munkafüzet, több munkalappal. A régi `.tntable` táblázatok nem olvashatók (átalakító nincs).
+- **Munkalapfülek a doboz alján:** csak ha egynél több munkalap van. Kattintással vált, dupla kattintással átnevez, a „+” új munkalapot ad, a fül helyi menüje: átnevezés, másolat, áthelyezés balra / jobbra, új munkalap, törlés. „Új munkalap” a cellás menüben és a doboz helyi menüjében is. A doboz mérete munkalapváltáskor nem változik; a mutatott munkalap közös (mindenki ugyanazt látja), a görgetés munkalaponként megmarad. A munkalap-műveletek visszavonhatók.
+- **Hivatkozás más munkalapra:** `=Költség!B2`, `='Bevétel 2024'!A1:A9`. Átnevezéskor a képletek követik a nevet, törléskor `#REF!` lesz belőlük; sor / oszlop beszúrása és törlése a többi munkalap rá mutató képleteit is igazítja.
+- **Grafikon:** a grafikon saját munkalapot rajzol (a bekötéskor a táblázat mutatott munkalapját; a panelen választható).
+- **Excel-munkafüzet feltöltése:** három választás: egy táblázat fülekkel (a munkalapközi képletek megmaradnak), külön táblázatok munkalaponként, vagy csak nézhető doboz (ez is fülekkel vált). A „Tartalom cseréje fájlból…” a mutatott munkalapot vagy a teljes munkafüzetet cseréli (a munkalapok név szerint párosítva).
+- **Letöltés Excel-fájlként (.xlsx):** a táblázat panelén; minden munkalap, a képletek az értékükkel, formázás, számformátum, oszlopszélesség, sormagasság. A CSV-letöltés a mutatott munkalapot adja.
+- **MCP:** új `table_sheets` eszköz (munkalap hozzáadása, átnevezése, másolása, törlése, áthelyezése, mutatása); `read_table` / `write_table` `sheet` mezővel, `read_table` `format: "xlsx"`; `add_chart` `sheet`. Kereső: `/táblázatlap új | másolat | törlés | balra | jobbra | átnevezés`.
+
 ## 2026-12-18 – Táblázat a szerkesztőben
 
 - **Excel-munkafüzet (.xlsx) feltöltése:** a vászonra húzott vagy feltöltött .xlsx-nél választani kell. **Szerkeszthető táblázat:** munkalaponként önálló táblázat készül (értékek, támogatott képletek, formázás, számformátum, oszlopszélesség), az eredeti fájl nem marad meg. **Csak feltöltés:** a fájl a lap mappájába kerül, és munkalaponként egy csak nézhető táblázatdoboz mutatja (görgethető, nagyítható, nem szerkeszthető; panelen munkalapváltás, „Szerkeszthető táblázat készítése”). A nem támogatott képletnél a fájlban tárolt érték marad, „rögzített érték” jellel. Az új táblázat ablak és a „Tartalom cseréje fájlból…” is fogad .xlsx-et; MCP-n a `read_table` a csak nézhető dobozt is olvassa.

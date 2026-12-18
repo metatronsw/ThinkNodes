@@ -80,32 +80,104 @@ private struct InputCase: Decodable { var input: String; var kind: String; var f
 
 private struct RewriteCase: Decodable {
     var formula: String; var op: String; var axis: String?; var at: Int?; var count: Int?; var rows: Int?; var cols: Int?; var expect: String
+    var sheet: String?; var own: Bool?; var from: String?; var to: String?; var name: String?
 }
 
 @Test func sharedRewriteFixtures() throws {
     for test in try load("rewrite.json", as: [RewriteCase].self) {
-        let result = test.op == "shift"
-            ? TableFormula.shift(test.formula, axis: test.axis == "row" ? .row : .col, at: test.at!, count: test.count!)
-            : TableFormula.move(test.formula, rows: test.rows!, cols: test.cols!)
+        let result = switch test.op {
+        case "shift": TableFormula.shift(test.formula, axis: test.axis == "row" ? .row : .col, at: test.at!, count: test.count!,
+                                         sheet: test.sheet, own: test.own ?? true)
+        case "renameSheet": TableFormula.renameSheet(test.formula, from: test.from!, to: test.to!)
+        case "removeSheet": TableFormula.removeSheet(test.formula, name: test.name!)
+        default: TableFormula.move(test.formula, rows: test.rows!, cols: test.cols!)
+        }
         #expect(result == test.expect, "\(test.formula) \(test.op)")
     }
 }
 
-@Test func documentRoundTripAndLimits() throws {
-    var document = TableDocument(id: "tbl-test", name: "Próba", rows: 3, cols: 2)
-    document[CellAddress("B2")!] = TableCell(v: .number(2), f: "1+1", s: document.styleIndex(CellStyle(b: true, border: CellBorder(bottom: BorderLine(w: 2, color: "#333333")))))
-    let data = try document.encoded()
-    #expect(try TableDocument.decode(data) == document)
-    #expect(String(decoding: data, as: UTF8.self).contains(#""b":1"#))
-    #expect(throws: TableDocument.Problem.self) { try TableDocument.decode(Data(#"{"format":"x","version":1,"id":"a","size":{"rows":1,"cols":1},"styles":[],"cells":{}}"#.utf8)) }
-    #expect(throws: (any Error).self) { try TableDocument.decode(Data(#"{"format":"thinknodes-table","version":1,"id":"a","size":{"rows":1,"cols":1},"styles":[],"cells":{"ZZZZ1":{"v":1}}}"#.utf8)) }
+private struct WorkbookCase: Decodable {
+    struct Sheet: Decodable { var name: String; var cells: [String: String] }
+    var name: String
+    var sheets: [Sheet]
+    var expect: [String: CellValue]
+    var change: [String: String]?
+    var after: [String: CellValue]?
 }
 
-/// A táblázat független a forrásfájltól: a régi fájlok `source` / `edited` mezője beolvasáskor elmarad, mentéskor nem kerül vissza.
-@Test func oldSourceLinkIsDropped() throws {
-    let old = #"{"format":"thinknodes-table","version":1,"id":"tbl-1","size":{"rows":1,"cols":1},"styles":[{}],"cells":{"A1":{"v":1}},"source":{"name":"file-x","hash":"ab"},"edited":true}"#
-    let encoded = String(decoding: try TableDocument.decode(Data(old.utf8)).encoded(), as: UTF8.self)
-    #expect(!encoded.contains("source") && !encoded.contains("edited"))
+/// "Munka1!A2" → (munkalap, cella).
+private func located(_ key: String, in book: TableWorkbook) -> (Int, String) {
+    let parts = key.split(separator: "!", maxSplits: 1).map(String.init)
+    return (book.sheetIndex(parts[0])!, parts[1])
+}
+
+private func apply(_ inputs: [String: String], to book: inout TableWorkbook) -> [TableEngine.SheetCell] {
+    var changed: [TableEngine.SheetCell] = []
+    for (key, input) in inputs.sorted(by: { $0.key < $1.key }) {
+        let (index, name) = located(key, in: book)
+        var document = book.document(index)
+        apply([name: input], to: &document)
+        book.setDocument(document, at: index)
+        changed.append(TableEngine.SheetCell(sheet: index, name: name))
+    }
+    return changed
+}
+
+@Test func sharedWorkbookFixtures() throws {
+    for test in try load("workbook.json", as: [WorkbookCase].self) {
+        var book = TableWorkbook(name: test.name)
+        for sheet in test.sheets {
+            var document = TableDocument(rows: 1, cols: 1)
+            apply(sheet.cells, to: &document)
+            book.append(document, name: sheet.name)
+        }
+        TableEngine.recalculate(&book)
+        for (key, expected) in test.expect {
+            let (index, name) = located(key, in: book)
+            #expect(book.sheets[index].cells[name]?.v == expected, "\(test.name): \(key)")
+        }
+        if let change = test.change, let after = test.after {
+            let changed = apply(change, to: &book)
+            TableEngine.recalculate(&book, changed: changed)
+            for (key, expected) in after {
+                let (index, name) = located(key, in: book)
+                #expect(book.sheets[index].cells[name]?.v == expected, "\(test.name) (változás után): \(key)")
+            }
+            var full = book
+            TableEngine.recalculate(&full)
+            #expect(full == book, "\(test.name): a részleges újraszámolás eltér a teljestől")
+        }
+    }
+}
+
+@Test func workbookRoundTripAndLimits() throws {
+    var document = TableDocument(id: "tbl-test", name: "Próba", rows: 3, cols: 2)
+    document[CellAddress("B2")!] = TableCell(v: .number(2), f: "1+1", s: document.styleIndex(CellStyle(b: true, border: CellBorder(bottom: BorderLine(w: 2, color: "#333333")))))
+    var book = TableWorkbook(document, sheet: "Első")
+    var second = TableDocument(rows: 1, cols: 1)
+    second[CellAddress("A1")!] = TableCell(v: .text("x"), s: second.styleIndex(CellStyle(i: true)))
+    book.append(second, name: "első")
+    #expect(book.sheets.map(\.name) == ["Első", "első 2"])
+    #expect(book.styles.count == 3 && book.sheets[1].cells["A1"]?.s == 2)
+    let data = try book.encoded()
+    #expect(try TableWorkbook.decode(data) == book)
+    #expect(book.document(0).cells == document.cells && book.document(0).styles == book.styles)
+    #expect(String(decoding: data, as: UTF8.self).contains(#""b":1"#))
+    #expect(String(decoding: data, as: UTF8.self).contains(#""version":2"#))
+    #expect(throws: TableDocument.Problem.self) { try TableWorkbook.decode(Data(#"{"format":"x","version":2,"id":"a","styles":[],"sheets":[{"id":"s","name":"A","size":{"rows":1,"cols":1},"cells":{}}]}"#.utf8)) }
+    #expect(throws: (any Error).self) { try TableWorkbook.decode(Data(#"{"format":"thinknodes-table","version":2,"id":"a","styles":[],"sheets":[{"id":"s","name":"A","size":{"rows":1,"cols":1},"cells":{"ZZZZ1":{"v":1}}}]}"#.utf8)) }
+    // Hiányzó / ismétlődő azonosító és név pótlódik; tiltott karakteres név helyett egyedi.
+    let fixed = try TableWorkbook.decode(Data(#"{"format":"thinknodes-table","version":2,"id":"a","styles":[],"sheets":[{"name":"A","cells":{}},{"id":"x","name":"a","cells":{}},{"id":"x","name":"B!","cells":{}}]}"#.utf8))
+    #expect(fixed.sheets.map(\.name) == ["A", "a 2", "B"])
+    #expect(Set(fixed.sheets.map(\.id)).count == 3 && fixed.sheets[1].id == "x")
+    #expect(TableWorkbook.validSheetName("Bevétel 2024") && !TableWorkbook.validSheetName("a/b") && !TableWorkbook.validSheetName(" a")
+            && !TableWorkbook.validSheetName(String(repeating: "x", count: 32)))
+}
+
+/// A régi (`.tntable`, 1-es verziójú) táblázat nem olvasható: átalakító nincs (docs/munkalapok-plan.md, 2026-12-18).
+@Test func oldTableFormatIsRejected() throws {
+    let old = #"{"format":"thinknodes-table","version":1,"id":"tbl-1","size":{"rows":1,"cols":1},"styles":[{}],"cells":{"A1":{"v":1}}}"#
+    #expect(throws: TableDocument.Problem.invalidFormat) { try TableWorkbook.decode(Data(old.utf8)) }
 }
 
 @Test func csvImportDetectsSeparatorTypesAndHeader() {
@@ -244,4 +316,27 @@ private struct FuzzCases: Decodable {
     #expect(semicolon.cells["C2"]?.v == .number(12.5))
     let comma = TableCSV.importCSV(Data("a,b\n1.234,x\n".utf8), name: "en").document
     #expect(comma.cells["A2"]?.v == .number(1.234))
+}
+
+/// Munkalap-műveletek (TableSheets.swift; a JS párja: Tests/Editor/table-workbook.mjs).
+@Test func workbookSheetOperations() throws {
+    var book = try TableWorkbook.decode(Data(#"""
+        {"format":"thinknodes-table","version":2,"id":"t","styles":[{}],"sheets":[
+        {"id":"sh-a","name":"Bevétel","size":{"rows":2,"cols":2},"cells":{"A1":{"v":10},"A2":{"v":20},"B1":{"f":"SUM(A1:A2)","v":30}}},
+        {"id":"sh-b","name":"Összesítő","size":{"rows":1,"cols":1},"cells":{"A1":{"f":"Bevétel!B1*2","v":60}}}]}
+        """#.utf8))
+    try book.renameSheet(at: 0, to: "Bevétel 2024")
+    #expect(book.sheets[1].cells["A1"]?.f == "'Bevétel 2024'!B1*2" && book.sheets[1].cells["A1"]?.v == .number(60))
+    #expect(throws: TableWorkbook.SheetProblem.duplicateName) { try book.renameSheet(at: 0, to: "összesítő") }
+    #expect(throws: TableWorkbook.SheetProblem.invalidName) { try book.renameSheet(at: 0, to: "a/b") }
+    let added = try book.addSheet(at: 1)
+    #expect(added == 1 && book.sheets[1].name == "Munka3")
+    let copy = try book.duplicateSheet(at: 0)
+    #expect(copy == 1 && book.sheets[1].name == "Bevétel 2024 2" && book.sheets[1].id != "sh-a" && book.sheets[1].cells == book.sheets[0].cells)
+    try book.moveSheet(from: 3, to: 0)
+    #expect(book.sheets.map(\.id).first == "sh-b")
+    try book.deleteSheet(at: 1)
+    #expect(book.sheets[0].cells["A1"]?.f == "#REF!*2" && book.sheets[0].cells["A1"]?.v == .error("#REF!"))
+    while book.sheets.count > 1 { try book.deleteSheet(at: 1) }
+    #expect(throws: TableWorkbook.SheetProblem.lastSheet) { try book.deleteSheet(at: 0) }
 }

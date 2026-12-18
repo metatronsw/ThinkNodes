@@ -1,7 +1,7 @@
 // Táblázat szerkesztési mód: kijelölés, beírás, formázás, sor/oszlop, vágólap, visszavonás (docs/EXCEL.md 6. fejezet).
 // DOM nélküli vezérlő; a nézet (table-view.js) rajzolja, az editor.js menti. Node-ban is tesztelhető.
 
-import {cellName, columnName, limits, parseAddress, setCell, styleIndex, styleOf} from "./table-document.js";
+import {attachSheet, cellName, columnName, limits, parseAddress, setCell, styleIndex, styleOf} from "./table-document.js";
 import {display, parseInput, precise} from "./table-format.js";
 import {completeFormula, move, shift, trailingFunction} from "./table-formula.js";
 import {recalculate} from "./table-engine.js";
@@ -12,9 +12,11 @@ const clamp = (value, low, high) => Math.max(low, Math.min(high, value));
 export class TableEditor {
   // doc: a táblázat munkapéldánya (a vezérlő módosítja); onChange(doc): mentéskor hívódik.
   // plain: formázás és képletek nélküli mód (önálló CSV): minden cella szöveg, ahogy be van írva.
-  constructor(doc, {onChange = () => {}, plain = false} = {}) {
+  // onSheet(doc): a mutatott munkalap megváltozott (váltás, visszavonás, munkalap-művelet).
+  constructor(doc, {onChange = () => {}, onSheet = () => {}, plain = false} = {}) {
     this.doc = doc;
     this.onChange = onChange;
+    this.onSheet = onSheet;
     this.plain = plain;
     this.active = {r: 0, c: 0};
     this.anchor = {r: 0, c: 0};
@@ -399,17 +401,24 @@ export class TableEditor {
     if (rows === this.doc.size.rows && cols === this.doc.size.cols) return false;
     for (const key of Object.keys(this.doc)) delete this.doc[key];
     Object.assign(this.doc, start);
-    if (rows < start.size.rows) this.shiftCells("row", rows, rows - start.size.rows); else this.doc.size.rows = rows;
-    if (cols < start.size.cols) this.shiftCells("col", cols, cols - start.size.cols); else this.doc.size.cols = cols;
+    if (rows < start.size.rows) this.shiftCells("row", rows, rows - start.size.rows, false); else this.doc.size.rows = rows;
+    if (cols < start.size.cols) this.shiftCells("col", cols, cols - start.size.cols, false); else this.doc.size.cols = cols;
     this.active = {r: clamp(this.active.r, 0, rows - 1), c: clamp(this.active.c, 0, cols - 1)};
     this.anchor = {r: clamp(this.anchor.r, 0, rows - 1), c: clamp(this.anchor.c, 0, cols - 1)};
     this.changed(null);
     return true;
   }
 
-  // A cellák, a méretek és a képletek eltolása (rögzítés és mentés nélkül).
-  shiftCells(axis, at, count) {
+  // A cellák, a méretek és a képletek eltolása (rögzítés és mentés nélkül). Munkafüzetben a munkalapra név szerint mutató
+  // hivatkozások is eltolódnak, a többi munkalapon is (docs/munkalapok-plan.md 2. fejezet).
+  // `others`: a többi munkalap képletei is (a méretfogó húzása – resizeTo – csak üres szélső sort / oszlopot vesz el, és
+  // lépésenként a kiinduló állapotból számol, ezért ott nem).
+  shiftCells(axis, at, count, others = true) {
     const doc = this.doc, size = axis === "row" ? "rows" : "cols";
+    const sheetName = doc.book ? doc.name : null;
+    if (sheetName != null && others) for (const other of doc.book.sheets) if (other !== doc) {
+      for (const cell of Object.values(other.cells)) if (cell.f != null && cell.f.includes("!")) cell.f = shift(cell.f, axis, at, count, sheetName, false);
+    }
     const cells = {};
     for (const [name, cell] of Object.entries(doc.cells)) {
       const address = parseAddress(name);
@@ -417,7 +426,7 @@ export class TableEditor {
       if (count < 0 && index >= at && index < at - count) continue;
       if (index >= at) index += count;
       const moved = {...cell};
-      if (moved.f != null) moved.f = shift(moved.f, axis, at, count);
+      if (moved.f != null) moved.f = shift(moved.f, axis, at, count, sheetName, true);
       cells[axis === "row" ? cellName(index, address.col) : cellName(address.row, index)] = moved;
     }
     doc.cells = cells;
@@ -509,8 +518,15 @@ export class TableEditor {
 
   // MARK: Visszavonás, mentés
 
+  // Visszavonási pont. Munkafüzetben az egész munkafüzet és az aktív munkalap helye (a munkalap-műveletek és a más
+  // munkalapon eltolt képletek is visszavonhatók); önálló táblázatnál (CSV) a táblázat.
+  state() {
+    const book = this.doc.book;
+    return book ? JSON.stringify({sheet: book.sheets.indexOf(this.doc), styles: book.styles, sheets: book.sheets}) : JSON.stringify(this.doc);
+  }
+
   record() {
-    this.undoStack.push(JSON.stringify(this.doc));
+    this.undoStack.push(this.state());
     if (this.undoStack.length > 100) this.undoStack.shift();
     this.redoStack = [];
   }
@@ -518,15 +534,77 @@ export class TableEditor {
   restore(from, to) {
     if (!from.length) return false;
     this.commitDraft();
-    to.push(JSON.stringify(this.doc));
+    to.push(this.state());
     const previous = JSON.parse(from.pop());
-    for (const key of Object.keys(this.doc)) delete this.doc[key];
-    Object.assign(this.doc, previous);
+    const book = this.doc.book;
+    if (book && previous.sheets) {
+      const before = this.doc.id;
+      // A megmaradó munkalapok objektuma ugyanaz marad (a hívók a munkalapot tarthatják), csak a tartalma cserélődik.
+      const known = new Map(book.sheets.map(sheet => [sheet.id, sheet]));
+      book.styles = previous.styles;
+      book.sheets = previous.sheets.map(data => {
+        const sheet = known.get(data.id);
+        if (!sheet) return attachSheet(book, data);
+        for (const key of Object.keys(sheet)) delete sheet[key];
+        return Object.assign(sheet, data);
+      });
+      this.doc = book.sheets[clamp(previous.sheet, 0, book.sheets.length - 1)];
+      if (this.doc.id !== before) this.onSheet(this.doc);
+    } else {
+      for (const key of Object.keys(this.doc)) delete this.doc[key];
+      Object.assign(this.doc, previous);
+    }
     this.active = {r: clamp(this.active.r, 0, this.doc.size.rows - 1), c: clamp(this.active.c, 0, this.doc.size.cols - 1)};
     this.anchor = {...this.active};
     this.touch();
     this.onChange(this.doc);
     return true;
+  }
+
+  // MARK: Munkalapok (docs/munkalapok-plan.md 3. fejezet)
+
+  get book() { return this.doc.book ?? null; }
+  get sheetIndex() { return this.book ? this.book.sheets.indexOf(this.doc) : 0; }
+
+  // Munkalapváltás (nem visszavonható lépés, nem mentődik a munkafüzetbe; a doboz `file.sheet` mezőjét az onSheet állítja).
+  switchSheet(index) {
+    const book = this.book;
+    if (!book || !book.sheets[index] || book.sheets[index] === this.doc) return false;
+    this.commitDraft();
+    this.doc = book.sheets[index];
+    this.active = {r: 0, c: 0};
+    this.anchor = {r: 0, c: 0};
+    this.scrollTop = 0;
+    this.scrollLeft = 0;
+    this.onSheet(this.doc);
+    this.touch();
+    return true;
+  }
+
+  // Munkalap-művelet (table-workbook.js): visszavonható, utána mentés. `run(book)` igaz / a munkalap: sikerült, szöveg:
+  // hibaüzenet. Utána a `select` (index) munkalap látszik; ha nincs, a művelet által adott (új, másolt) munkalap, különben
+  // a mostani (ha törölték, az első).
+  sheetChange(run, select = null) {
+    const book = this.book;
+    if (!book || this.plain) return false;
+    this.commitDraft();
+    const undo = this.state();
+    const result = run(book);
+    if (!result || typeof result === "string") return result;
+    this.undoStack.push(undo);
+    if (this.undoStack.length > 100) this.undoStack.shift();
+    this.redoStack = [];
+    const made = typeof result === "object" && book.sheets.includes(result) ? result : null;
+    const target = typeof select === "number" ? book.sheets[select] : made ?? (book.sheets.includes(this.doc) ? this.doc : book.sheets[0]);
+    if (target && target !== this.doc) {
+      this.doc = target;
+      this.active = {r: 0, c: 0};
+      this.anchor = {r: 0, c: 0};
+      this.onSheet(this.doc);
+    }
+    this.touch();
+    this.onChange(this.doc);
+    return result;
   }
 
   undo() { return this.restore(this.undoStack, this.redoStack); }

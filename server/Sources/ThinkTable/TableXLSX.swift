@@ -20,9 +20,52 @@ public enum TableXLSX {
 
     public enum Problem: Error, Equatable { case notWorkbook, noSheets }
 
-    /// A munkafüzet látható munkalapjai táblázatként, a füzetbeli sorrendben. `name`: a fájl neve kiterjesztés nélkül
-    /// (a táblázat neve: a munkalap neve; ha nincs, ez).
+    /// A munkafüzet látható munkalapjai önálló táblázatként, a füzetbeli sorrendben: a más munkalapra mutató képlet helyén
+    /// a tárolt érték marad (`fx`). `name`: a fájl neve kiterjesztés nélkül (a táblázat neve: a munkalap neve; ha nincs, ez).
     public static func read(name: String, part: (String) -> Data?) throws -> [Sheet] {
+        try sheets(name: name, part: part).map { sheet in
+            var sheet = sheet
+            for (key, cell) in sheet.document.cells {
+                guard let formula = cell.f, let expression = try? TableFormula.parse(formula) else { continue }
+                let refs = TableFormula.references(expression)
+                if refs.cells.contains(where: { $0.table != nil }) || refs.ranges.contains(where: { $0.0.table != nil }) {
+                    sheet.document.cells[key]?.f = nil
+                    sheet.document.cells[key]?.fx = formula
+                }
+            }
+            TableEngine.recalculate(&sheet.document)
+            return sheet
+        }
+    }
+
+    /// A látható munkalapok egy munkafüzetben; a munkalapközi képletek megmaradnak. `truncated`: valamelyik munkalap a
+    /// korlátoknál levágva.
+    public static func workbook(name: String, part: (String) -> Data?) throws -> (workbook: TableWorkbook, truncated: Bool) {
+        let sheets = try sheets(name: name, part: part)
+        var book = TableWorkbook(name: name)
+        var renamed: [(String, String)] = []
+        var cells = 0
+        for sheet in sheets.prefix(TableLimits.maxSheets) {
+            cells += sheet.document.cells.count
+            if cells > TableLimits.maxBookCells { break }
+            let index = book.append(sheet.document, name: sheet.name)
+            if book.sheets[index].name != sheet.name { renamed.append((sheet.name, book.sheets[index].name)) }
+        }
+        // A tiltott karakter vagy ütközés miatt átnevezett munkalapra mutató képletek követik az új nevet.
+        if !renamed.isEmpty {
+            for index in book.sheets.indices {
+                for (key, cell) in book.sheets[index].cells {
+                    guard var formula = cell.f, formula.contains("!") else { continue }
+                    for (from, to) in renamed { formula = TableFormula.renameSheet(formula, from: from, to: to) }
+                    book.sheets[index].cells[key]?.f = formula
+                }
+            }
+        }
+        TableEngine.recalculate(&book)
+        return (book, sheets.contains(where: \.truncated) || book.sheets.count < sheets.count)
+    }
+
+    static func sheets(name: String, part: (String) -> Data?) throws -> [Sheet] {
         guard let workbookData = part("xl/workbook.xml") else { throw Problem.notWorkbook }
         let workbook = Workbook.parse(workbookData)
         let relations = Relations.parse(part("xl/_rels/workbook.xml.rels") ?? Data(), base: "xl/")
@@ -30,9 +73,10 @@ public enum TableXLSX {
             ?? part("xl/sharedStrings.xml").map(SharedStrings.parse) ?? []
         let styles = (relations.target(type: "styles").flatMap(part) ?? part("xl/styles.xml")).map(Styles.parse) ?? Styles()
         var sheets: [Sheet] = []
+        let names = Set(workbook.sheets.filter { $0.visible && relations.targets[$0.relation] != nil }.map { $0.name.lowercased() })
         for entry in workbook.sheets where entry.visible {
             guard let target = relations.targets[entry.relation], let data = part(target) else { continue }
-            var reader = SheetReader(strings: strings, styles: styles, date1904: workbook.date1904,
+            var reader = SheetReader(strings: strings, styles: styles, date1904: workbook.date1904, sheetNames: names,
                                      document: TableDocument(name: entry.name.isEmpty ? name : entry.name, rows: 1, cols: 1))
             reader.parse(data)
             sheets.append(Sheet(name: entry.name, document: reader.finished(), truncated: reader.truncated))
@@ -43,18 +87,20 @@ public enum TableXLSX {
 
     // MARK: Képletek
 
-    /// A képlet átvehető-e a motorba: értelmezhető, csak ismert függvényt hív, nincs benne más munkalapra, névre,
-    /// tömbre mutató rész. Az Excel `_xlfn.` / `_xlws.` előtagja (újabb függvények) lekerül. nil: nem támogatott.
-    static func supported(_ formula: String) -> String? {
+    /// A képlet átvehető-e a motorba: értelmezhető, csak ismert függvényt hív, nincs benne névre, tömbre, másik
+    /// munkafüzetre és nem átvett munkalapra (`sheets`: a látható munkalapok neve kisbetűvel) mutató rész. Az Excel
+    /// `_xlfn.` / `_xlws.` előtagja (újabb függvények) lekerül. nil: nem támogatott.
+    static func supported(_ formula: String, sheets: Set<String> = []) -> String? {
         let text = formula.replacingOccurrences(of: "_xlfn.", with: "").replacingOccurrences(of: "_xlws.", with: "")
-        // Pontosvessző (szövegben is): a lexer tizedesvesszőnek venné a vesszőt; `!` és `[`: másik munkalap / munkafüzet.
-        guard !text.isEmpty, !text.contains(";"), !text.contains("!"), !text.contains("["), !text.contains("{"),
+        // Pontosvessző (szövegben is): a lexer tizedesvesszőnek venné a vesszőt; `[`: másik munkafüzet; `{`: tömb.
+        guard !text.isEmpty, !text.contains(";"), !text.contains("["), !text.contains("{"),
               let expression = try? TableFormula.parse(text) else { return nil }
+        func sheet(_ table: String?) -> Bool { table.map { sheets.contains($0.lowercased()) } ?? true }
         func known(_ e: FormulaExpr) -> Bool {
             switch e {
             case .name: return false
-            case .ref(let r): return r.table == nil
-            case .range(let a, let b): return a.table == nil && b.table == nil
+            case .ref(let r): return sheet(r.table)
+            case .range(let a, let b): return sheet(a.table) && sheet(b.table)
             case .unary(_, let x), .percent(let x): return known(x)
             case .binary(_, let a, let b): return known(a) && known(b)
             case .call(let name, let args): return TableEngine.functionNames.contains(name.uppercased()) && args.allSatisfy(known)
@@ -384,6 +430,7 @@ private struct SheetReader {
     let strings: [String]
     var styles: Styles
     let date1904: Bool
+    let sheetNames: Set<String>
     var document: TableDocument
     var truncated = false
 
@@ -396,8 +443,8 @@ private struct SheetReader {
     private var shared: [String: (text: String, row: Int, col: Int)] = [:]
     private var widths: [Int: Double] = [:]
 
-    init(strings: [String], styles: Styles, date1904: Bool, document: TableDocument) {
-        self.strings = strings; self.styles = styles; self.date1904 = date1904; self.document = document
+    init(strings: [String], styles: Styles, date1904: Bool, sheetNames: Set<String>, document: TableDocument) {
+        self.strings = strings; self.styles = styles; self.date1904 = date1904; self.sheetNames = sheetNames; self.document = document
     }
 
     mutating func parse(_ data: Data) {
@@ -481,7 +528,7 @@ private struct SheetReader {
             else if let master = shared[id] { text = TableFormula.move(master.text, rows: row - master.row, cols: col - master.col) }
         }
         if let text {
-            if formulaKind != "array" && formulaKind != "dataTable", let accepted = TableXLSX.supported(text) { cell.f = accepted }
+            if formulaKind != "array" && formulaKind != "dataTable", let accepted = TableXLSX.supported(text, sheets: sheetNames) { cell.f = accepted }
             else { cell.fx = text }
         }
         if style != CellStyle() { cell.s = document.styleIndex(style) }
@@ -511,7 +558,7 @@ private struct SheetReader {
         }
         document.rows = document.rows?.filter { (Int($0.key) ?? 0) <= document.size.rows }
         if document.rows?.isEmpty == true { document.rows = nil }
-        TableEngine.recalculate(&document)
+        // Újraszámolás a hívónál: önálló munkalapként (`read`) vagy a munkafüzetben (`workbook`).
         return document
     }
 }

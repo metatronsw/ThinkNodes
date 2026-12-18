@@ -76,9 +76,10 @@ Link: [ThinkNodes](https://example.com) és ~~áthúzott~~ szó.[^1]
 
 [^1]: Lábjegyzet szövege.
 """
-TABLE = {"format": "thinknodes-table", "version": 1, "id": "tbl-proba", "name": "Próba", "grid": True, "styles": [{}], "size": {"rows": 12, "cols": 4}, "header": {"rows": 1}, "cells": {}}
-for c, name in enumerate(("Tétel", "Darab", "Ár", "Összeg")): TABLE["cells"]["ABCD"[c] + "1"] = {"v": name}
-for r in range(2, 13): TABLE["cells"].update({"A%d" % r: {"v": "Tétel %d" % r}, "B%d" % r: {"v": r}, "C%d" % r: {"v": r * 111}, "D%d" % r: {"v": r * r * 111}})
+SHEET = {"id": "sh-proba", "name": "Munka1", "grid": True, "size": {"rows": 12, "cols": 4}, "header": {"rows": 1}, "cells": {}}
+TABLE = {"format": "thinknodes-table", "version": 2, "id": "tbl-proba", "name": "Próba", "styles": [{}], "sheets": [SHEET]}
+for c, name in enumerate(("Tétel", "Darab", "Ár", "Összeg")): SHEET["cells"]["ABCD"[c] + "1"] = {"v": name}
+for r in range(2, 13): SHEET["cells"].update({"A%d" % r: {"v": "Tétel %d" % r}, "B%d" % r: {"v": r}, "C%d" % r: {"v": r * 111}, "D%d" % r: {"v": r * r * 111}})
 
 
 def asset(name, text):
@@ -123,7 +124,7 @@ def main():
         ("rich-11", "text", "kisbetus.md", MD_RICH, 360, 300, {"fontSz": 11}), ("rich-16", "text", "nagyobb.md", MD_RICH, 460, 300, {"fontSz": 16}),
         ("raw-long", "text", "nyers.md", MD, 360, 260, {"rawText": True}), ("raw-scrolled", "text", "nyersgorg.md", MD, 360, 260, {"rawText": True, "scroll": {"x": 0, "y": 120}}),
         ("csv-huge", "csv", "oriasi.csv", CSV_HUGE, 360, 240, {}), ("csv-scrolled", "csv", "gorgetett.csv", CSV_LONG, 360, 220, {"scroll": {"x": 0, "y": 300}}),
-        ("csv-wide", "csv", "szeles.csv", CSV_LONG, 220, 180, {}), ("table", "table", "tabla.tntable", json.dumps(TABLE, ensure_ascii=False), 380, 220, {}),
+        ("csv-wide", "csv", "szeles.csv", CSV_LONG, 220, 180, {}), ("table", "table", "tabla.table", json.dumps(TABLE, ensure_ascii=False), 380, 220, {}),
         ("txt-upper", "text", "nagy.txt", TXT_LONG, 360, 220, {"uppercase": True}), ("txt-11", "text", "kicsi.txt", TXT_LONG, 360, 220, {"fontSz": 11}),
     ]
     save("ritkabb", "Ritkább fájldobozok", [node(i, kind, (n % 4) * 560, (n // 4) * 560 + (240 if n > 3 else 0), w, h, file=asset(name, text), **extra)

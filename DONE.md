@@ -1,3 +1,5 @@
+- 2026-12-18 · Próbalap: `projects/test/munkalapok` (több munkalapos munkafüzet munkalapközi képletekkel, grafikon az Összesítőből, illesztett táblázat fülekkel, egy munkalapos táblázat).
+- 2026-12-18 · Táblázat: munkafüzet munkalapokkal (`munkalapok` ág) – új `.table` formátum, munkalapközi képletek mindkét motorban, fülsor a doboz alján, munkalap-műveletek visszavonással, nyugalmi kép fülekkel, grafikon munkalapja, MCP `table_sheets`, `/táblázatlap`, xlsx import három választással, teljes munkafüzet cseréje, xlsx export.
 - 2026-12-18 · Táblázat: .xlsx import (TableXLSX, mindkét kérdés feltöltéskor: szerkeszthető táblázat munkalaponként / csak nézhető xlsx doboz), terv: server/docs/xlsx-import-plan.md.
 - 2026-12-18 · Terv: server/docs/munkalapok-plan.md (munkafüzet fülekkel, új .table formátum; döntések rögzítve).
 - 2026-12-18 · Táblázat, CSV messziről: a tartalom a betű képernyőn látszó mérete szerint tűnik el (13-as betű 25%-on; kisebb betű hamarabb, nagyobb később), helyette 16 képpontos margóval belső keret, táblázatikon és nagy betűs fájlnév – nem üres doboz.

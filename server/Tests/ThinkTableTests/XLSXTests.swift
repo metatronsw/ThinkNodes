@@ -170,3 +170,72 @@ private func read(_ parts: [String: Data]) throws -> [TableXLSX.Sheet] { try Tab
 @Test func xlsxNotWorkbook() {
     #expect(throws: TableXLSX.Problem.notWorkbook) { try TableXLSX.read(name: "x") { _ in nil } }
 }
+
+/// Egy munkafüzetbe: a munkalapközi képlet megmarad (a rejtett munkalapra mutató helyén a tárolt érték), a tiltott
+/// karakteres munkalapnév megtisztul, és a rá mutató képletek követik (docs/munkalapok-plan.md).
+@Test func xlsxWorkbookKeepsSheetReferences() throws {
+    let first = #"<sheetData><row r="1"><c r="A1"><v>5</v></c><c r="B1"><f>Összesítő!A1*2</f><v>0</v></c><c r="C1"><f>'Év!'!A1</f><v>0</v></c></row></sheetData>"#
+    let second = #"<sheetData><row r="1"><c r="A1"><f>'Bevétel 2024'!A1+1</f><v>0</v></c><c r="B1"><f>Rejtett!A1</f><v>9</v></c></row></sheetData>"#
+    let third = #"<sheetData><row r="1"><c r="A1"><v>3</v></c></row></sheetData>"#
+    let parts = workbook(sheets: [("Bevétel 2024", first, nil), ("Összesítő", second, nil), ("Rejtett", "<sheetData/>", "hidden"), ("Év!", third, nil)])
+    let (book, truncated) = try TableXLSX.workbook(name: "Füzet") { parts[$0] }
+    #expect(!truncated && book.name == "Füzet")
+    #expect(book.sheets.map(\.name) == ["Bevétel 2024", "Összesítő", "Év"])
+    #expect(Set(book.sheets.map(\.id)).count == 3)
+    #expect(book.sheets[0].cells["B1"] == TableCell(v: .number(12), f: "Összesítő!A1*2"))
+    #expect(book.sheets[0].cells["C1"] == TableCell(v: .number(3), f: "Év!A1"))
+    #expect(book.sheets[1].cells["A1"] == TableCell(v: .number(6), f: "'Bevétel 2024'!A1+1"))
+    #expect(book.sheets[1].cells["B1"] == TableCell(v: .number(9), fx: "Rejtett!A1"))
+    // Önálló munkalapként (szétszedve) a munkalapközi képlet helyén a tárolt érték marad.
+    let alone = try read(parts)
+    #expect(alone[0].document.cells["B1"] == TableCell(v: .number(0), fx: "Összesítő!A1*2"))
+}
+
+/// Export → import (docs/munkalapok-plan.md 5. fázis): a munkalapok, értékek, képletek (munkalapközi is), stílusok,
+/// számformátumok, oszlopszélességek és sormagasságok visszajönnek.
+@Test func xlsxExportRoundTrip() throws {
+    var book = TableWorkbook(id: "t", name: "Füzet")
+    var first = TableDocument(name: "Füzet", rows: 3, cols: 3)
+    first.cells["A1"] = TableCell(v: .text("Tétel <&> \"x\""), s: book.styleIndex(CellStyle(b: true, fill: "#ffcc00", align: "center")))
+    first.cells["B1"] = TableCell(v: .number(1234.5), s: book.styleIndex(CellStyle(fmt: NumberFormat(kind: "currency", dec: 0, group: true, symbol: "Ft"))))
+    first.cells["C1"] = TableCell(v: .number(0.25), s: book.styleIndex(CellStyle(fmt: NumberFormat(kind: "percent", dec: 1))))
+    first.cells["A2"] = TableCell(v: .bool(true))
+    first.cells["B2"] = TableCell(v: .number(46000), s: book.styleIndex(CellStyle(fmt: NumberFormat(kind: "date", pattern: "yyyy.MM.dd."))))
+    first.cells["C2"] = TableCell(v: .text("szöveg"), s: book.styleIndex(CellStyle(i: true, u: true, o: true, color: "#336699",
+        border: CellBorder(top: BorderLine(w: 2), bottom: BorderLine(w: 1, color: "#ff0000", style: "dashed")))))
+    first.cells["A3"] = TableCell(f: "SUM(B1:B2)")
+    first.cells["B3"] = TableCell(f: "CONCAT(\"a\",XLOOKUP(2,B1:C1,B1:C1,\"igen\"))")
+    first.cells["C3"] = TableCell(v: .number(7), fx: "WEBSERVICE(\"x\")")
+    first.styles = book.styles
+    first.cols = ["A": ColumnInfo(w: 180)]
+    first.rows = ["2": RowInfo(h: 40)]
+    book.sheets = [TableWorkbook.sheet(from: first, id: "sh-1", name: "Bevétel 2024")]
+    var second = TableDocument(name: "x", rows: 1, cols: 1)
+    second.cells["A1"] = TableCell(f: "'Bevétel 2024'!A3*2")
+    second.grid = false
+    book.append(second, name: "Összesítő")
+    TableEngine.recalculate(&book)
+
+    var parts: [String: Data] = [:]
+    for (path, data) in TableExportXLSX.parts(book) { parts[path] = data }
+    #expect(parts["[Content_Types].xml"] != nil && parts["xl/worksheets/sheet2.xml"] != nil)
+    #expect(String(decoding: parts["xl/worksheets/sheet1.xml"]!, as: UTF8.self).contains("<f>_xlfn.CONCAT(&quot;a&quot;,_xlfn.XLOOKUP(2,B1:C1,B1:C1,&quot;igen&quot;))</f>"))
+    for (path, data) in parts where path.hasSuffix(".xml") || path.hasSuffix(".rels") {
+        #expect(XMLParser(data: data).parse(), "Nem érvényes XML: \(path)")
+    }
+    let (back, truncated) = try TableXLSX.workbook(name: "Füzet") { parts[$0] }
+    #expect(!truncated && back.sheets.map(\.name) == ["Bevétel 2024", "Összesítő"])
+    let a = back.document(0), b = back.document(1)
+    let style = { (doc: TableDocument, key: String) in doc.cells[key]?.s.map { doc.styles[$0] } ?? CellStyle() }
+    #expect(a.cells["A1"]?.v == .text("Tétel <&> \"x\"") && style(a, "A1") == CellStyle(b: true, fill: "#ffcc00", align: "center"))
+    #expect(a.cells["B1"]?.v == .number(1234.5) && style(a, "B1").fmt == NumberFormat(kind: "currency", dec: 0, group: nil, symbol: "Ft"))
+    #expect(style(a, "C1").fmt == NumberFormat(kind: "percent", dec: 1))
+    #expect(a.cells["A2"]?.v == .bool(true) && style(a, "B2").fmt == NumberFormat(kind: "date", pattern: "yyyy.MM.dd."))
+    #expect(style(a, "C2") == CellStyle(i: true, u: true, o: true, color: "#336699",
+        border: CellBorder(top: BorderLine(w: 2), bottom: BorderLine(w: 1, color: "#ff0000", style: "dashed"))))
+    #expect(a.cells["A3"]?.f == "SUM(B1:B2)" && a.cells["A3"]?.v == .number(47234.5))
+    #expect(a.cells["B3"]?.f == "CONCAT(\"a\",XLOOKUP(2,B1:C1,B1:C1,\"igen\"))" && a.cells["B3"]?.v == .text("aigen"))
+    #expect(a.cells["C3"]?.v == .number(7))
+    #expect(a.cols?["A"]?.w == 180 && a.rows?["2"]?.h == 40)
+    #expect(b.cells["A1"]?.f == "'Bevétel 2024'!A3*2" && b.cells["A1"]?.v == .number(94469))
+}

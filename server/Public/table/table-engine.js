@@ -40,10 +40,33 @@ function parsed(formula) {
   return result;
 }
 
+// A munkafüzet munkalapjainak kiértékelői: a munkalapközi hivatkozás (`Munka2!A1`) a másik munkalap kiértékelőjét kérdezi,
+// így a kör munkalapokon át is #CIRC! (Swift TableEngine.Book).
+class Book {
+  constructor(docs, names, resolver, dirty) {
+    this.names = new Map();
+    names.forEach((name, index) => { if (!this.names.has(name.toLowerCase())) this.names.set(name.toLowerCase(), index); });
+    this.contexts = docs.map((doc, index) => new Context(doc, resolver, dirty?.[index] ?? null, this));
+  }
+
+  context(table) {
+    const index = this.names.get(String(table).toLowerCase());
+    return index == null ? null : this.contexts[index];
+  }
+}
+
 class Context {
-  constructor(doc, resolver, dirty) {
-    this.doc = doc; this.resolver = resolver; this.dirty = dirty;
+  constructor(doc, resolver, dirty, book = null) {
+    this.doc = doc; this.resolver = resolver; this.dirty = dirty; this.book = book;
     this.computed = new Map(); this.visiting = new Set();
+  }
+
+  // A hivatkozott táblázat mérete: a saját, a munkafüzet munkalapjáé, vagy a külső táblázaté.
+  bounds(table) {
+    if (table == null) return this.doc.size;
+    const other = this.book?.context(table);
+    if (other) return other.doc.size;
+    return this.resolver?.bounds(table) ?? null;
   }
 
   cellValue(name) {
@@ -66,6 +89,8 @@ class Context {
 
   lookup(ref, row) {
     if (ref.table != null) {
+      const other = this.book?.context(ref.table);
+      if (other) return other.cellValue(cellName(row, ref.col));
       const value = this.resolver?.value(ref.table, {row, col: ref.col});
       return value === undefined ? err("#REF!") : fromCell(value);
     }
@@ -73,11 +98,8 @@ class Context {
   }
 
   rangeValues(a, b) {
-    let size;
-    if (a.table != null) {
-      size = this.resolver?.bounds(a.table);
-      if (!size) return null;
-    } else size = this.doc.size;
+    const size = this.bounds(a.table);
+    if (!size) return null;
     const c0 = Math.min(a.col, b.col), c1 = Math.min(Math.max(a.col, b.col), size.cols - 1);
     const r0 = Math.min(a.row ?? 0, b.row ?? 0);
     const r1 = a.row == null ? size.rows - 1 : Math.min(Math.max(a.row, b.row), size.rows - 1);
@@ -89,8 +111,14 @@ class Context {
 }
 
 // Minden képletes cella újraszámolása (changed == null), vagy csak a megváltozottak és a tőlük függők.
-// A dokumentumot helyben módosítja; a visszatérési érték a megváltozott értékű cellák neve.
+// A dokumentumot helyben módosítja; a visszatérési érték a megváltozott értékű cellák neve. Munkafüzet munkalapjánál
+// (`doc.book`) a munkafüzet egésze számol: a más munkalapon lévő függők is frissülnek.
 export function recalculate(doc, changed = null, resolver = null) {
+  if (doc.book) {
+    const sheet = doc.book.sheets.indexOf(doc);
+    return recalculateWorkbook(doc.book, changed && changed.map(name => ({sheet, name})), resolver)
+      .filter(item => item.sheet === sheet).map(item => item.name);
+  }
   const dirty = changed ? dependents(changed, doc) : null;
   const context = new Context(doc, resolver, dirty);
   const targets = (dirty ? [...dirty] : Object.keys(doc.cells).filter(name => doc.cells[name].f != null))
@@ -108,6 +136,72 @@ export function recalculate(doc, changed = null, resolver = null) {
 
 // A Swift String-rendezés párja (a sorrend csak a determinizmushoz kell; az eredmény nem függ tőle).
 const compareNames = (a, b) => a < b ? -1 : a > b ? 1 : 0;
+
+// Munkafüzet újraszámolása: minden képletes cella (changed == null), vagy a megváltozott cellák ({sheet, name}) és a tőlük
+// (más munkalapon is) függők. A visszatérési érték a megváltozott értékű cellák ({sheet, name}).
+export function recalculateWorkbook(book, changed = null, resolver = null) {
+  const names = book.sheets.map(sheet => sheet.name);
+  const dirty = changed ? workbookDependents(changed, book.sheets, names) : null;
+  const evaluator = new Book(book.sheets, names, resolver, dirty);
+  const updated = [];
+  evaluator.contexts.forEach((context, sheet) => {
+    const cells = book.sheets[sheet].cells;
+    const targets = (dirty ? [...dirty[sheet]] : Object.keys(cells).filter(name => cells[name].f != null)).sort(compareNames);
+    for (const name of targets) {
+      const cell = cells[name];
+      if (cell?.f == null) continue;
+      const value = toCell(context.cellValue(name));
+      if (JSON.stringify(cell.v) !== JSON.stringify(value)) updated.push({sheet, name});
+      cell.v = value;
+    }
+  });
+  return updated;
+}
+
+// A megváltozott cellák és a tőlük (munkalapokon át, közvetve is) függő képletes cellák, munkalaponként (Set-ek tömbje).
+export function workbookDependents(changed, docs, names) {
+  const lookup = new Map();
+  names.forEach((name, index) => { if (!lookup.has(name.toLowerCase())) lookup.set(name.toLowerCase(), index); });
+  const target = (table, own) => table == null ? own : lookup.get(String(table).toLowerCase());
+  const single = new Map(), ranges = [];
+  docs.forEach((doc, sheet) => {
+    for (const [name, cell] of Object.entries(doc.cells)) {
+      if (cell.f == null) continue;
+      const expr = parsed(cell.f);
+      if (!expr) continue;
+      const refs = references(expr), user = sheet + "\u0000" + name;
+      for (const ref of refs.cells) {
+        const to = target(ref.table, sheet);
+        if (to == null) continue;
+        const key = to + "\u0000" + cellName(ref.row ?? 0, ref.col);
+        if (!single.has(key)) single.set(key, []);
+        single.get(key).push(user);
+      }
+      for (const [a, b] of refs.ranges) { const to = target(a.table, sheet); if (to != null) ranges.push([to, a, b, user]); }
+    }
+  });
+  const result = docs.map(() => new Set());
+  for (const {sheet, name} of changed) if (docs[sheet]?.cells[name]?.f != null) result[sheet].add(name);
+  const keys = changed.map(({sheet, name}) => sheet + "\u0000" + name);
+  const queue = [...keys], seen = new Set(keys);
+  while (queue.length) {
+    const key = queue.pop(), split = key.indexOf("\u0000");
+    const sheet = Number(key.slice(0, split)), address = parseAddress(key.slice(split + 1));
+    if (!address) continue;
+    const users = [...(single.get(key) ?? [])];
+    for (const [to, a, b, user] of ranges) {
+      if (to !== sheet) continue;
+      const inRows = a.row == null || (address.row >= Math.min(a.row, b.row) && address.row <= Math.max(a.row, b.row));
+      if (inRows && address.col >= Math.min(a.col, b.col) && address.col <= Math.max(a.col, b.col)) users.push(user);
+    }
+    for (const user of users) if (!seen.has(user)) {
+      seen.add(user); queue.push(user);
+      const at = user.indexOf("\u0000");
+      result[Number(user.slice(0, at))].add(user.slice(at + 1));
+    }
+  }
+  return result;
+}
 
 export function dependents(changed, doc) {
   const single = new Map(), ranges = [];
@@ -401,11 +495,8 @@ function area(expr, context) {
   if (expr.type === "ref") return new Area(expr.ref.table, expr.ref.row ?? 0, expr.ref.col, 1, 1);
   if (expr.type !== "range") return null;
   const a = expr.a, b = expr.b;
-  let size;
-  if (a.table != null) {
-    size = context.resolver?.bounds(a.table);
-    if (!size) return null;
-  } else size = context.doc.size;
+  const size = context.bounds(a.table);
+  if (!size) return null;
   const c0 = Math.min(a.col, b.col), c1 = Math.min(Math.max(a.col, b.col), size.cols - 1);
   const r0 = Math.min(a.row ?? 0, b.row ?? 0);
   const r1 = a.row == null ? size.rows - 1 : Math.min(Math.max(a.row, b.row), size.rows - 1);

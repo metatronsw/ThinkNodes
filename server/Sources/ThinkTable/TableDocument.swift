@@ -1,13 +1,18 @@
 import Foundation
 
-// Táblázat doboz adatmodellje (docs/EXCEL.md, 3. fejezet). A JavaScript párja: Public/table/table-document.js.
-// A fájl (`.tntable`) JSON; a cellák ritkán, "A1" kulccsal tárolódnak, a stílusok indexelve.
+// Táblázat doboz adatmodellje (docs/EXCEL.md, 3. fejezet; docs/munkalapok-plan.md). A JavaScript párja: Public/table/table-document.js.
+// A fájl (`.table`) JSON munkafüzet: közös stílusok és munkalapok; a cellák ritkán, "A1" kulccsal, a stílusok indexelve.
+// A `TableDocument` egy munkalap munkapéldánya a munkafüzet stílusaival (a motor, a rajz és a szerkesztés ezen dolgozik).
 
 public enum TableLimits {
     public static let maxRows = 1000
     public static let maxCols = 100
+    /// Munkalaponként.
     public static let maxCells = 50_000
-    public static let maxBytes = 5 * 1024 * 1024
+    public static let maxBookCells = 200_000
+    public static let maxSheets = 50
+    public static let maxSheetName = 31
+    public static let maxBytes = 10 * 1024 * 1024
 }
 
 /// Cella értéke: szám, szöveg, logikai érték vagy hiba (`#DIV/0!` …). JSON: szám / szöveg / bool / {"err": "…"}.
@@ -151,8 +156,6 @@ public struct HeaderInfo: Codable, Equatable, Sendable {
 }
 
 public struct TableDocument: Codable, Equatable, Sendable {
-    public var format = "thinknodes-table"
-    public var version = 1
     public var id: String
     public var name: String?
     public var size: TableSize
@@ -197,24 +200,190 @@ public struct TableDocument: Codable, Equatable, Sendable {
     }
 
     public enum Problem: Error, Equatable { case invalidFormat, tooLarge, invalidAddress(String) }
+}
 
-    /// Beolvasás és ellenőrzés (formátum, korlátok, címek).
-    public static func decode(_ data: Data) throws -> TableDocument {
-        guard data.count <= TableLimits.maxBytes else { throw Problem.tooLarge }
-        var document = try JSONDecoder().decode(TableDocument.self, from: data)
-        guard document.format == "thinknodes-table", document.version >= 1 else { throw Problem.invalidFormat }
-        guard document.cells.count <= TableLimits.maxCells else { throw Problem.tooLarge }
-        document.size.rows = min(max(document.size.rows, 1), TableLimits.maxRows)
-        document.size.cols = min(max(document.size.cols, 1), TableLimits.maxCols)
-        if document.styles.isEmpty { document.styles = [CellStyle()] }
-        for key in document.cells.keys {
-            guard let address = CellAddress(key), address.row < TableLimits.maxRows, address.col < TableLimits.maxCols else {
-                throw Problem.invalidAddress(key)
-            }
-            document.size.rows = max(document.size.rows, address.row + 1)
-            document.size.cols = max(document.size.cols, address.col + 1)
-        }
+/// Munkalap a fájlban: a munkafüzet stílusai nélkül.
+public struct TableSheet: Codable, Equatable, Sendable {
+    public var id: String
+    public var name: String
+    public var size: TableSize
+    public var cols: [String: ColumnInfo]?
+    public var rows: [String: RowInfo]?
+    public var header: HeaderInfo?
+    public var grid: Bool?
+    public var cells: [String: TableCell]
+
+    public init(id: String = TableWorkbook.newSheetID(), name: String, size: TableSize = TableSize(rows: 10, cols: 5),
+                cols: [String: ColumnInfo]? = nil, rows: [String: RowInfo]? = nil, header: HeaderInfo? = nil, grid: Bool? = true,
+                cells: [String: TableCell] = [:]) {
+        self.id = id; self.name = name; self.size = size; self.cols = cols; self.rows = rows; self.header = header; self.grid = grid
+        self.cells = cells
+    }
+
+    enum CodingKeys: String, CodingKey { case id, name, size, cols, rows, header, grid, cells }
+
+    /// A hiányzó azonosító és név a dekódoláskor pótlódik (`TableWorkbook.decode`).
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decodeIfPresent(String.self, forKey: .id) ?? ""
+        name = try c.decodeIfPresent(String.self, forKey: .name) ?? ""
+        size = try c.decodeIfPresent(TableSize.self, forKey: .size) ?? TableSize(rows: 1, cols: 1)
+        cols = try c.decodeIfPresent([String: ColumnInfo].self, forKey: .cols)
+        rows = try c.decodeIfPresent([String: RowInfo].self, forKey: .rows)
+        header = try c.decodeIfPresent(HeaderInfo.self, forKey: .header)
+        grid = try c.decodeIfPresent(Bool.self, forKey: .grid)
+        cells = try c.decodeIfPresent([String: TableCell].self, forKey: .cells) ?? [:]
+    }
+}
+
+/// Munkafüzet (`.table`): közös stílusok, egy vagy több munkalap (docs/munkalapok-plan.md).
+public struct TableWorkbook: Codable, Equatable, Sendable {
+    public var format = "thinknodes-table"
+    public var version = 2
+    public var id: String
+    public var name: String?
+    public var styles: [CellStyle]
+    public var sheets: [TableSheet]
+
+    public init(id: String = TableDocument.newID(), name: String? = nil, styles: [CellStyle] = [CellStyle()], sheets: [TableSheet] = []) {
+        self.id = id; self.name = name; self.styles = styles.isEmpty ? [CellStyle()] : styles; self.sheets = sheets
+    }
+
+    /// Egymunkalapos munkafüzet egy táblázatból.
+    public init(_ document: TableDocument, sheet: String = TableWorkbook.defaultSheetName(1)) {
+        self.init(id: document.id, name: document.name, styles: document.styles)
+        sheets = [TableWorkbook.sheet(from: document, id: TableWorkbook.newSheetID(), name: sheet)]
+    }
+
+    public static func newSheetID() -> String { "sh-" + UUID().uuidString.prefix(8).lowercased() }
+    public static func defaultSheetName(_ number: Int) -> String { "Munka\(number)" }
+
+    static func sheet(from document: TableDocument, id: String, name: String) -> TableSheet {
+        TableSheet(id: id, name: name, size: document.size, cols: document.cols, rows: document.rows, header: document.header,
+                   grid: document.grid, cells: document.cells)
+    }
+
+    /// A munkalap munkapéldánya a munkafüzet stílusaival.
+    public func document(_ index: Int) -> TableDocument {
+        let sheet = sheets[index]
+        var document = TableDocument(id: id, name: name, rows: sheet.size.rows, cols: sheet.size.cols)
+        document.cols = sheet.cols; document.rows = sheet.rows; document.header = sheet.header; document.grid = sheet.grid
+        document.styles = styles; document.cells = sheet.cells
         return document
+    }
+
+    /// A munkapéldány visszaírása. Ha a stílusai a munkafüzetéből bővültek (`document(_:)` után), azok lesznek a közösek;
+    /// más stíluslistánál a cellák stílusa átszámozódik.
+    public mutating func setDocument(_ document: TableDocument, at index: Int) {
+        let old = sheets[index]
+        if document.styles.starts(with: styles) {
+            styles = document.styles
+            sheets[index] = TableWorkbook.sheet(from: document, id: old.id, name: old.name)
+        } else {
+            sheets[index] = TableWorkbook.sheet(from: remapped(document), id: old.id, name: old.name)
+        }
+    }
+
+    /// Új munkalap egy táblázatból (a stílusai a közösek közé kerülnek); a név foglaltnál sorszámot kap.
+    @discardableResult
+    public mutating func append(_ document: TableDocument, name: String, id: String = TableWorkbook.newSheetID()) -> Int {
+        sheets.append(TableWorkbook.sheet(from: remapped(document), id: id, name: uniqueName(name)))
+        return sheets.count - 1
+    }
+
+    /// A táblázat cellái a munkafüzet stílusindexeivel.
+    mutating func remapped(_ document: TableDocument) -> TableDocument {
+        var result = document
+        var map: [Int: Int] = [:]
+        for (key, cell) in document.cells {
+            guard let s = cell.s, s != 0 else { continue }
+            let target: Int
+            if let known = map[s] { target = known } else {
+                target = document.styles.indices.contains(s) ? styleIndex(document.styles[s]) : 0
+                map[s] = target
+            }
+            result.cells[key]?.s = target == 0 ? nil : target
+        }
+        result.styles = styles
+        return result
+    }
+
+    public mutating func styleIndex(_ style: CellStyle) -> Int {
+        if style == CellStyle() { return 0 }
+        if let index = styles.firstIndex(of: style) { return index }
+        styles.append(style)
+        return styles.count - 1
+    }
+
+    /// Munkalap azonosító vagy név (kis- és nagybetű nélkül) szerint; nil: nincs ilyen.
+    public func sheetIndex(_ key: String?) -> Int? {
+        guard let key, !key.isEmpty else { return nil }
+        if let index = sheets.firstIndex(where: { $0.id == key }) { return index }
+        let lower = key.lowercased()
+        return sheets.firstIndex { $0.name.lowercased() == lower }
+    }
+
+    /// A doboz munkalapja: az azonosító szerinti, különben az első.
+    public func activeIndex(_ key: String?) -> Int { sheetIndex(key) ?? 0 }
+
+    public var cellCount: Int { sheets.reduce(0) { $0 + $1.cells.count } }
+
+    /// Érvényes munkalapnév: 1–31 karakter, nincs benne `! ' [ ] : * ? / \`, nem kezdődik és nem végződik szóközzel.
+    public static func validSheetName(_ name: String) -> Bool {
+        !name.isEmpty && name.count <= TableLimits.maxSheetName && !name.contains(where: { "!'[]:*?/\\".contains($0) || $0.isNewline })
+            && name.trimmingCharacters(in: .whitespaces) == name
+    }
+
+    /// Egyedi név (kis- és nagybetű nélkül): foglaltnál „Név 2”, „Név 3” …; érvénytelen névből „MunkaN”.
+    public func uniqueName(_ wanted: String, except: Int? = nil) -> String {
+        var base = String(wanted.filter { !"!'[]:*?/\\".contains($0) && !$0.isNewline }.trimmingCharacters(in: .whitespaces).prefix(TableLimits.maxSheetName))
+        let taken = Set(sheets.enumerated().filter { $0.offset != except }.map { $0.element.name.lowercased() })
+        if base.isEmpty {
+            var number = sheets.count + 1
+            while taken.contains(TableWorkbook.defaultSheetName(number).lowercased()) { number += 1 }
+            return TableWorkbook.defaultSheetName(number)
+        }
+        if !taken.contains(base.lowercased()) { return base }
+        var number = 2
+        while true {
+            let suffix = " \(number)"
+            base = String(base.prefix(TableLimits.maxSheetName - suffix.count))
+            if !taken.contains((base + suffix).lowercased()) { return base + suffix }
+            number += 1
+        }
+    }
+
+    /// Beolvasás és ellenőrzés (formátum, korlátok, címek). A hiányzó vagy ismétlődő azonosító és név pótlódik.
+    public static func decode(_ data: Data) throws -> TableWorkbook {
+        guard data.count <= TableLimits.maxBytes else { throw TableDocument.Problem.tooLarge }
+        // Előbb a fejléc: a régi (1-es verziójú, munkalapok nélküli) fájl is „nem táblázat”, nem dekódolási hiba.
+        struct Header: Decodable { var format: String?; var version: Int? }
+        let header = try JSONDecoder().decode(Header.self, from: data)
+        guard header.format == "thinknodes-table", (header.version ?? 0) >= 2 else { throw TableDocument.Problem.invalidFormat }
+        var book = try JSONDecoder().decode(TableWorkbook.self, from: data)
+        guard !book.sheets.isEmpty else { throw TableDocument.Problem.invalidFormat }
+        guard book.sheets.count <= TableLimits.maxSheets, book.cellCount <= TableLimits.maxBookCells else { throw TableDocument.Problem.tooLarge }
+        if book.styles.isEmpty { book.styles = [CellStyle()] }
+        var ids = Set<String>()
+        let sheets = book.sheets
+        book.sheets = []
+        for var sheet in sheets {
+            guard sheet.cells.count <= TableLimits.maxCells else { throw TableDocument.Problem.tooLarge }
+            if sheet.id.isEmpty || ids.contains(sheet.id) { sheet.id = newSheetID() }
+            ids.insert(sheet.id)
+            sheet.name = validSheetName(sheet.name) && book.sheetIndex(sheet.name) == nil ? sheet.name : book.uniqueName(sheet.name)
+            sheet.size.rows = min(max(sheet.size.rows, 1), TableLimits.maxRows)
+            sheet.size.cols = min(max(sheet.size.cols, 1), TableLimits.maxCols)
+            for key in sheet.cells.keys {
+                guard let address = CellAddress(key), address.row < TableLimits.maxRows, address.col < TableLimits.maxCols else {
+                    throw TableDocument.Problem.invalidAddress(key)
+                }
+                sheet.size.rows = max(sheet.size.rows, address.row + 1)
+                sheet.size.cols = max(sheet.size.cols, address.col + 1)
+            }
+            book.sheets.append(sheet)
+        }
+        return book
     }
 
     public func encoded() throws -> Data {

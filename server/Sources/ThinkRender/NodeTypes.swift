@@ -30,7 +30,7 @@ package enum NodeTypes {
         "text": .init(file: "text", traits: ["file", "fileText", "comment", "surface", "elevation", "size"]),
         "code": .init(base: "text", extensions: ["json", "js", "mjs", "swift", "css"]),
         "csv": .init(base: "text", extensions: ["csv", "tsv"]),
-        "table": .init(label: "Táblázat", base: "text", extensions: ["tntable"],
+        "table": .init(label: "Táblázat", base: "text", extensions: ["table"],
                        traits: ["file", "table", "comment", "surface", "elevation", "size"]),
         "xlsx": .init(label: "Excel-táblázat", base: "text", file: "binary", extensions: ["xlsx"],
                       traits: ["file", "comment", "surface", "elevation", "size"]),
