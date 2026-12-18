@@ -59,7 +59,7 @@ server_dir="$PWD"
 # --- Témák: tesztfájlok és a hozzájuk tartozó forrásútvonalak -------------------------------
 # swift_files: Tests/ThinkNodesTests vagy Tests/ThinkTableTests alatti fájlok; js_files: Tests/Editor alatti fájlok.
 declare -A swift_files js_files
-swift_files[table]="ThinkTableTests/*.swift"
+swift_files[table]="ThinkTableTests/*.swift ThinkNodesTests/TableImportTests.swift"
 js_files[table]="table-engine.mjs table-fuzz.mjs table-workbook.mjs"
 swift_files[markdown]="ThinkNodesTests/TextWrapTests.swift ThinkNodesTests/TextNoteTests.swift"
 js_files[markdown]="text-flow.mjs text-indent.mjs"

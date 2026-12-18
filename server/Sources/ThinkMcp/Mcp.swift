@@ -602,7 +602,7 @@ struct McpServer: @unchecked Sendable {
             note: sheetNote, extra: ["box": ["type": "string", "description": "Id of the table box (from read_sheet, type table)."],
                                      "sheet": ["type": "string", "description": "The workbook sheet (tab) to read, by name or id. Default: the sheet the box shows. The result lists all sheets."],
                                      "range": ["type": "string", "description": "Cells to return, like \"A201:AD400\" (max 20000 cells). With format csv: only this part is exported."],
-                                     "format": ["type": "string", "enum": ["rows", "csv"], "description": "rows (default): values, formulas and errors as JSON. csv: the values as CSV text (comma separated, decimal point, no formulas)."]], required: ["box"])),
+                                     "format": ["type": "string", "enum": ["rows", "csv", "xlsx"], "description": "rows (default): values, formulas and errors as JSON. csv: the values as CSV text (comma separated, decimal point, no formulas). xlsx: the whole workbook as an Excel file, at a one-time download address."]], required: ["box"])),
         ("add_chart", true, pathTool("add_chart", "Add a chart of a table",
             "Puts a chart next to a table box and connects it with a line; the chart draws the table's data and follows its changes. By default the first text column gives the labels and every number column is a series.",
             note: sheetNote, destructive: false,
@@ -1897,7 +1897,18 @@ struct McpServer: @unchecked Sendable {
                     span = parsed
                 }
                 let format = arguments["format"] as? String ?? "rows"
-                guard format == "rows" || format == "csv" else { throw OutlineError("`format` must be \"rows\" or \"csv\".") }
+                guard ["rows", "csv", "xlsx"].contains(format) else { throw OutlineError("`format` must be \"rows\", \"csv\" or \"xlsx\".") }
+                // A teljes munkafüzet Excel-fájlként (TableExportXLSX): csak letöltési címen.
+                if format == "xlsx" {
+                    guard (found.file.asset as NSString).pathExtension.lowercased() != "xlsx" else {
+                        throw OutlineError("This box shows an uploaded .xlsx file; it is already an Excel workbook.")
+                    }
+                    let ticket = runtime.issue(user: user.name, project: caller.project, folder: path.parts, sheet: path.sheet ?? "", filename: found.file.asset, kind: "xlsx")
+                    var result: [String: Any] = ["box": id, "name": found.book.name ?? "", "download_url": origin + "/api/mcp-download/" + ticket,
+                                                 "download": "One-time address, valid 10 minutes: HTTP GET returns the whole workbook as an Excel file (.xlsx): every sheet, formulas with their values, styles, column widths."]
+                    result.merge(sheetInfo(found.book, found.index)) { $1 }
+                    return result
+                }
                 guard format == "csv" else {
                     var result = try McpTable.describe(document, range: span)
                     result["box"] = id
@@ -3016,7 +3027,7 @@ package func configureMcp(_ application: Application, pages: any RoutesBuilder, 
         guard access.enabled else { return plain(.notFound, "MCP is not enabled on this server.") }
         let address = clientAddress(req)
         guard failures.available(address) else { return plain(.tooManyRequests, "Too many failed attempts; wait a minute.") }
-        guard let id = req.parameters.get("ticket"), let ticket = runtime.redeem(id), ["csv", "package"].contains(ticket.kind) else {
+        guard let id = req.parameters.get("ticket"), let ticket = runtime.redeem(id), ["csv", "xlsx", "package"].contains(ticket.kind) else {
             _ = failures.allow(address)
             return plain(.notFound, "Unknown, used or expired download address; call the tool again for a new one.")
         }
@@ -3044,6 +3055,7 @@ package func configureMcp(_ application: Application, pages: any RoutesBuilder, 
                   let path = try? WorksheetPath(folder: ticket.folder, sheet: ticket.sheet, main: false),
                   let bytes = try? store.attachmentData(path, named: ticket.filename, user: user, unlocks: []),
                   let book = try? TableWorkbook.decode(bytes) else { return nil }
+            if ticket.kind == "xlsx" { return (TableFiles.xlsx(book), book.name ?? "table") }
             // A tartomány előtt a munkalap azonosítója („sh-…!A1:D50”, tartomány nélkül „sh-…!”).
             let parts = (ticket.range ?? "").split(separator: "!", maxSplits: 1, omittingEmptySubsequences: false).map(String.init)
             let index = parts.count == 2 ? book.activeIndex(parts[0]) : 0
@@ -3053,9 +3065,11 @@ package func configureMcp(_ application: Application, pages: any RoutesBuilder, 
         }
         guard let made else { return plain(.notFound, "The table no longer exists or cannot be read.") }
         var headers = HTTPHeaders()
-        headers.contentType = HTTPMediaType(type: "text", subType: "csv", parameters: ["charset": "utf-8"])
-        let encoded = (made.name + ".csv").addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? "table.csv"
-        headers.replaceOrAdd(name: .contentDisposition, value: "attachment; filename=\"table.csv\"; filename*=UTF-8''" + encoded)
+        let ext = ticket.kind == "xlsx" ? "xlsx" : "csv"
+        headers.contentType = ticket.kind == "xlsx" ? HTTPMediaType(type: "application", subType: "vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+            : HTTPMediaType(type: "text", subType: "csv", parameters: ["charset": "utf-8"])
+        let encoded = (made.name + "." + ext).addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? "table." + ext
+        headers.replaceOrAdd(name: .contentDisposition, value: "attachment; filename=\"table.\(ext)\"; filename*=UTF-8''" + encoded)
         headers.replaceOrAdd(name: .cacheControl, value: "no-store")
         return Response(status: .ok, headers: headers, body: .init(data: made.data))
     }

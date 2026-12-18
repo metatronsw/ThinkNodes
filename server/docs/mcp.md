@@ -344,6 +344,12 @@ Ha a dobozpár nem egyértelmű, a szerver felsorolja a szóba jövő vonalakat,
 - **Munkafüzet:** a táblázat több munkalapos lehet (fülek a doboz alján). A `read_table` és a `write_table` a doboz
   mutatott munkalapján dolgozik; a `sheet` (név vagy azonosító) másikat választ. Több munkalapnál a válasz `sheet`
   (a választott) és `sheets` (mind) mezőt kap. Képlet más munkalapra: `=Költség!B2`, `='Bevétel 2024'!A1:A9`.
+- **`table_sheets`** (`box`, `action`): `add` (új, üres munkalap a mutatott után; `name` választható), `rename` (`name`;
+  a rá mutató képletek követik), `duplicate`, `delete` (az utolsó nem; a rá mutató képletekből `#REF!`), `move` (`to`:
+  1-től számolt hely), `show` (a doboz ezt mutatja, mindenkinek). `sheet` nélkül a mutatott munkalapra vonatkozik.
+  Parancs: `/táblázatlap új | másolat | törlés | balra | jobbra | átnevezés`.
+- **`read_table` `format: "xlsx"`:** a teljes munkafüzet Excel-fájlként (munkalapok, képletek az értékükkel,
+  stílusok, oszlopszélesség), egyszer használható letöltési címen. A böngészőnek: `GET /api/table-export/<lap>?name=<x.table>&format=xlsx`.
 - **`read_table`** (`box`): a megjelenített értékek soronként, a képletek címenként, a hibák (az első 200 sor, 30 oszlop).
   Nagy táblázat: `range` (pl. `"A201:AD400"`, legfeljebb 20 000 cella; a válasz `next_range` mezője a következő lap),
   vagy `format: "csv"`: a teljes táblázat (vagy a `range`) statikus pillanatképe, a képletek helyén az értékükkel. A CSV
@@ -352,7 +358,8 @@ Ha a dobozpár nem egyértelmű, a szerver felsorolja a szóba jövő vonalakat,
   (választható `&range=A1:D50`) útvonal; a szerkesztő helyi menüje erre köthető.
 - **`add_chart`** (`table`, `kind`: `bar` / `line` / `pie` / `scatter`): grafikon a táblázat mellé, vonallal bekötve; a
   táblázat változását követi. `labels` (címkeoszlop, pl. `"A"`), `values` (adatoszlopok, pl. `["B", "C"]`, legfeljebb 8);
-  nélkülük az első szöveges oszlop a címke és minden számoszlop egy adatsor.
+  nélkülük az első szöveges oszlop a címke és minden számoszlop egy adatsor. `sheet`: több munkalapos táblázatnál
+  melyik munkalapot rajzolja (alapértelmezés: a mutatott).
 - **`move_folder`** (`path`, `folder`): mappa áthelyezése másik mappába vagy a projekt gyökerébe (`"projekt"`); a rá
   mutató laplinkek és fájlhivatkozások követik. Más projektbe is mehet (10. fejezet).
 

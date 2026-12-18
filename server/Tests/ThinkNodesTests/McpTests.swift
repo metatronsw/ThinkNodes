@@ -943,6 +943,13 @@ private struct McpShop {
     verify(tableNode.file?.sheet != nil && workbook.nodes.first { $0.id == planChart["box"] as? String }?.chart?.sheet != nil)
     verify(try await tool(browser, project: key, token: token, "table_sheets", ["path": sheetPath, "box": tableBox, "action": "show", "sheet": "Bevétel 2024"])["shown"] as? String == "Bevétel 2024")
     verify(try load(sheetPath).nodes.first { $0.id == tableBox }?.file?.sheet == nil)
+    // A teljes munkafüzet Excel-fájlként, egyszer használható címen.
+    let excel = try await tool(browser, project: key, token: token, "read_table", ["path": sheetPath, "box": tableBox, "format": "xlsx"])
+    let excelPath = try #require((excel["download_url"] as? String).flatMap { URL(string: $0)?.path })
+    try await browser.test(.GET, excelPath) { response in
+        verify(response.status == .ok && response.headers.contentType?.subType == "vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+        verify(response.body.readableBytes > 500 && response.body.getString(at: 0, length: 2) == "PK")
+    }
     }
 
     func manageFilesMessagesAndGuide(_ browser: some TestingApplicationTester, token: String, sheetPath: String, box: String) async throws {

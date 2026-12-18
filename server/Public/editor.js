@@ -40,7 +40,7 @@ import {activeIndex, cellName, columnName, decodeWorkbook, encodeWorkbook, limit
 import {TableEditor} from "./table/table-edit.js";
 import {addSheet, deleteSheet, duplicateSheet, moveSheet, renameSheet} from "./table/table-workbook.js";
 import {borderModes, copyCells, formatKey, leastRowHeight, numberFormats, pasteCells, peerMark, renderTable, renderTableEditor, revealActive, rowHeight, tableHeight, tableToolbar, tableWidth} from "./table/table-view.js";
-import {askNewTable, askReimport, askWorkbook, createEmptyTable, createTableFromTSV, exportURL, extensionOf, importableExtensions, importableLabel, tableBoxProperties, tableFromSource, tableFromUpload, workbookBoxProperties, workbookContent} from "./table/table-files.js";
+import {askNewTable, askReimport, askWorkbook, createEmptyTable, createTableFromTSV, exportURL, extensionOf, importableExtensions, importableLabel, tableBoxProperties, tableFromSource, tableFromUpload, tablesFromSource, tablesFromUpload, workbookBoxProperties, workbookContent} from "./table/table-files.js";
 import {looksTabular} from "./table/table-clipboard.js";
 import {detectSeparator, parseCSVRows, writeCSVRows} from "./table/table-csv.js";
 import {colouredLimit, highlightHTML, highlightTokens, supportsHighlight, tokensHTML} from "./highlight/index.js?v=5";
@@ -5582,7 +5582,7 @@ createApp({
             const choice = await askWorkbook(blob.name);
             if (!choice) continue;
             if (!online.value) throw Error(connectionLost);
-            for (const properties of choice === "table" ? await workbookTables(blob) : await workbookViews(blob)) {
+            for (const properties of choice === "view" ? await workbookViews(blob) : await workbookTables(blob, choice === "split")) {
               const y = bottom + (belowButton || bottom !== position.y ? properties.height / 2 : 0);
               add({x: position.x, y}, properties);
               bottom = y + properties.height / 2 + 46;
@@ -5601,12 +5601,13 @@ createApp({
       if (failures.length) throw Error(failures.join("\n"));
     }
 
-    // Szerkeszthető táblázat a feltöltött munkafüzetből: egy doboz, minden munkalappal (docs/munkalapok-plan.md). Az .xlsx csak
-    // a kérés törzsében megy át, nem tárolódik: a sikeres átalakítás után az eredetiből nem marad semmi a lapon.
-    async function workbookTables(blob) {
-      const result = await tableFromUpload(path, csrf, blob, blob.name);
-      if (result.truncated) problem.value = "A munkafüzet túl nagy volt; a korlát (1000 sor × 100 oszlop) fölötti rész kimaradt.";
-      return [tableBoxProperties(result)];
+    // Szerkeszthető táblázat a feltöltött munkafüzetből: egy doboz, minden munkalappal, vagy (`split`) munkalaponként külön
+    // doboz (docs/munkalapok-plan.md 4.). Az .xlsx csak a kérés törzsében megy át, nem tárolódik: a sikeres átalakítás után
+    // az eredetiből nem marad semmi a lapon.
+    async function workbookTables(blob, split = false) {
+      const results = split ? await tablesFromUpload(path, csrf, blob, blob.name) : [await tableFromUpload(path, csrf, blob, blob.name)];
+      if (results.some(result => result.truncated)) problem.value = "A munkafüzet túl nagy volt; a korlát (1000 sor × 100 oszlop) fölötti rész kimaradt.";
+      return results.map(tableBoxProperties);
     }
     // Csak nézhető feltöltés: az .xlsx a lap mappájába kerül, egy `xlsx` doboz mutatja (minden munkalapjával). Ha a fájl nem
     // olvasható munkafüzet, dokumentumdoboz lesz (letölthető marad).
@@ -5765,9 +5766,12 @@ createApp({
     // Csak nézhető munkafüzetből szerkeszthető táblázat a doboz mellé (jobbra). A munkafüzet és a doboza marad.
     async function convertWorkbook(node) {
       if (!online.value || readOnly) return;
-      const own = node.file.source == null;
-      const results = [own ? await tableFromSource(path, csrf, node.file.asset)
-        : await tableFromUpload(path, csrf, await (await checked(await fetch(fileURL(path, node.file)))).blob(), node.file.filename ?? node.file.asset)];
+      const choice = await askWorkbook(node.file.filename ?? node.file.asset, {view: false});
+      if (!choice || !online.value) return;
+      const own = node.file.source == null, split = choice === "split";
+      const blob = own ? null : await (await checked(await fetch(fileURL(path, node.file)))).blob(), name = node.file.filename ?? node.file.asset;
+      const results = [own ? await (split ? tablesFromSource : tableFromSource)(path, csrf, node.file.asset)
+        : await (split ? tablesFromUpload : tableFromUpload)(path, csrf, blob, name)].flat();
       if (results.some(result => result.truncated)) problem.value = "A munkafüzet túl nagy volt; a korlát (1000 sor × 100 oszlop) fölötti rész kimaradt.";
       const current = nodeMap.value.get(node.id) ?? node, placed = [];
       let top = current.position.y - current.height / 2;
@@ -10358,6 +10362,17 @@ createApp({
       if (key !== revealedCell) { revealedCell = key; revealActive(mount, editor); }
     }));
 
+    // Táblázat letöltése: CSV (a mutatott munkalap) vagy xlsx (a teljes munkafüzet, TableExportXLSX). Szerkesztés közben
+    // előbb a még el nem mentett módosítás megy ki (a letöltés a szerver példányából készül).
+    async function downloadTable(node, format) {
+      if (tableEdit.value?.id === node.id) tableEdit.value.editor.commitDraft();
+      if (pendingFileSaves.has(node.id)) await saveFileText(node.id);
+      const link = document.createElement("a");
+      link.href = exportURL(fileSheet(path, node.file), node.file.asset, format, sheetOf(node));
+      link.download = "";
+      document.body.append(link); link.click(); link.remove();
+    }
+
     // Panelről végzett módosítás (név, fejlécsor, rács).
     function modifyTable(node, update) {
       if (tableEdit.value?.id === node.id) {
@@ -10380,13 +10395,20 @@ createApp({
       const choice = await browseFiles({mode: "pick", extensions: [...importableExtensions]});
       if (!choice || choice.kind !== "file") return null;
       if (!importableExtensions.has(extensionOf(choice.name))) throw Error("Ebből a fájltípusból még nem készíthető táblázat (" + importableLabel + ").");
-      // Új táblázatnál a munkafüzet minden munkalapja (egy munkafüzetben); újraimportálásnál az első munkalap.
+      // Új táblázatnál a munkafüzet minden munkalapja: egy doboz fülekkel, vagy (kérésre) munkalaponként külön doboz;
+      // újraimportálásnál a `target` szerint (a mutatott munkalap, vagy az egész munkafüzet).
+      let split = false;
+      if (!target && extensionOf(choice.name) === "xlsx") {
+        const how = await askWorkbook(choice.name, {view: false});
+        if (!how) return null;
+        split = how === "split";
+      }
       const own = folder.split("/").slice(1).map(decodeURIComponent).join("/");
-      if (!choice.common && choice.source === own) return tableFromSource(path, csrf, choice.asset ?? choice.name, target);
+      if (!choice.common && choice.source === own) return split ? tablesFromSource(path, csrf, choice.asset ?? choice.name) : tableFromSource(path, csrf, choice.asset ?? choice.name, target);
       const sheet = choice.common ? "" : [choice.project, ...(choice.source ? choice.source.split("/").map(encodeURIComponent) : [])].join("/");
       const url = choice.common ? fileURL("", {source: choice.source, asset: choice.asset ?? choice.name}) : assetURL(sheet, choice.asset ?? choice.name);
       const blob = await (await checked(await fetch(url))).blob();
-      return tableFromUpload(path, csrf, blob, choice.name, target);
+      return split ? tablesFromUpload(path, csrf, blob, choice.name) : tableFromUpload(path, csrf, blob, choice.name, target);
     }
 
     // Tartalom cseréje fájlból (docs/EXCEL.md 7. fejezet): részleges (adatcsere, a formázás marad) vagy teljes csere.
@@ -10396,7 +10418,7 @@ createApp({
       if (!choice || !online.value) return;
       if (!(await selectNode(node.id))) return;
       stopTableEdit();
-      const target = {into: node.file.asset, sheet: node.file.sheet, mode: choice.mode};
+      const target = {into: node.file.asset, sheet: node.file.sheet, mode: choice.mode, scope: choice.scope};
       let result;
       if (choice.source === "upload") {
         if (!importableExtensions.has(extensionOf(choice.file.name))) throw Error("Most " + importableLabel + " fájlból lehet importálni.");
@@ -10417,7 +10439,10 @@ createApp({
       if (choice.mode === "empty") result = await createEmptyTable(path, csrf, choice.rows, choice.cols);
       else if (choice.mode === "upload") {
         if (!importableExtensions.has(extensionOf(choice.file.name))) throw Error("Ebből a fájltípusból még nem készíthető táblázat (" + importableLabel + ").");
-        result = await tableFromUpload(path, csrf, choice.file, choice.file.name);
+        // Excel-munkafüzetből: egy doboz fülekkel, vagy munkalaponként külön doboz.
+        const split = extensionOf(choice.file.name) === "xlsx" ? await askWorkbook(choice.file.name, {view: false}) : "table";
+        if (!split) return;
+        result = split === "split" ? await tablesFromUpload(path, csrf, choice.file, choice.file.name) : await tableFromUpload(path, csrf, choice.file, choice.file.name);
       } else {
         result = await tableFromProject();
         if (!result) return;
@@ -16882,11 +16907,10 @@ createApp({
           propertyTools(button("Grafikon létrehozása", () => addChartBox(single), {symbol: "chart", disabled: !online.value})),
           propertyTools(
             button("Tartalom cseréje fájlból…", () => transfer(() => reimportTable(single)), {symbol: "restore", disabled: !online.value || !!occupied(single.id)}),
-            tool("table-csv", button("", () => {
-              const link = document.createElement("a");
-              link.href = exportURL(fileSheet(path, single.file), single.file.asset, "csv"); link.download = "";
-              document.body.append(link); link.click(); link.remove();
-            }, {class: "button option-icon", symbol: "download", ...controlName("Letöltés CSV-ként")})),
+            tool("table-csv", button("", () => downloadTable(single, "csv"), {class: "button option-icon", symbol: "download",
+              ...controlName(sheetTabs(single) ? "A mutatott munkalap letöltése CSV-ként" : "Letöltés CSV-ként")})),
+            tool("table-xlsx", button("", () => downloadTable(single, "xlsx"), {class: "button option-icon", symbol: "package",
+              ...controlName("Letöltés Excel-munkafüzetként (.xlsx, minden munkalappal)")})),
             h("small", {class: "muted", role: "status"}, fileSaveState.value.get(single.id) ?? ""),
           ),
         ]));

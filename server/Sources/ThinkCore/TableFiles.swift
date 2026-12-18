@@ -137,6 +137,24 @@ extension WorksheetStore {
     }
 }
 
+extension TableFiles {
+    /// Az egész munkafüzet cseréje (`scope=book`): a forrás munkalapjai név szerint (kis- és nagybetű nélkül) párosítva
+    /// cserélődnek (`TableMerge`, a `mode` szerint), a párosítatlanok a végére kerülnek; a többi munkalap marad.
+    static func reimportWorkbook(_ book: inout TableWorkbook, from source: TableWorkbook, mode: TableImportMode) throws {
+        for index in source.sheets.indices {
+            let name = source.sheets[index].name.lowercased(), incoming = source.document(index)
+            if let at = book.sheets.firstIndex(where: { $0.name.lowercased() == name }) {
+                book.setDocument(TableMerge.reimport(book.document(at), with: incoming, mode: mode), at: at)
+            } else {
+                guard book.sheets.count < TableLimits.maxSheets else { throw Abort(.payloadTooLarge, reason: "Legfeljebb \(TableLimits.maxSheets) munkalap lehet.") }
+                book.append(incoming, name: source.sheets[index].name)
+            }
+        }
+        guard book.cellCount <= TableLimits.maxBookCells else { throw Abort(.payloadTooLarge, reason: "A munkafüzet túl nagy lenne (legfeljebb \(TableLimits.maxBookCells) cella).") }
+        TableEngine.recalculate(&book)
+    }
+}
+
 package struct TableImportResult: Content {
     package var asset: String
     var filename: String
@@ -153,9 +171,12 @@ package struct TableImportResult: Content {
 /// - `POST /api/table/<lap>?name=<fájlnév.csv>` + törzs: feltöltött fájlból új táblázat; a feltöltött fájl nem tárolódik.
 /// - `&split=1`: több munkalapos fájlból (xlsx) munkalaponként külön táblázat, a válasz ezek listája.
 /// - mindkettő `&into=<meglévő .table>&sheet=<munkalap-azonosító>&mode=full|partial`: újraimportálás a meglévő táblázat
-///   munkalapjába (`TableMerge`; a forrás első munkalapja).
+///   munkalapjába (`TableMerge`; a forrás első munkalapja). `&scope=book`: az egész munkafüzet – a forrás munkalapjai név
+///   szerint párosítva cserélődnek, az újak a végére kerülnek (docs/munkalapok-plan.md 4.).
 /// - `GET /api/table-export/<lap>?name=<x.table>&format=csv[&sheet=<azonosító>][&range=A1:D50]`: letöltés (értékek
-///   pillanatképe, képletek nélkül).
+///   pillanatképe, képletek nélkül; a mutatott vagy a megadott munkalap).
+/// - `GET /api/table-export/<lap>?name=<x.table>&format=xlsx`: a teljes munkafüzet Excel-fájlként (munkalapok, képletek,
+///   stílusok; TableExportXLSX).
 /// A táblázat és a forrásfájl között nincs kapcsolat: a táblázat a beolvasáskori tartalom másolata.
 package func registerTableRoutes(_ app: any RoutesBuilder, store: WorksheetStore,
                          identity: @escaping @Sendable (Request) throws -> (user: User?, unlocks: Set<String>),
@@ -172,6 +193,7 @@ package func registerTableRoutes(_ app: any RoutesBuilder, store: WorksheetStore
         let mode = TableImportMode(rawValue: req.query[String.self, at: "mode"] ?? "partial") ?? .partial
         let split = req.query[String.self, at: "split"] == "1" && into == nil
         let sheet = req.query[String.self, at: "sheet"]
+        let whole = req.query[String.self, at: "scope"] == "book" && into != nil
         let results = try await req.application.threadPool.runIfActive { () throws -> [TableImportResult] in
             let data: Data, sourceName: String
             if let from {
@@ -181,12 +203,19 @@ package func registerTableRoutes(_ app: any RoutesBuilder, store: WorksheetStore
                 data = body
                 sourceName = (uploadName as NSString).lastPathComponent
             } else { throw Abort(.badRequest) }
-            let converted = try TableFiles.convert(data, filename: sourceName, split: split || into != nil)
+            let converted = try TableFiles.convert(data, filename: sourceName, split: split || (into != nil && !whole))
             guard let (first, truncated) = converted.first else { throw Abort(.unprocessableEntity) }
             if let into {
                 let filename = try store.attachmentFilename(path, named: into, user: who.user, unlocks: who.unlocks)
                 guard TableFiles.isTable(filename) else { throw Abort(.badRequest, reason: "A cél csak táblázat lehet.") }
                 var book = try TableWorkbook.decode(store.attachmentData(path, named: into, user: who.user, unlocks: who.unlocks))
+                if whole {
+                    try TableFiles.reimportWorkbook(&book, from: first, mode: mode)
+                    try store.storeAttachment(book.encoded(), named: into, at: path, user: who.user, unlocks: who.unlocks, replaceText: true)
+                    let largest = book.sheets.map(\.size).max { $0.rows * $0.cols < $1.rows * $1.cols } ?? TableSize(rows: 1, cols: 1)
+                    return [TableImportResult(asset: into, filename: filename, name: book.name, rows: largest.rows, cols: largest.cols,
+                                              truncated: truncated, sheets: book.sheets.count)]
+                }
                 let index = book.activeIndex(sheet)
                 let merged = TableMerge.reimport(book.document(index), with: first.document(0), mode: mode)
                 book.setDocument(merged, at: index)
@@ -216,13 +245,23 @@ package func registerTableRoutes(_ app: any RoutesBuilder, store: WorksheetStore
         return split ? try await results.encodeResponse(for: req) : try await results[0].encodeResponse(for: req)
     }
 
-    // Letöltés: `GET /api/table-export/<lap>?name=<x.table>&format=csv[&sheet=<azonosító>]` (később xlsx).
+    // Letöltés: `GET /api/table-export/<lap>?name=<x.table>&format=csv[&sheet=<azonosító>]` vagy `format=xlsx`.
     app.get("api", "table-export", "**") { req async throws -> Response in
         let who = try identity(req)
         let path = try await store.sheetPath(req)
         guard let name = req.query[String.self, at: "name"] else { throw Abort(.badRequest) }
         let sheet = req.query[String.self, at: "sheet"]
-        guard (req.query[String.self, at: "format"] ?? "csv") == "csv" else { throw Abort(.badRequest, reason: "Ismeretlen formátum.") }
+        let format = req.query[String.self, at: "format"] ?? "csv"
+        guard format == "csv" || format == "xlsx" else { throw Abort(.badRequest, reason: "Ismeretlen formátum.") }
+        if format == "xlsx" {
+            let (data, stem) = try await req.application.threadPool.runIfActive {
+                guard TableFiles.isTable(try store.attachmentFilename(path, named: name, user: who.user, unlocks: who.unlocks)) else { throw Abort(.badRequest) }
+                let book = try TableWorkbook.decode(store.attachmentData(path, named: name, user: who.user, unlocks: who.unlocks))
+                return (TableFiles.xlsx(book), book.name)
+            }
+            return TableFiles.download(data, filename: (stem ?? "táblázat") + ".xlsx", fallback: "table.xlsx",
+                                       type: HTTPMediaType(type: "application", subType: "vnd.openxmlformats-officedocument.spreadsheetml.sheet"))
+        }
         // Választható tartomány (`range=A1:D50`); nélküle a teljes táblázat.
         let span = try req.query[String.self, at: "range"].map { text -> (rows: Range<Int>, cols: Range<Int>) in
             guard let span = TableCSV.range(text) else { throw Abort(.badRequest, reason: "Hibás tartomány.") }
@@ -235,11 +274,22 @@ package func registerTableRoutes(_ app: any RoutesBuilder, store: WorksheetStore
             let stem = book.sheets.count > 1 ? (book.name ?? "táblázat") + " – " + book.sheets[index].name : book.name
             return (TableCSV.export(book.document(index), rows: span?.rows, cols: span?.cols), stem)
         }
-        let filename = (stem ?? "táblázat") + ".csv"
+        return TableFiles.download(data, filename: (stem ?? "táblázat") + ".csv", fallback: "table.csv",
+                                   type: HTTPMediaType(type: "text", subType: "csv", parameters: ["charset": "utf-8"]))
+    }
+}
+
+extension TableFiles {
+    /// A munkafüzet Excel-fájlként (tömörítetlen ZIP: az Excel, a Numbers és a LibreOffice is olvassa).
+    package static func xlsx(_ book: TableWorkbook) -> Data {
+        StoredZip.archive(TableExportXLSX.parts(book))
+    }
+
+    static func download(_ data: Data, filename: String, fallback: String, type: HTTPMediaType) -> Response {
         var headers = HTTPHeaders()
-        headers.contentType = HTTPMediaType(type: "text", subType: "csv", parameters: ["charset": "utf-8"])
-        let encoded = filename.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? "table.csv"
-        headers.replaceOrAdd(name: .contentDisposition, value: "attachment; filename=\"table.csv\"; filename*=UTF-8''" + encoded)
+        headers.contentType = type
+        let encoded = filename.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? fallback
+        headers.replaceOrAdd(name: .contentDisposition, value: "attachment; filename=\"\(fallback)\"; filename*=UTF-8''" + encoded)
         return Response(status: .ok, headers: headers, body: .init(data: data))
     }
 }
