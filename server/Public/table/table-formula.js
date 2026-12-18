@@ -11,6 +11,8 @@ const errorCodes = ["#DIV/0!", "#REF!", "#VALUE!", "#NAME?", "#N/A", "#NUM!", "#
 // - csak egy tartomány (`=A1:B2`, `=B:B`): összeg lesz belőle, `=SUM(A1:B2)` (Numbers: „=” után kijelölt tartomány);
 // - a hiányzó záró zárójelek a végére kerülnek (Excel, LibreOffice: `=SUM(A1:B2` → `=SUM(A1:B2)`, `=ROUND(SUM(A1:A3`
 //   → `=ROUND(SUM(A1:A3))`). Az idézőjeles szövegben és a '…' táblanévben lévő zárójel nem számít.
+// - függvényen kívül, műveletben álló tartomány is összeg lesz (`=A1:D4-1000` → `=SUM(A1:D4)-1000`): ott a tartomány
+//   mindig #VALUE! volna; „=” után kijelölt tartomány, majd művelet – ugyanaz a szándék, mint a magában álló tartománynál.
 // A felesleges záró zárójelhez nem nyúl (az hibás képlet marad, mint máshol). 2026-12-18.
 const lonelyRange = /^(\$?[A-Z]{1,3}\$?[0-9]+:\$?[A-Z]{1,3}\$?[0-9]+|\$?[A-Z]{1,3}:\$?[A-Z]{1,3}|\$?[0-9]+:\$?[0-9]+)$/i;
 export function completeFormula(text) {
@@ -24,7 +26,34 @@ export function completeFormula(text) {
     else if (ch === "(") depth++;
     else if (ch === ")" && depth > 0) depth--;
   }
-  return quote || depth === 0 ? text : text.trimEnd() + ")".repeat(depth);
+  const closed = quote || depth === 0 ? text : text.trimEnd() + ")".repeat(depth);
+  return quote ? closed : sumLooseRanges(closed);
+}
+
+// Függvényen kívüli (csak csoportosító zárójelben álló) tartományok SUM-ba: `=A1:B2*2`, `=(A1:A3)-1`. Idézőjelben, más
+// táblára mutató hivatkozásban ('T'!A1:B2, T!A1:B2) és függvény argumentumában (`=SUM(A1:B2)`, `=MAX(A1:A3-1)`) nem.
+const rangeAt = /\$?[A-Z]{1,3}\$?[0-9]+:\$?[A-Z]{1,3}\$?[0-9]+|\$?[A-Z]{1,3}:\$?[A-Z]{1,3}|\$?[0-9]+:\$?[0-9]+/iy;
+function sumLooseRanges(text) {
+  let out = "", quote = null;
+  const stack = [];
+  for (let i = 0; i < text.length;) {
+    const ch = text[i];
+    if (quote) { out += ch; if (ch === quote) quote = null; i++; continue; }
+    if (ch === '"' || ch === "'") { quote = ch; out += ch; i++; continue; }
+    // Név utáni zárójel függvényhívás ("f"), a többi csoportosítás ("g").
+    if (ch === "(") { stack.push(/[\p{L}][\p{L}\p{N}_.]*$/u.test(out.trimEnd()) ? "f" : "g"); out += ch; i++; continue; }
+    if (ch === ")") { stack.pop(); out += ch; i++; continue; }
+    rangeAt.lastIndex = i;
+    const found = i > 0 && !/[\p{L}\p{N}_.$!:]/u.test(text[i - 1]) ? rangeAt.exec(text) : null;
+    const after = found ? text[i + found[0].length] : null;
+    if (found && !(after && /[\p{L}\p{N}_.:(!]/u.test(after))) {
+      out += stack.includes("f") ? found[0] : "SUM(" + found[0].toUpperCase() + ")";
+      i += found[0].length;
+      continue;
+    }
+    out += ch; i++;
+  }
+  return out;
 }
 
 // Képlet végén álló függvénynév (operátor, nyitó zárójel vagy elválasztó után), pl. `=SUM`, `=2*átlag`: kijelöléskor

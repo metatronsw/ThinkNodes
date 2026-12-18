@@ -17,6 +17,8 @@
 - **Képletírás:** „=” után kijelölt tartományból Enterre `=SUM(…)` lesz; a hiányzó záró zárójel magától a végére kerül, függvénynév után kijelöléskor a nyitó is. Nyíllal is lehet hivatkozni (Shift + nyíl: tartomány, F2 vált a kurzormozgatásra).
 - **Meglévő képlet egérrel:** dupla kattintással megnyitott képletben az egérrel kijelölt cellák a kurzornál álló (a végén: az utolsó) hivatkozást cserélik, a szerkesztés nem zárul le.
 - **Cellás helyi menü:** szerkesztés közben jobb kattintás a cellán, sor- vagy oszlopfejlécen: kivágás / másolás / beillesztés, tartalom törlése, visszavonás; cellaszín, betűszín, félkövér, dőlt, aláhúzott, áthúzott; igazítás, számformátum, tizedesjegyek, Σ, formázás törlése; keret (szín, hová, vastagság, stílus – a vastagság a meglévő keretet is átállítja); sor és oszlop beszúrása, törlése.
+- **MakeSnapshoot:** a cellás menü gombja a kijelölt képletek helyére a mostani értéküket teszi (a cella „rögzített” jelet kap, a súgója mutatja az eredeti képletet); visszavonható.
+- **Tartomány műveletben:** „=” után kijelölt tartomány és utána művelet (`=A1:D4-1000`) elfogadáskor összeg lesz: `=SUM(A1:D4)-1000`.
 
 ## 2026-12-18 – Felugró panelek, Files panel, lapszám, képpéldányok
 

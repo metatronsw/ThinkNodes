@@ -309,6 +309,24 @@ export class TableEditor {
     this.changed([]);
   }
 
+  // MakeSnapshoot (cellás helyi menü): a kijelölés képletes cellái a mostani értéküket kapják, a képlet megszűnik. Az
+  // eredeti képlet `fx` megjegyzésként marad (mint a nem támogatott importált képletnél): a cella „rögzített” jelet kap, a
+  // súgója mutatja a képletet. Visszavonható. Igaz, ha volt képletes cella.
+  hasFormula() { return !this.plain && [...this.selectedNames()].some(name => this.doc.cells[name]?.f != null); }
+  snapshot() {
+    if (this.plain) return false;
+    this.commitDraft();
+    const names = [...this.selectedNames()].filter(name => this.doc.cells[name]?.f != null);
+    if (!names.length) return false;
+    this.record();
+    for (const name of names) {
+      const {f, ...cell} = this.doc.cells[name];
+      setCell(this.doc, name, {...cell, fx: f});
+    }
+    this.changed(names);
+    return true;
+  }
+
   // A keret vonala (vastagság, stílus, szín): a következő keret ezt kapja, és a kijelölés meglévő keretei is átállnak
   // (így lehet utólag vastagítani vagy átszínezni a rácsot). Igaz, ha a táblázat változott.
   setBorderLine(change) {

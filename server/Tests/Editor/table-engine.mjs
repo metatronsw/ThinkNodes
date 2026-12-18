@@ -117,7 +117,10 @@ check("képlet: automatikus SUM és zárójelezés", () => {
   const cases = [["=A1:B2", "=SUM(A1:B2)"], ["= b2:c3 ", "=SUM(B2:C3)"], ["=$A$1:B$2", "=SUM($A$1:B$2)"], ["=B:B", "=SUM(B:B)"], ["=2:3", "=SUM(2:3)"],
     ["=A1", "=A1"], ["=SUM(A1:B2", "=SUM(A1:B2)"], ["=ROUND(SUM(A1:A3", "=ROUND(SUM(A1:A3))"], ["=SUM(A1:B2)", "=SUM(A1:B2)"],
     ["=IF(A1>0;\"(\";B1", "=IF(A1>0;\"(\";B1)"], ["=\"(\"", "=\"(\""], ["=A1+(B1", "=A1+(B1)"], ["=SUM(A1))", "=SUM(A1))"], ["A1:B2", "A1:B2"],
-    ["=A1:B2*2", "=A1:B2*2"]];
+    // Függvényen kívül, műveletben álló tartomány is összeg lesz (2026-12-18); függvényben, idézőjelben, más táblán nem.
+    ["=A1:B2*2", "=SUM(A1:B2)*2"], ["=a1:d4-1000", "=SUM(A1:D4)-1000"], ["=(A1:D4)-1", "=(SUM(A1:D4))-1"], ["=b:b+C1:C3", "=SUM(B:B)+SUM(C1:C3)"],
+    ["=MAX(A1:A3-1)", "=MAX(A1:A3-1)"], ["=IF(A1>0;A1:A3;0)", "=IF(A1>0;A1:A3;0)"], ["='T'!A1:B2-1", "='T'!A1:B2-1"], ["=T!A1:B2-1", "=T!A1:B2-1"],
+    ["=\"A1:B2\"&A1", "=\"A1:B2\"&A1"], ["=SUM(A1:A2)+(B1:B2)*2", "=SUM(A1:A2)+(SUM(B1:B2))*2"]];
   for (const [input, output] of cases) assert.equal(completeFormula(input), output, input);
   assert.equal(trailingFunction("=SUM"), "SUM");
   assert.equal(trailingFunction("=2*átlag"), "átlag");
@@ -214,6 +217,25 @@ check("képlet: meglévő hivatkozás cseréje egérrel", () => {
   // Gépelés után a rámutatás véget ér.
   edit.setDraft("=A1+C3:D4*2+"); assert.equal(edit.pointSpan, null);
   edit.cancelDraft();
+});
+
+// MakeSnapshoot: a képlet helyére az értéke, a képlet `fx` megjegyzés; a rá hivatkozó képlet tovább számol (2026-12-18).
+check("MakeSnapshoot: képletek értékének rögzítése", () => {
+  const doc = emptyTable("T", 6, 3), edit = new TableEditor(doc, {});
+  const put = (r, c, text) => { edit.select(r, c); edit.startDraft(text); edit.commitDraft(); };
+  put(0, 0, "10"); put(1, 0, "20"); put(2, 0, "=SUM(A1:A2)"); put(3, 0, "=A3*2"); put(0, 1, "szöveg");
+  edit.select(0, 0); edit.select(2, 1, true);
+  assert.ok(edit.hasFormula());
+  assert.ok(edit.snapshot());
+  assert.deepEqual(doc.cells.A3, {v: 30, fx: "SUM(A1:A2)"});
+  assert.equal(doc.cells.A4.f, "A3*2", "a kijelölésen kívüli képlet marad");
+  assert.equal(edit.rawText("A3"), "30");
+  put(0, 0, "100");
+  assert.equal(doc.cells.A3.v, 30, "a rögzített érték nem számol újra");
+  assert.equal(doc.cells.A4.v, 60);
+  edit.undo(); edit.undo();
+  assert.equal(doc.cells.A3.f, "SUM(A1:A2)", "visszavonható");
+  edit.select(0, 1); assert.equal(edit.hasFormula(), false); assert.equal(edit.snapshot(), false);
 });
 
 if (failures) { console.error(failures + " hiba"); process.exit(1); }

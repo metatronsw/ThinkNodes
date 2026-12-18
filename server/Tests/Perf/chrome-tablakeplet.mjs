@@ -57,6 +57,15 @@ try {
   check(r.typed === "=átlag(A1:A2" && r.bar === "=átlag(A1:A2)" && r.text === "1,5", `„=átlag”, kijelölés, Enter → ${r.bar} = ${r.text} (gépelés közben: ${r.typed})`);
   r = await formula([3, 2], "=SUM(", [0, 1], [1, 1]);
   check(r.typed === "=SUM(B1:B2" && r.bar === "=SUM(B1:B2)" && r.text === "7", `„=SUM(”, kijelölés, Enter → ${r.bar} = ${r.text}`);
+  // „=”, kijelölés, „-1000”: a műveletben álló tartomány is összeg lesz.
+  {
+    const target = await cell(5, 0);
+    await io.click(target.x, target.y); await sleep(200);
+    await type("="); await pick([0, 0], [1, 1]); await type("-1000"); await io.key("Enter"); await sleep(500);
+    const at = await cell(5, 0); await io.click(at.x, at.y); await sleep(200);
+    const result = {bar: await bar(), text: (await cell(5, 0)).text};
+    check(result.bar === "=SUM(A1:B2)-1000" && result.text === "-990", `„=”, kijelölés, „-1000”, Enter → ${result.bar} = ${result.text}`);
+  }
   r = await formula([3, 3], "=", [0, 0], [0, 0]);
   check(r.bar === "=A1" && r.text === "1", `egy cella hivatkozás marad → ${r.bar} = ${r.text}`);
   // Nyíllal: A5-ben „=”, 4 × fel → A1, Shift + le → A1:A2, Enter → =SUM(A1:A2).

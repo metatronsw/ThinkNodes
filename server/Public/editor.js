@@ -15068,8 +15068,9 @@ createApp({
 
     // Táblázat szerkesztése közben a cellák helyi menüje (jobb kattintás cellán, sor- vagy oszlopfejlécen; 2026-12-18):
     // ugyanolyan gombsorok, mint a vászon és az objektumok menüje, soronként legfeljebb 6 gomb. Sorok: vágólap és
-    // visszavonás; színek és betűstílus; igazítás, számformátum, tizedesjegyek, Σ, formázás törlése; keret (szín, hová,
-    // vastagság, stílus – a vonal a kijelölés meglévő kereteit is átállítja); sorok és oszlopok. A túloldalon a szerkesztés
+    // visszavonás; színek és betűstílus; igazítás, számformátum, tizedesjegyek, Σ, MakeSnapshoot (képletek értékének
+    // rögzítése); keret (szín, hová, vastagság, stílus – a vonal a kijelölés meglévő kereteit is átállítja), formázás
+    // törlése; sorok és oszlopok. A túloldalon a szerkesztés
     // vége. A formázó gombok után a menü nyitva marad (több formázás egymás után), a többi után bezárul. CSV-n csak a
     // vágólap, a visszavonás és a sorok / oszlopok.
     function openCellMenu(node, event) {
@@ -15131,14 +15132,16 @@ createApp({
           iconButton("Kevesebb tizedesjegy", run(() => edit.stepDecimals(-1)), {symbol: "decimal-less"}),
           iconButton("Több tizedesjegy", run(() => edit.stepDecimals(1)), {symbol: "decimal-more"}),
           iconButton("Összegzés (Σ): a kijelölés alá, vagy egy cellába a fölötte álló számok összege", run(() => edit.autoSum(), true), {symbol: "sum"}),
-          iconButton("Formázás törlése (szín, betűstílus, igazítás, számformátum, keret)", run(() => edit.styleSelection(() => ({}))), {symbol: "clear-color"})],
+          iconButton("MakeSnapshoot: a kijelölt képletek helyére a mostani értékük kerül (a képlet a cella súgójában marad)",
+            run(() => edit.snapshot(), true), {symbol: "camera", disabled: !edit.hasFormula()})],
         plain ? null : [
           picker("Keret színe", line.color, value => edit.setBorderLine({color: value})),
           {group: "cellBorder", buttons: borderModes.map(([mode, title]) =>
             option(title, lastBorder === mode, () => { edit.borderMode = mode; edit.border(mode, {...line}); }, icon("border-" + mode.toLowerCase())))},
           {group: "cellBorderSize", buttons: [1, 2, 3].map(w => option(lineSizes[w], line.w === w, () => edit.setBorderLine({w}), lineSizeSymbol(w)))},
           {group: "cellBorderStyle", buttons: [["solid", "Folytonos", "plain"], ["dashed", "Szaggatott", "dashed"], ["dotted", "Pontozott", "dotted"], ["double", "Dupla"]]
-            .map(([value, title, look]) => option(title, line.style === value, () => edit.setBorderLine({style: value}), look ? lineAppearanceSymbol(look) : doubleLine))}],
+            .map(([value, title, look]) => option(title, line.style === value, () => edit.setBorderLine({style: value}), look ? lineAppearanceSymbol(look) : doubleLine))},
+          iconButton("Formázás törlése (szín, betűstílus, igazítás, számformátum, keret)", run(() => edit.styleSelection(() => ({}))), {symbol: "clear-color"})],
         [iconButton("Sor beszúrása fölé", run(() => edit.insertRows(true), true), {symbol: "row-above"}),
           iconButton("Sor beszúrása alá", run(() => edit.insertRows(false), true), {symbol: "row-below"}),
           iconButton("Sor törlése", run(() => edit.deleteRows(), true), {symbol: "row-delete"}),

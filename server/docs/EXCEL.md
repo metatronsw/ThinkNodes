@@ -216,6 +216,9 @@ ha a saját cellájának nincs (pl. `SUM` pénznemes cellákon pénznem lesz), a
   elválasztó vagy függvénynév után áll, a nyíl az aktív cellától indulva hivatkozást szúr be, a további nyilak léptetik,
   a Shift + nyíl tartományt nyit; a táblázat széle nem bővül. Ha a kurzor nem a szöveg végén van, vagy a cella
   szerkesztésként nyílt (F2, dupla kattintás, képletsor), a nyíl a kurzort mozgatja; F2 vált a kettő között.
+  Függvényen kívül, műveletben álló tartomány is összeg lesz elfogadáskor (2026-12-18, `completeFormula` →
+  `sumLooseRanges`): `=A1:D4-1000` → `=SUM(A1:D4)-1000` (különben #VALUE!); függvény argumentumában, idézőjelben és más
+  táblára mutató hivatkozásban nem.
   Egérrel a kurzor helye dönt (2026-12-18, `pointSpanAt`): ha a kurzor egy hivatkozáson vagy közvetlenül mögötte áll, a
   kijelölés azt cseréli; operátor / nyitó zárójel / elválasztó / függvénynév után új hivatkozás kerül a kurzorhoz; ha
   előtte csak záró zárójel van egy hivatkozás után (a dupla kattintással megnyitott `=SUM(A1:B2)`), az a hivatkozás
@@ -231,8 +234,10 @@ ha a saját cellájának nincs (pl. `SUM` pénznemes cellákon pénznem lesz), a
 - Sor/oszlop: helyi menüből beszúrás, törlés, oszlopszélesség húzással.
 - Cellás helyi menü (2026-12-18, `editor.js` `cellMenu`, `table-view.js` `contextMenu` / `copyCells` / `pasteCells`): szerkesztés
   közben jobb kattintás cellán, sor- vagy oszlopfejlécen; a vászon menüjének gombsoraival (`toolsFrame`, soronként ≤ 6).
-  Sorok: vágólap + visszavonás; színek + B/I/U/S; igazítás, számformátum, tizedes ±, Σ, formázás törlése; keret (szín, hová,
-  vastagság, stílus – `TableEditor.setBorderLine` a kijelölés meglévő keretét is átállítja); sorok és oszlopok. Túloldalt:
+  Sorok: vágólap + visszavonás; színek + B/I/U/S; igazítás, számformátum, tizedes ±, Σ, MakeSnapshoot; keret (szín, hová,
+  vastagság, stílus – `TableEditor.setBorderLine` a kijelölés meglévő keretét is átállítja), formázás törlése; sorok és
+  oszlopok. MakeSnapshoot (`TableEditor.snapshot`): a kijelölt képletes cellák a mostani értéküket kapják, a képlet `fx`
+  megjegyzésként marad (mint a nem támogatott importált képletnél: „rögzített” jel, a súgóban a képlet); visszavonható. Túloldalt:
   szerkesztés vége. A formázó gombok után nyitva marad, Esc csak a menüt zárja. A kijelölésen belüli jobb kattintás a
   kijelölést megtartja (fejlécen csak a teljes sor / oszlop kijelölését). A menü Beillesztése a rendszer vágólapjáról
   olvas (engedélyt kérhet); a saját másolás képleteit és formázását a legutóbbi másolatból adja vissza. CSV-n csak a

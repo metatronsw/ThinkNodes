@@ -113,6 +113,15 @@ try {
   const pasted = [await cell(4, 3), await cell(4, 4)];
   check(pasted[0].text === "100%" && pasted[1].text === "300%" && Number(pasted[0].weight) >= 600, `beillesztés: ${pasted.map(c => c.text).join(" ")} (félkövér: ${pasted[0].weight})`);
 
+  // MakeSnapshoot: a képlet helyére az értéke kerül, a cella „rögzített” jelet kap.
+  await enter(5, 0, "=SUM(A1:B1)*2");
+  const formula = await cell(5, 0);
+  await rightClick(formula);
+  await press("MakeSnapshoot"); await sleep(300);
+  await io.click(formula.x, formula.y); await sleep(250);
+  const baked = {bar: await js(`document.querySelector(".tn-formula").value`), fixed: await js(`${td(5, 0)}.classList.contains("fixed")`), text: (await cell(5, 0)).text};
+  check(baked.bar === "8" && baked.fixed && !await menuOpen(), `MakeSnapshoot: ${JSON.stringify(baked)}`);
+
   // Cellában szerkesztett szövegen nincs saját menü.
   const free = await cell(6, 0);
   await io.click(free.x, free.y); await sleep(150); await type("ab");
