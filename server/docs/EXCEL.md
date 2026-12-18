@@ -167,6 +167,21 @@ A szövegfájlok mintáját követi: **a tartalom egy fájlban van**, nem a munk
 - Számok, szövegek `"…"`-ben, `+ - * /`, `^`, előjel, zárójelek, `&` (összefűzés).
 - Hivatkozások: `A1`, `$A$1`, tartomány `A1:B5`, egész oszlop `B:B`.
 - Függvények: `SUM`. Ha belefér, ugyanabban a körben, mert olcsók: `AVERAGE`, `MIN`, `MAX`, `COUNT`, `ROUND`, `IF`.
+- További függvények (2026-12-18, `excel` ág; `TableFunctions.swift`, `table-engine.js` `extended`, sorrend és
+  értékelés: `docs/numbers-functions.csv`):
+  - logikai és információs: `AND`, `OR`, `NOT`, `IFERROR`, `ISBLANK`, `ISNUMBER`, `ISTEXT`, `ISERROR`;
+  - számok: `ROUNDUP`, `ROUNDDOWN` (15 értékes jegyen belül egész: `ROUNDUP(0,1+0,2;1)` = 0,3), `ABS`, `INT`, `MOD`;
+  - darabszám, összefűzés: `COUNTA`, `CONCATENATE`, `CONCAT` (tartományt is);
+  - feltételes összesítés: `COUNTIF`, `SUMIF`, `AVERAGEIF`, `COUNTIFS`, `SUMIFS`, `AVERAGEIFS`, `MAXIFS`, `MINIFS`. A feltétel
+    `">5"`, `"<>alma"`, `"al*"` (`*`, `?`, `~`), `""` (üres), `"<>"` (nem üres), szám vagy logikai érték; a szöveg kis- és
+    nagybetűtől független; üres feltételcella = 0. Eltérés az Exceltől: a `SUMIF` / `AVERAGEIF` kisebb összegzendő
+    tartománya nem nyúlik túl a képletben megadotton (a többi cella üresnek számít), mert a függőségkövetés csak a
+    megadott cellákat látja;
+  - keresés: `VLOOKUP`, `HLOOKUP`, `INDEX`, `MATCH`, `XLOOKUP` (egy értéket ad vissza; tömb eredmény még nincs). A közelítő
+    keresés a rendezett lista szerint áll meg (az első nagyobb értéknél); pontos keresésnél szövegre helyettesítő karakter is jó;
+  - szöveg: `LEFT`, `RIGHT`, `MID`, `LEN`, `TRIM`, `UPPER`, `LOWER` (a karaktereket Unicode-kódpontonként számolják, a két
+    motorban egyformán);
+  - dátum: `YEAR`, `MONTH`, `DAY`.
 - A függvények csak a nemzetközi (angol) nevükkel működnek (2026-12-18: a magyar nevek kikerültek); az argumentumokat `,` és `;` is elválaszthatja.
   Beíráskor a tizedesvessző és a tizedespont is elfogadott.
 - Hibák: `#REF!` (törölt vagy határon kívüli hivatkozás), `#DIV/0!`, `#VALUE!`, `#NAME?` (ismeretlen függvény), `#CIRC!` (körkörös hivatkozás).

@@ -2,6 +2,7 @@
 
 ## 2026-12-18 – Táblázat a szerkesztőben
 
+- **Új táblázatfüggvények:** `AND`, `OR`, `NOT`, `IFERROR`, `ISBLANK`, `ISNUMBER`, `ISTEXT`, `ISERROR`, `ROUNDUP`, `ROUNDDOWN`, `ABS`, `INT`, `MOD`, `COUNTA`, `CONCATENATE`, `CONCAT`, `COUNTIF`, `SUMIF`, `AVERAGEIF`, `COUNTIFS`, `SUMIFS`, `AVERAGEIFS`, `MAXIFS`, `MINIFS`, `VLOOKUP`, `HLOOKUP`, `INDEX`, `MATCH`, `XLOOKUP`, `LEFT`, `RIGHT`, `MID`, `LEN`, `TRIM`, `UPPER`, `LOWER`, `YEAR`, `MONTH`, `DAY`. A feltételes függvények a `">5"`, `"<>alma"`, `"al*"` alakú feltételt is értik.
 - **Függvénynevek:** a képletekben a függvények csak a nemzetközi (angol) nevükkel működnek (`SUM`, `AVERAGE`, `COUNT`, `ROUND`, `IF`); a magyar nevek (`SZUM`, `ÁTLAG`, `DARAB`, `KEREKÍTÉS`, `HA`) `#NAME?` hibát adnak.
 - **Egyenközű betű:** a táblázat és a CSV cellái (szöveg és szám) egyenközű betűvel jelennek meg; a nyugalmi kép, a kijelölt és a szerkesztett állapot képpontra egyezik, a sorok és a szöveg nem csúsznak el módváltáskor.
 - **Rács és keret:** a táblázat maga a rács, a sarka szögletes; a doboz kerete és a kijelölés teljesen kívül áll, csak a külső íve kerek.

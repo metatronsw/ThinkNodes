@@ -3,6 +3,13 @@ Jelölés – minden tétel ezzel kezdődik:
 - AI által megoldható vagy ellenőrizhető
 * mindenképpen megbeszélendő (döntés, igény, terv)
 
+# Táblázatfüggvények (`excel` ág, `server/docs/numbers-functions.csv`, 2026-12-18)
+- TODAY, NOW, DATE: változó érték (újraszámolás megnyitáskor, a nyugalmi képen a mentés napja), az eredmény kapjon dátumformátumot.
+- Tömb eredmény (kiömlés több cellába): FILTER, UNIQUE, SORT, SEQUENCE, TRANSPOSE; utána INDEX / XLOOKUP sort vagy oszlopot is adhat.
+- A numbers-functions.csv következő tételei sorrendben (TEXTJOIN, SUBSTITUTE, SUMPRODUCT, IFS, MEDIAN, WEEKDAY, …).
+- Böngészőben kipróbálni az új függvényeket (képletírás, automatikus zárójel a függvénynév után).
+* A SUMIF / AVERAGEIF kisebb összegzendő tartománya nem nyúlik túl a megadotton (Excel kinyújtja): maradjon így, vagy a függőségkövetés is kövesse.
+
 # Markdown csak a .md fájldobozban (2026-12-17)
 * A ThinkDemo, a Manual és a Test generált lapjainak dobozaiban Markdown-jelek vannak (`Tools/demo`), ezek most nyersen látszanak: a generátor és a lapok átírása (címsor külön, nagyobb betűs dobozba), vagy maradjanak így.
 

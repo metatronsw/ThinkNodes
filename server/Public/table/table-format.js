@@ -118,7 +118,7 @@ export function precise(value) {
 }
 
 // Dátum: napok 1899-12-30 óta (Excel). Polgári dátum ↔ napok 1970 óta: Howard Hinnant algoritmusa.
-const epochOffset = 25569;
+export const epochOffset = 25569;
 const div = (a, b) => Math.trunc(a / b);
 
 function daysFromCivil(y, m, d) {
@@ -130,7 +130,7 @@ function daysFromCivil(y, m, d) {
   return era * 146097 + doe - 719468;
 }
 
-function civilFromDays(z0) {
+export function civilFromDays(z0) {
   const z = z0 + 719468;
   const era = div(z >= 0 ? z : z - 146096, 146097);
   const doe = z - era * 146097;
@@ -146,7 +146,7 @@ export const serial = (year, month, day, hour = 0, minute = 0, second = 0) =>
   daysFromCivil(year, month, day) + epochOffset + (hour * 3600 + minute * 60 + second) / 86400;
 
 // A megjeleníthető dátumok sorszáma: 0001.01.01. … 9999.12.31.; ezen kívül #NUM! (mint a szerveren, TableFormat.swift).
-const dateRange = [-693593, 2958465];
+export const dateRange = [-693593, 2958465];
 
 function date(value, pattern) {
   if (!Number.isFinite(value) || Math.floor(value) < dateRange[0] || Math.floor(value) > dateRange[1]) return "#NUM!";

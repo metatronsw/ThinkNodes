@@ -350,7 +350,7 @@ public enum TableEngine {
             if arguments.count == 3 { let v = scalar(arguments[2], context); return v == .empty ? .number(0) : v }
             return .bool(false)
         default:
-            return .error("#NAME?")
+            return extended(name, arguments, context)
         }
     }
 }

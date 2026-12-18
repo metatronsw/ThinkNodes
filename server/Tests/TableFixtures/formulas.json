@@ -42,7 +42,7 @@
   }
  },
  {
-  "name": "SUM és magyar alias",
+  "name": "SUM",
   "cells": {
    "A1": "1",
    "A2": "2",
@@ -431,6 +431,444 @@
    "A4": {
     "err": "#NUM!"
    }
+  }
+ },
+ {
+  "name": "AND, OR, NOT",
+  "cells": {
+   "A1": "1",
+   "A2": "0",
+   "A3": "szöveg",
+   "B1": "=AND(A1,A2)",
+   "B2": "=AND(A1,TRUE)",
+   "B3": "=OR(A1,A2)",
+   "B4": "=OR(A2,FALSE)",
+   "B5": "=AND(A3)",
+   "B6": "=AND(A1:A4)",
+   "B7": "=OR(\"TRUE\")",
+   "B8": "=AND(\"x\")",
+   "B9": "=NOT(A2)",
+   "B10": "=NOT(A4)",
+   "B11": "=NOT(1/0)",
+   "B12": "=OR(A4)"
+  },
+  "expect": {
+   "B1": false,
+   "B2": true,
+   "B3": true,
+   "B4": false,
+   "B5": {
+    "err": "#VALUE!"
+   },
+   "B6": false,
+   "B7": true,
+   "B8": {
+    "err": "#VALUE!"
+   },
+   "B9": true,
+   "B10": true,
+   "B11": {
+    "err": "#DIV/0!"
+   },
+   "B12": {
+    "err": "#VALUE!"
+   }
+  }
+ },
+ {
+  "name": "IFERROR és IS-függvények",
+  "cells": {
+   "A1": "5",
+   "A2": "alma",
+   "A3": "=1/0",
+   "B1": "=IFERROR(A3,0)",
+   "B2": "=IFERROR(A1/2,\"x\")",
+   "B3": "=IFERROR(A2*2,\"hiba\")",
+   "B4": "=ISBLANK(A9)",
+   "B5": "=ISBLANK(A1)",
+   "B6": "=ISNUMBER(A1)",
+   "B7": "=ISNUMBER(A2)",
+   "B8": "=ISTEXT(A2)",
+   "B9": "=ISERROR(A3)",
+   "B10": "=ISERROR(A1)",
+   "B11": "=ISNUMBER(\"5\")",
+   "B12": "=IFERROR(A9,1)"
+  },
+  "expect": {
+   "B1": 0,
+   "B2": 2.5,
+   "B3": "hiba",
+   "B4": true,
+   "B5": false,
+   "B6": true,
+   "B7": false,
+   "B8": true,
+   "B9": true,
+   "B10": false,
+   "B11": false,
+   "B12": 0
+  }
+ },
+ {
+  "name": "ROUNDUP, ROUNDDOWN, ABS, INT, MOD",
+  "cells": {
+   "A1": "=ROUNDUP(3,2;0)",
+   "A2": "=ROUNDUP(-3,2;0)",
+   "A3": "=ROUNDDOWN(3,7;0)",
+   "A4": "=ROUNDDOWN(-3,7;0)",
+   "A5": "=ROUNDUP(0,1+0,2;1)",
+   "A6": "=ROUNDDOWN(1234,567;-2)",
+   "A7": "=ROUNDUP(1234,567;2)",
+   "A8": "=ROUNDUP(A9)",
+   "A9": "=ABS(-5/2)",
+   "A10": "=INT(-5/2)",
+   "A11": "=INT(29/10)",
+   "A12": "=MOD(10;3)",
+   "A13": "=MOD(-1;3)",
+   "A14": "=MOD(5;0)",
+   "A15": "=MOD(7;-2)",
+   "A16": "=ROUNDUP(1234,567;-2)",
+   "A17": "=ROUNDDOWN(0,285;2)"
+  },
+  "expect": {
+   "A1": 4,
+   "A2": -4,
+   "A3": 3,
+   "A4": -3,
+   "A5": 0.3,
+   "A6": 1200,
+   "A7": 1234.57,
+   "A8": 3,
+   "A9": 2.5,
+   "A10": -3,
+   "A11": 2,
+   "A12": 1,
+   "A13": 2,
+   "A14": {
+    "err": "#DIV/0!"
+   },
+   "A15": -1,
+   "A16": 1300,
+   "A17": 0.28
+  }
+ },
+ {
+  "name": "COUNTA, CONCATENATE, CONCAT",
+  "cells": {
+   "A1": "1",
+   "A2": "alma",
+   "A4": "=1/0",
+   "B1": "=COUNTA(A1:A4)",
+   "B2": "=COUNTA(A1;\"\";A3)",
+   "B3": "=CONCATENATE(\"a\";A1;\"-\";A2)",
+   "B4": "=CONCAT(A1:A2;\"!\")",
+   "B5": "=CONCATENATE(A1:A2)",
+   "B6": "=CONCAT(A1:A4)",
+   "B7": "=CONCATENATE(1,5;TRUE)"
+  },
+  "expect": {
+   "B1": 3,
+   "B2": 2,
+   "B3": "a1-alma",
+   "B4": "1alma!",
+   "B5": {
+    "err": "#VALUE!"
+   },
+   "B6": {
+    "err": "#DIV/0!"
+   },
+   "B7": "1,5IGAZ"
+  }
+ },
+ {
+  "name": "COUNTIF, SUMIF, AVERAGEIF",
+  "cells": {
+   "A1": "alma",
+   "B1": "10",
+   "A2": "körte",
+   "B2": "20",
+   "A3": "Alma",
+   "B3": "30",
+   "A4": "almás",
+   "B4": "x",
+   "B5": "5",
+   "A6": "5",
+   "B6": "1",
+   "C1": "=COUNTIF(A1:A6;\"alma\")",
+   "C2": "=COUNTIF(A1:A6;\"alm*\")",
+   "C3": "=SUMIF(A1:A6;\"alma\";B1:B6)",
+   "C4": "=SUMIF(B1:B6;\">=10\")",
+   "C5": "=COUNTIF(B1:B6;\"<>10\")",
+   "C6": "=COUNTIF(A1:A6;\"\")",
+   "C7": "=COUNTIF(A1:A6;\"<>\")",
+   "C8": "=AVERAGEIF(A1:A6;\"alma\";B1:B6)",
+   "C9": "=AVERAGEIF(A1:A6;\"nincs\";B1:B6)",
+   "C10": "=COUNTIF(A1:A6;5)",
+   "C11": "=SUMIF(A1:A6;\"alm?\";B1:B6)",
+   "C12": "=COUNTIF(B1:B6;\">\"&B5)",
+   "C13": "=SUMIF(A1:A6;\"almás\";B1:B6)",
+   "C14": "=COUNTIF(A1:A6;\"=5\")",
+   "C15": "=COUNTIF(A1:A6;\"~*\")",
+   "C16": "=SUMIF(A1:A6;\"alma\";B1)"
+  },
+  "expect": {
+   "C1": 2,
+   "C2": 3,
+   "C3": 40,
+   "C4": 60,
+   "C5": 5,
+   "C6": 1,
+   "C7": 5,
+   "C8": 20,
+   "C9": {
+    "err": "#DIV/0!"
+   },
+   "C10": 1,
+   "C11": 40,
+   "C12": 3,
+   "C13": 0,
+   "C14": 1,
+   "C15": 0,
+   "C16": 10
+  },
+  "change": {
+   "B1": "15"
+  },
+  "after": {
+   "C3": 45,
+   "C4": 65,
+   "C5": 6,
+   "C8": 22.5,
+   "C16": 15
+  }
+ },
+ {
+  "name": "SUMIFS, COUNTIFS, AVERAGEIFS, MAXIFS, MINIFS",
+  "cells": {
+   "A1": "Észak",
+   "B1": "alma",
+   "C1": "10",
+   "A2": "Dél",
+   "B2": "alma",
+   "C2": "20",
+   "A3": "Észak",
+   "B3": "körte",
+   "C3": "30",
+   "A4": "Észak",
+   "B4": "alma",
+   "C4": "40",
+   "D1": "=SUMIFS(C1:C4;A1:A4;\"Észak\";B1:B4;\"alma\")",
+   "D2": "=COUNTIFS(A1:A4;\"észak\";C1:C4;\">15\")",
+   "D3": "=AVERAGEIFS(C1:C4;B1:B4;\"alma\")",
+   "D4": "=MAXIFS(C1:C4;A1:A4;\"Észak\")",
+   "D5": "=MINIFS(C1:C4;A1:A4;\"Észak\";B1:B4;\"alma\")",
+   "D6": "=SUMIFS(C1:C4;A1:A3;\"Észak\")",
+   "D7": "=MAXIFS(C1:C4;A1:A4;\"Nyugat\")"
+  },
+  "expect": {
+   "D1": 50,
+   "D2": 2,
+   "D3": 23.333333333333332,
+   "D4": 40,
+   "D5": 10,
+   "D6": {
+    "err": "#VALUE!"
+   },
+   "D7": 0
+  }
+ },
+ {
+  "name": "VLOOKUP, HLOOKUP",
+  "cells": {
+   "A1": "1",
+   "B1": "egy",
+   "A2": "3",
+   "B2": "három",
+   "A3": "5",
+   "B3": "öt",
+   "E1": "alma",
+   "F1": "100",
+   "E2": "Körte",
+   "F2": "200",
+   "H1": "a",
+   "I1": "b",
+   "J1": "c",
+   "H2": "1",
+   "I2": "2",
+   "J2": "3",
+   "C1": "=VLOOKUP(3;A1:B3;2;FALSE)",
+   "C2": "=VLOOKUP(4;A1:B3;2)",
+   "C3": "=VLOOKUP(0;A1:B3;2)",
+   "C4": "=VLOOKUP(9;A1:B3;2;TRUE)",
+   "C5": "=VLOOKUP(\"körte\";E1:F2;2;FALSE)",
+   "C6": "=VLOOKUP(\"k*\";E1:F2;2;0)",
+   "C7": "=VLOOKUP(3;A1:B3;3;FALSE)",
+   "C8": "=VLOOKUP(3;A1:B3;0)",
+   "C9": "=VLOOKUP(2;A1:B3;2;FALSE)",
+   "C10": "=HLOOKUP(\"b\";H1:J2;2;FALSE)"
+  },
+  "expect": {
+   "C1": "három",
+   "C2": "három",
+   "C3": {
+    "err": "#N/A"
+   },
+   "C4": "öt",
+   "C5": 200,
+   "C6": 200,
+   "C7": {
+    "err": "#REF!"
+   },
+   "C8": {
+    "err": "#VALUE!"
+   },
+   "C9": {
+    "err": "#N/A"
+   },
+   "C10": 2
+  },
+  "change": {
+   "A2": "4"
+  },
+  "after": {
+   "C1": {
+    "err": "#N/A"
+   },
+   "C2": "három",
+   "C9": {
+    "err": "#N/A"
+   }
+  }
+ },
+ {
+  "name": "INDEX, MATCH, XLOOKUP",
+  "cells": {
+   "A1": "alma",
+   "B1": "10",
+   "A2": "körte",
+   "B2": "20",
+   "A3": "szilva",
+   "B3": "30",
+   "D1": "10",
+   "E1": "20",
+   "F1": "30",
+   "C1": "=INDEX(A1:B3;2;2)",
+   "C2": "=INDEX(A1:A3;3)",
+   "C3": "=INDEX(D1:F1;2)",
+   "C4": "=INDEX(A1:B3;4;1)",
+   "C5": "=MATCH(\"körte\";A1:A3;0)",
+   "C6": "=MATCH(25;B1:B3)",
+   "C7": "=MATCH(25;B1:B3;0)",
+   "C8": "=INDEX(B1:B3;MATCH(\"szilva\";A1:A3;0))",
+   "C9": "=XLOOKUP(\"körte\";A1:A3;B1:B3)",
+   "C10": "=XLOOKUP(\"barack\";A1:A3;B1:B3;\"nincs\")",
+   "C11": "=XLOOKUP(25;B1:B3;A1:A3;\"x\";-1)",
+   "C12": "=XLOOKUP(25;B1:B3;A1:A3;\"x\";1)",
+   "C13": "=XLOOKUP(20;D1:F1;D1:F1)",
+   "C14": "=XLOOKUP(\"barack\";A1:A3;B1:B3)",
+   "C15": "=MATCH(25;D1:F1)",
+   "C16": "=MATCH(\"k*\";A1:A3;0)",
+   "C17": "=INDEX(A1:B3;2)",
+   "C18": "=XLOOKUP(30;B1:B3;A1:A3;\"x\";0;-1)",
+   "C19": "=MATCH(15;B1:B3;-1)"
+  },
+  "expect": {
+   "C1": 20,
+   "C2": "szilva",
+   "C3": 20,
+   "C4": {
+    "err": "#REF!"
+   },
+   "C5": 2,
+   "C6": 2,
+   "C7": {
+    "err": "#N/A"
+   },
+   "C8": 30,
+   "C9": 20,
+   "C10": "nincs",
+   "C11": "körte",
+   "C12": "szilva",
+   "C13": 20,
+   "C14": {
+    "err": "#N/A"
+   },
+   "C15": 2,
+   "C16": 2,
+   "C17": {
+    "err": "#VALUE!"
+   },
+   "C18": "szilva",
+   "C19": {
+    "err": "#N/A"
+   }
+  }
+ },
+ {
+  "name": "LEFT, RIGHT, MID, LEN, TRIM, UPPER, LOWER",
+  "cells": {
+   "A1": "Árvíztűrő",
+   "A2": "=\"  sok   szóköz  \"",
+   "A3": "12,5",
+   "B1": "=LEFT(A1;3)",
+   "B2": "=RIGHT(A1;4)",
+   "B3": "=MID(A1;4;3)",
+   "B4": "=LEN(A1)",
+   "B5": "=TRIM(A2)",
+   "B6": "=UPPER(A1)",
+   "B7": "=LOWER(\"ÁRVÍZ\")",
+   "B8": "=LEFT(A1)",
+   "B9": "=LEN(A3)",
+   "B10": "=MID(A1;20;2)",
+   "B11": "=LEFT(A1;-1)",
+   "B12": "=RIGHT(A1;20)",
+   "B13": "=MID(A1;0;2)"
+  },
+  "expect": {
+   "B1": "Árv",
+   "B2": "tűrő",
+   "B3": "ízt",
+   "B4": 9,
+   "B5": "sok szóköz",
+   "B6": "ÁRVÍZTŰRŐ",
+   "B7": "árvíz",
+   "B8": "Á",
+   "B9": 4,
+   "B10": "",
+   "B11": {
+    "err": "#VALUE!"
+   },
+   "B12": "Árvíztűrő",
+   "B13": {
+    "err": "#VALUE!"
+   }
+  }
+ },
+ {
+  "name": "YEAR, MONTH, DAY",
+  "cells": {
+   "A1": "2026.12.18.",
+   "A2": "46374,75",
+   "B1": "=YEAR(A1)",
+   "B2": "=MONTH(A1)",
+   "B3": "=DAY(A1)",
+   "B4": "=YEAR(\"x\")",
+   "B5": "=DAY(-1000000000)",
+   "B6": "=DAY(A2)",
+   "B7": "=MONTH(\"2026.02.03.\")"
+  },
+  "expect": {
+   "B1": 2026,
+   "B2": 12,
+   "B3": 18,
+   "B4": {
+    "err": "#VALUE!"
+   },
+   "B5": {
+    "err": "#NUM!"
+   },
+   "B6": 18,
+   "B7": 2
   }
  }
 ]

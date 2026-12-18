@@ -6,59 +6,59 @@ Sorszám;Név;Rövid leírás;Nehézség (0-10);Mi kell hozzá
 5;MIN;legkisebb érték;0;megvan
 6;MAX;legnagyobb érték;0;megvan
 7;ROUND;kerekítés adott tizedesjegyre;0;megvan
-8;SUMIF;összeg feltétellel;5;feltételolvasó (>5, <>x, alma*) – közös, itt készül el
-9;COUNTIF;darabszám feltétellel;1;feltételolvasó (SUMIF)
-10;IFERROR;hiba esetén megadott érték;1;
-11;AND;igaz, ha minden feltétel igaz;1;
-12;OR;igaz, ha valamelyik feltétel igaz;1;
-13;VLOOKUP;keresés a tartomány első oszlopában;5;a tartomány sor-oszlop alakja (ma lapos lista) – közös, itt készül el, közelítő keresés
-14;CONCATENATE;szövegek összefűzése;1;
-15;COUNTA;nem üres cellák száma;1;
-16;SUMIFS;összeg több feltétellel;1;feltételolvasó (SUMIF)
-17;COUNTIFS;darabszám több feltétellel;1;feltételolvasó (SUMIF)
-18;INDEX;a tartomány adott sorának és oszlopának cellája;2;tartomány alakja (VLOOKUP)
-19;MATCH;az érték helye a tartományban;2;tartomány alakja, közelítő és helyettesítő karakteres keresés
+8;SUMIF;összeg feltétellel;0;megvan (excel ág, 2026-12-18)
+9;COUNTIF;darabszám feltétellel;0;megvan (excel ág, 2026-12-18)
+10;IFERROR;hiba esetén megadott érték;0;megvan (excel ág, 2026-12-18)
+11;AND;igaz, ha minden feltétel igaz;0;megvan (excel ág, 2026-12-18)
+12;OR;igaz, ha valamelyik feltétel igaz;0;megvan (excel ág, 2026-12-18)
+13;VLOOKUP;keresés a tartomány első oszlopában;0;megvan (excel ág, 2026-12-18)
+14;CONCATENATE;szövegek összefűzése;0;megvan (excel ág, 2026-12-18)
+15;COUNTA;nem üres cellák száma;0;megvan (excel ág, 2026-12-18)
+16;SUMIFS;összeg több feltétellel;0;megvan (excel ág, 2026-12-18)
+17;COUNTIFS;darabszám több feltétellel;0;megvan (excel ág, 2026-12-18)
+18;INDEX;a tartomány adott sorának és oszlopának cellája;0;megvan (excel ág, 2026-12-18)
+19;MATCH;az érték helye a tartományban;0;megvan (excel ág, 2026-12-18)
 20;TODAY;mai dátum;3;változó érték: újraszámolás megnyitáskor, dátumformátum az eredményre – közös, itt készül el
-21;XLOOKUP;rugalmas keresés bármely irányban;3;tartomány alakja, keresés hátulról és bináris keresés
-22;AVERAGEIF;átlag feltétellel;1;feltételolvasó (SUMIF)
-23;NOT;logikai tagadás;1;
-24;ROUNDUP;kerekítés nullától el;1;
-25;ROUNDDOWN;kerekítés nulla felé;1;
-26;ISBLANK;üres-e a cella;1;
-27;ISNUMBER;szám-e az érték;1;
-28;MONTH;a dátum hónapja (1–12);1;
-29;YEAR;a dátum éve;1;
-30;DAY;a dátum napja (1–31);1;
+21;XLOOKUP;rugalmas keresés bármely irányban;0;megvan (excel ág, 2026-12-18)
+22;AVERAGEIF;átlag feltétellel;0;megvan (excel ág, 2026-12-18)
+23;NOT;logikai tagadás;0;megvan (excel ág, 2026-12-18)
+24;ROUNDUP;kerekítés nullától el;0;megvan (excel ág, 2026-12-18)
+25;ROUNDDOWN;kerekítés nulla felé;0;megvan (excel ág, 2026-12-18)
+26;ISBLANK;üres-e a cella;0;megvan (excel ág, 2026-12-18)
+27;ISNUMBER;szám-e az érték;0;megvan (excel ág, 2026-12-18)
+28;MONTH;a dátum hónapja (1–12);0;megvan (excel ág, 2026-12-18)
+29;YEAR;a dátum éve;0;megvan (excel ág, 2026-12-18)
+30;DAY;a dátum napja (1–31);0;megvan (excel ág, 2026-12-18)
 31;DATE;dátum évből, hónapból és napból;2;hónap- és napátvitel, dátumformátum az eredményre
-32;LEFT;a szöveg első karakterei;2;a két motor egyformán számolja a karaktereket (ékezet, emoji) – közös, itt készül el
-33;RIGHT;a szöveg utolsó karakterei;1;
-34;MID;szövegrész adott helytől;1;
-35;LEN;a szöveg hossza;1;
-36;TRIM;felesleges szóközök törlése;1;
+32;LEFT;a szöveg első karakterei;0;megvan (excel ág, 2026-12-18)
+33;RIGHT;a szöveg utolsó karakterei;0;megvan (excel ág, 2026-12-18)
+34;MID;szövegrész adott helytől;0;megvan (excel ág, 2026-12-18)
+35;LEN;a szöveg hossza;0;megvan (excel ág, 2026-12-18)
+36;TRIM;felesleges szóközök törlése;0;megvan (excel ág, 2026-12-18)
 37;SUBTOTAL;részösszeg választható művelettel (a szűrt sorokat kihagyja);3;műveletkód, a beágyazott részösszegek kihagyása
-38;ABS;abszolút érték;1;
+38;ABS;abszolút érték;0;megvan (excel ág, 2026-12-18)
 39;NOW;mostani dátum és idő;1;változó érték (TODAY), idő az eredményben
-40;CONCAT;szövegek összefűzése (tartományból is);1;
+40;CONCAT;szövegek összefűzése (tartományból is);0;megvan (excel ág, 2026-12-18)
 41;TEXTJOIN;szövegek összefűzése elválasztóval;2;üres cellák kihagyása, tartományok bejárása
 42;SUBSTITUTE;szövegrész cseréje másikra;2;
-43;UPPER;nagybetűssé alakítás;1;
-44;LOWER;kisbetűssé alakítás;1;
-45;INT;egészrész (lefelé kerekítés egészre);1;
-46;MOD;osztási maradék;1;
+43;UPPER;nagybetűssé alakítás;0;megvan (excel ág, 2026-12-18)
+44;LOWER;kisbetűssé alakítás;0;megvan (excel ág, 2026-12-18)
+45;INT;egészrész (lefelé kerekítés egészre);0;megvan (excel ág, 2026-12-18)
+46;MOD;osztási maradék;0;megvan (excel ág, 2026-12-18)
 47;SUMPRODUCT;tömbök elemenkénti szorzatainak összege;2;azonos méretű tartományok elemenként
 48;IFS;az első teljesülő feltételhez tartozó érték;1;
-49;AVERAGEIFS;átlag több feltétellel;1;feltételolvasó (SUMIF)
-50;MAXIFS;legnagyobb érték feltétellel;1;feltételolvasó (SUMIF)
-51;MINIFS;legkisebb érték feltétellel;1;feltételolvasó (SUMIF)
+49;AVERAGEIFS;átlag több feltétellel;0;megvan (excel ág, 2026-12-18)
+50;MAXIFS;legnagyobb érték feltétellel;0;megvan (excel ág, 2026-12-18)
+51;MINIFS;legkisebb érték feltétellel;0;megvan (excel ág, 2026-12-18)
 52;WEEKDAY;a hét napjának sorszáma;1;
 53;MEDIAN;medián (középső érték);1;
 54;COUNTBLANK;üres cellák száma;1;
-55;ISERROR;hiba-e az érték;1;
-56;ISTEXT;szöveg-e az érték;1;
+55;ISERROR;hiba-e az érték;0;megvan (excel ág, 2026-12-18)
+56;ISTEXT;szöveg-e az érték;0;megvan (excel ág, 2026-12-18)
 57;VALUE;szöveg számmá alakítása;2;a meglévő számbeolvasóra épül
 58;FIND;szövegrész helye (kis- és nagybetű számít);1;
 59;SEARCH;szövegrész helye (kis- és nagybetű nem számít);2;helyettesítő karakterek
-60;HLOOKUP;keresés a tartomány első sorában;1;tartomány alakja (VLOOKUP)
+60;HLOOKUP;keresés a tartomány első sorában;0;megvan (excel ág, 2026-12-18)
 61;LOOKUP;keresés rendezett tartományban;2;tartomány alakja, rendezett keresés
 62;EOMONTH;a hónap utolsó napja, hónapokkal eltolva;2;
 63;EDATE;dátum adott számú hónappal eltolva;2;

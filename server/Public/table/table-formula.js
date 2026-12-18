@@ -3,7 +3,17 @@
 
 import {columnIndex, columnName} from "./table-document.js";
 
-export const functions = new Set(["SUM", "AVERAGE", "MIN", "MAX", "COUNT", "ROUND", "IF"]);
+// A motor által ismert függvények (Swift: TableEngine.functionNames).
+export const functions = new Set([
+  "SUM", "AVERAGE", "MIN", "MAX", "COUNT", "ROUND", "IF",
+  "AND", "OR", "NOT", "IFERROR", "ISBLANK", "ISNUMBER", "ISTEXT", "ISERROR",
+  "ROUNDUP", "ROUNDDOWN", "ABS", "INT", "MOD",
+  "COUNTA", "CONCATENATE", "CONCAT",
+  "SUMIF", "COUNTIF", "AVERAGEIF", "SUMIFS", "COUNTIFS", "AVERAGEIFS", "MAXIFS", "MINIFS",
+  "VLOOKUP", "HLOOKUP", "INDEX", "MATCH", "XLOOKUP",
+  "LEFT", "RIGHT", "MID", "LEN", "TRIM", "UPPER", "LOWER",
+  "YEAR", "MONTH", "DAY",
+]);
 const errorCodes = ["#DIV/0!", "#REF!", "#VALUE!", "#NAME?", "#N/A", "#NUM!", "#CIRC!", "#NULL!"];
 
 // Beírt képlet kiegészítése elfogadáskor (Enter, Tab, kattintás máshová), ahogy a táblázatkezelők:

@@ -3,7 +3,7 @@
 
 import {parse, references} from "./table-formula.js";
 import {cellName, parseAddress} from "./table-document.js";
-import {general, parseInput, roundHalfAway} from "./table-format.js";
+import {civilFromDays, dateRange, epochOffset, general, parseInput, roundHalfAway} from "./table-format.js";
 
 const EMPTY = {t: "empty"};
 const num = v => ({t: "number", v});
@@ -318,6 +318,495 @@ function call(name, args, context) {
       const pick = index => { const v = scalar(args[index], context); return v.t === "empty" ? num(0) : v; };
       if (truth) return pick(1);
       return args.length === 3 ? pick(2) : {t: "bool", v: false};
+    }
+  }
+  return extended(name, args, context);
+}
+
+// MARK: A SUM / AVERAGE / MIN / MAX / COUNT / ROUND / IF utáni függvények (Swift: TableFunctions.swift).
+
+const bool = v => ({t: "bool", v});
+const txt = v => ({t: "text", v});
+const EMPTY_TEXT = txt("");
+const orZero = value => value.t === "empty" ? num(0) : value;
+const clampIndex = n => Math.max(-1, Math.min(1e9, Math.trunc(n)));
+const scalars = text => Array.from(text);
+
+// Logikai érték: szám ≠ 0, „TRUE” / „FALSE” (és a kiírt IGAZ / HAMIS), üres → hamis; más szöveg #VALUE!.
+function truthValue(value) {
+  switch (value.t) {
+    case "error": case "bool": return value;
+    case "empty": return bool(false);
+    case "number": return bool(value.v !== 0);
+    case "text": {
+      const upper = value.v.toUpperCase();
+      if (upper === "TRUE" || upper === "IGAZ") return bool(true);
+      if (upper === "FALSE" || upper === "HAMIS") return bool(false);
+      return err("#VALUE!");
+    }
+  }
+  return err("#VALUE!");
+}
+
+// SUM / AVERAGE / MAX / MIN a tartomány számain (a szöveg és a logikai érték kimarad, a hiba továbbmegy).
+function aggregate(kind, values) {
+  const numbers = [];
+  for (const value of values) {
+    if (value.t === "error") return value;
+    if (value.t === "number") numbers.push(value.v);
+  }
+  const sum = () => numbers.reduce((total, n) => total + n, 0);
+  switch (kind) {
+    case "SUM": return checked(sum());
+    case "AVERAGE": return numbers.length ? checked(sum() / numbers.length) : err("#DIV/0!");
+    case "MAX": return num(numbers.length ? numbers.reduce((m, n) => n > m ? n : m) : 0);
+    default: return num(numbers.length ? numbers.reduce((m, n) => n < m ? n : m) : 0);
+  }
+}
+
+// Kerekítés felfelé (nullától el) vagy lefelé (nulla felé); 15 értékes jegyen belül az egészhez közeli érték az egész.
+function roundToward(value, digits, up) {
+  if (!Number.isFinite(value)) return value;
+  const factor = Math.pow(10, Math.abs(digits));
+  const scaled = digits >= 0 ? Math.abs(value) * factor : Math.abs(value) / factor;
+  if (scaled >= 4503599627370496) return value;  // 2^52 fölött már egész
+  const nearest = Math.round(scaled);
+  const whole = approximatelyEqual(scaled, nearest) ? nearest : up ? Math.ceil(scaled) : Math.floor(scaled);
+  const result = digits >= 0 ? whole / factor : whole * factor;
+  return value < 0 ? -result : result;
+}
+
+// Terület (sor × oszlop). limitRows / limitCols: csak a képletben álló terület cellái olvashatók, a többi üres.
+class Area {
+  constructor(table, row, col, rows, cols, limitRows = rows, limitCols = cols) {
+    Object.assign(this, {table, row, col, rows, cols, limitRows, limitCols});
+  }
+  value(r, c, context) {
+    if (r >= this.limitRows || c >= this.limitCols) return EMPTY;
+    return context.lookup({table: this.table, col: this.col + c}, this.row + r);
+  }
+  linear(context) {
+    const out = [];
+    if (this.rows === 1) for (let c = 0; c < this.cols; c++) out.push(this.value(0, c, context));
+    else for (let r = 0; r < this.rows; r++) out.push(this.value(r, 0, context));
+    return out;
+  }
+  // Az összegzendő terület a feltétel területének méretére igazítva, a bal felső sarkától (Excel SUMIF).
+  resized(rows, cols) {
+    return new Area(this.table, this.row, this.col, rows, cols, Math.min(this.rows, rows), Math.min(this.cols, cols));
+  }
+}
+
+function area(expr, context) {
+  if (expr.type === "ref") return new Area(expr.ref.table, expr.ref.row ?? 0, expr.ref.col, 1, 1);
+  if (expr.type !== "range") return null;
+  const a = expr.a, b = expr.b;
+  let size;
+  if (a.table != null) {
+    size = context.resolver?.bounds(a.table);
+    if (!size) return null;
+  } else size = context.doc.size;
+  const c0 = Math.min(a.col, b.col), c1 = Math.min(Math.max(a.col, b.col), size.cols - 1);
+  const r0 = Math.min(a.row ?? 0, b.row ?? 0);
+  const r1 = a.row == null ? size.rows - 1 : Math.min(Math.max(a.row, b.row), size.rows - 1);
+  return new Area(a.table, r0, c0, Math.max(0, r1 - r0 + 1), Math.max(0, c1 - c0 + 1));
+}
+
+// Feltétel (COUNTIF, SUMIF, …): ">5", "<>alma", "al*", "" (üres), szám, logikai érték. Üres feltételcella: 0 (Excel).
+function criterion(expr, context) {
+  const value = evaluate(expr, context);
+  if (value.range) return null;
+  switch (value.t) {
+    case "empty": return {kind: "number", op: "=", v: 0};
+    case "number": return {kind: "number", op: "=", v: value.v};
+    case "bool": return {kind: "bool", op: "=", v: value.v};
+    case "error": return {kind: "error", v: value.v};
+  }
+  let op = "=", rest = value.v;
+  for (const candidate of ["<=", ">=", "<>", "<", ">", "="]) {
+    if (rest.startsWith(candidate)) { op = candidate; rest = rest.slice(candidate.length); break; }
+  }
+  if (!rest) {
+    if (op === "=") return {kind: "blank", v: true};
+    if (op === "<>") return {kind: "blank", v: false};
+    return {kind: "text", op, v: ""};
+  }
+  const n = number(txt(rest));
+  if (n.t === "number") return {kind: "number", op, v: n.v};
+  const upper = rest.toUpperCase();
+  if (upper === "TRUE" || upper === "IGAZ") return {kind: "bool", op, v: true};
+  if (upper === "FALSE" || upper === "HAMIS") return {kind: "bool", op, v: false};
+  return {kind: "text", op, v: rest.toLowerCase()};
+}
+
+function holds(op, order) {
+  switch (op) {
+    case "<": return order < 0;
+    case ">": return order > 0;
+    case "<=": return order <= 0;
+    case ">=": return order >= 0;
+  }
+  return order === 0;
+}
+
+function matches(crit, value) {
+  switch (crit.kind) {
+    case "blank": return (value.t === "empty" || (value.t === "text" && value.v === "")) === crit.v;
+    case "error": return value.t === "error" && value.v === crit.v;
+    case "number": {
+      if (crit.op === "<>") return !matches({...crit, op: "="}, value);
+      if (value.t === "number") return holds(crit.op, approximatelyEqual(value.v, crit.v) ? 0 : value.v < crit.v ? -1 : 1);
+      if (value.t === "text" && crit.op === "=") { const n = number(value); return n.t === "number" && approximatelyEqual(n.v, crit.v); }
+      return false;
+    }
+    case "bool": {
+      if (crit.op === "<>") return !matches({...crit, op: "="}, value);
+      if (value.t !== "bool") return false;
+      return holds(crit.op, value.v === crit.v ? 0 : !value.v ? -1 : 1);
+    }
+    case "text": {
+      if (crit.op === "<>") return !matches({...crit, op: "="}, value);
+      if (value.t !== "text") return false;
+      const s = value.v.toLowerCase();
+      if (crit.op === "=") return wildcardMatch(crit.v, s);
+      return holds(crit.op, s < crit.v ? -1 : s > crit.v ? 1 : 0);
+    }
+  }
+  return false;
+}
+
+// Helyettesítő karakterek: * (bármennyi), ? (egy), ~ (a következő jel betű szerint); Unicode-kódpontokon (Swift: unicodeScalars).
+function wildcardMatch(pattern, text) {
+  const tokens = [];
+  let escaped = false;
+  for (const ch of pattern) {
+    if (escaped) { tokens.push({c: ch}); escaped = false; continue; }
+    if (ch === "~") escaped = true;
+    else if (ch === "*") tokens.push({any: true});
+    else if (ch === "?") tokens.push({one: true});
+    else tokens.push({c: ch});
+  }
+  if (escaped) tokens.push({c: "~"});
+  const chars = scalars(text);
+  let t = 0, c = 0, star = -1, mark = 0;
+  while (c < chars.length) {
+    if (t < tokens.length && (tokens[t].one || tokens[t].c === chars[c])) { t++; c++; }
+    else if (t < tokens.length && tokens[t].any) { star = t; mark = c; t++; }
+    else if (star >= 0) { t = star + 1; mark++; c = mark; }
+    else return false;
+  }
+  while (t < tokens.length && tokens[t].any) t++;
+  return t === tokens.length;
+}
+
+// Pontos egyezés: szám a számmal, szöveg a szöveggel (kis- és nagybetű nem számít), logikai a logikaival.
+function equalsKey(key, value, wildcards) {
+  if ((key.t === "number" || key.t === "empty") && value.t === "number") return key.t === "empty" ? value.v === 0 : approximatelyEqual(key.v, value.v);
+  if (key.t === "text" && value.t === "text") return wildcards ? wildcardMatch(key.v.toLowerCase(), value.v.toLowerCase()) : key.v.toLowerCase() === value.v.toLowerCase();
+  if (key.t === "bool" && value.t === "bool") return key.v === value.v;
+  return false;
+}
+
+const exactPosition = (key, values, wildcards) => { const i = values.findIndex(v => equalsKey(key, v, wildcards)); return i < 0 ? null : i; };
+const sameKind = (a, b) => b.t === "number" ? a.t === "number" || a.t === "empty" : a.t === b.t && (a.t === "text" || a.t === "bool");
+
+// Rendezett lista közelítő keresése (VLOOKUP / MATCH 1: a legnagyobb, ami ≤; MATCH -1: a legkisebb, ami ≥).
+function sortedPosition(key, values, descending) {
+  let found = null;
+  for (let i = 0; i < values.length; i++) {
+    if (!sameKind(key, values[i])) continue;
+    const order = compare(values[i], key);
+    if (descending ? order >= 0 : order <= 0) found = i; else break;
+  }
+  return found;
+}
+
+// XLOOKUP: 0 pontos, 2 helyettesítő karakteres, -1 pontos vagy a következő kisebb, 1 pontos vagy a következő nagyobb.
+function nearestPosition(key, values, order, mode) {
+  const exact = order.find(i => equalsKey(key, values[i], mode === 2));
+  if (exact !== undefined) return exact;
+  if (mode !== -1 && mode !== 1) return null;
+  let best = null;
+  for (const i of order) {
+    if (!sameKind(key, values[i])) continue;
+    const side = compare(values[i], key);
+    if (mode === -1 ? !(side < 0) : !(side > 0)) continue;
+    if (best === null) best = i;
+    else { const better = compare(values[i], values[best]); if (mode === -1 ? better > 0 : better < 0) best = i; }
+  }
+  return best;
+}
+
+// Szám argumentum: {n} vagy {error: érték}.
+function numberArg(expr, context) {
+  const value = number(scalar(expr, context));
+  return value.t === "number" ? {n: value.v} : {error: value};
+}
+
+function extended(name, args, context) {
+  switch (name) {
+    case "AND": case "OR": {
+      if (!args.length) return err("#VALUE!");
+      let seen = false, result = name === "AND";
+      for (const arg of args) {
+        const flags = [];
+        const value = asRange(arg, context);
+        if (value.range) {
+          for (const item of value.range) {
+            if (item.t === "error") return item;
+            if (item.t === "bool") flags.push(item.v);
+            else if (item.t === "number") flags.push(item.v !== 0);
+          }
+        } else {
+          if (value.t === "empty") continue;
+          const truth = truthValue(value);
+          if (truth.t !== "bool") return truth;
+          flags.push(truth.v);
+        }
+        for (const flag of flags) { seen = true; result = name === "AND" ? result && flag : result || flag; }
+      }
+      return seen ? bool(result) : err("#VALUE!");
+    }
+    case "NOT": {
+      if (args.length !== 1) return err("#VALUE!");
+      const truth = truthValue(scalar(args[0], context));
+      return truth.t === "bool" ? bool(!truth.v) : truth;
+    }
+    case "IFERROR": {
+      if (args.length !== 2) return err("#VALUE!");
+      const value = scalar(args[0], context);
+      return orZero(value.t === "error" ? scalar(args[1], context) : value);
+    }
+    case "ISBLANK": case "ISNUMBER": case "ISTEXT": case "ISERROR": {
+      if (args.length !== 1) return err("#VALUE!");
+      const t = scalar(args[0], context).t;
+      return bool(t === {ISBLANK: "empty", ISNUMBER: "number", ISTEXT: "text", ISERROR: "error"}[name]);
+    }
+
+    case "ROUNDUP": case "ROUNDDOWN": {
+      if (args.length < 1 || args.length > 2) return err("#VALUE!");
+      const x = numberArg(args[0], context);
+      if (x.error) return x.error;
+      let digits = 0;
+      if (args.length === 2) {
+        const d = numberArg(args[1], context);
+        if (d.error) return d.error;
+        if (!Number.isFinite(d.n)) return err("#NUM!");
+        digits = Math.max(-308, Math.min(308, Math.trunc(d.n)));
+      }
+      return checked(roundToward(x.n, digits, name === "ROUNDUP"));
+    }
+    case "ABS": case "INT": {
+      if (args.length !== 1) return err("#VALUE!");
+      const x = numberArg(args[0], context);
+      if (x.error) return x.error;
+      return checked(name === "ABS" ? Math.abs(x.n) : Math.floor(x.n));
+    }
+    case "MOD": {
+      if (args.length !== 2) return err("#VALUE!");
+      const a = numberArg(args[0], context), b = numberArg(args[1], context);
+      if (a.error) return a.error;
+      if (b.error) return b.error;
+      if (b.n === 0) return err("#DIV/0!");
+      return checked(a.n - b.n * Math.floor(a.n / b.n));
+    }
+
+    case "COUNTA": {
+      if (!args.length) return err("#VALUE!");
+      let count = 0;
+      for (const arg of args) {
+        const value = asRange(arg, context);
+        count += value.range ? value.range.filter(item => item.t !== "empty").length : 1;
+      }
+      return num(count);
+    }
+    case "CONCATENATE": case "CONCAT": {
+      if (!args.length) return err("#VALUE!");
+      let result = "";
+      for (const arg of args) {
+        const value = evaluate(arg, context);
+        if (value.range && name !== "CONCAT") return err("#VALUE!");
+        for (const item of value.range ?? [value]) {
+          const piece = text(item);
+          if (piece.t !== "text") return item;
+          result += piece.v;
+        }
+      }
+      return txt(result);
+    }
+
+    case "COUNTIF": case "SUMIF": case "AVERAGEIF": {
+      const count = name === "COUNTIF";
+      if (count ? args.length !== 2 : args.length < 2 || args.length > 3) return err("#VALUE!");
+      const range = area(args[0], context);
+      if (!range) return err("#VALUE!");
+      const crit = criterion(args[1], context);
+      if (!crit) return err("#VALUE!");
+      let target = range;
+      if (args.length === 3) {
+        const given = area(args[2], context);
+        if (!given) return err("#VALUE!");
+        target = given.resized(range.rows, range.cols);
+      }
+      const cells = [];
+      for (let r = 0; r < range.rows; r++) for (let c = 0; c < range.cols; c++) if (matches(crit, range.value(r, c, context))) cells.push([r, c]);
+      if (count) return num(cells.length);
+      return aggregate(name === "SUMIF" ? "SUM" : "AVERAGE", cells.map(([r, c]) => target.value(r, c, context)));
+    }
+    case "COUNTIFS": case "SUMIFS": case "AVERAGEIFS": case "MAXIFS": case "MINIFS": {
+      const count = name === "COUNTIFS", offset = count ? 0 : 1;
+      if (args.length < 2 + offset || (args.length - offset) % 2 !== 0) return err("#VALUE!");
+      let target = null;
+      if (!count) { target = area(args[0], context); if (!target) return err("#VALUE!"); }
+      const pairs = [];
+      for (let i = offset; i < args.length; i += 2) {
+        const range = area(args[i], context), crit = range && criterion(args[i + 1], context);
+        if (!range || !crit) return err("#VALUE!");
+        pairs.push([range, crit]);
+      }
+      const rows = pairs[0][0].rows, cols = pairs[0][0].cols;
+      if (!pairs.every(([range]) => range.rows === rows && range.cols === cols)) return err("#VALUE!");
+      if (target && (target.rows !== rows || target.cols !== cols)) return err("#VALUE!");
+      const values = [];
+      let matched = 0;
+      for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
+        if (!pairs.every(([range, crit]) => matches(crit, range.value(r, c, context)))) continue;
+        matched++;
+        if (target) values.push(target.value(r, c, context));
+      }
+      if (count) return num(matched);
+      return aggregate({SUMIFS: "SUM", AVERAGEIFS: "AVERAGE", MAXIFS: "MAX", MINIFS: "MIN"}[name], values);
+    }
+
+    case "VLOOKUP": case "HLOOKUP": {
+      if (args.length < 3 || args.length > 4) return err("#VALUE!");
+      const key = scalar(args[0], context);
+      if (key.t === "error") return key;
+      const table = area(args[1], context);
+      if (!table) return err("#VALUE!");
+      const indexArg = numberArg(args[2], context);
+      if (indexArg.error) return indexArg.error;
+      const index = clampIndex(indexArg.n), vertical = name === "VLOOKUP";
+      if (index < 1) return err("#VALUE!");
+      if (index > (vertical ? table.cols : table.rows)) return err("#REF!");
+      let approximate = true;
+      if (args.length === 4) {
+        const flag = truthValue(scalar(args[3], context));
+        if (flag.t !== "bool") return flag;
+        approximate = flag.v;
+      }
+      const keys = [];
+      for (let i = 0; i < (vertical ? table.rows : table.cols); i++) keys.push(vertical ? table.value(i, 0, context) : table.value(0, i, context));
+      const found = approximate ? sortedPosition(key, keys, false) : exactPosition(key, keys, true);
+      if (found === null) return err("#N/A");
+      return orZero(vertical ? table.value(found, index - 1, context) : table.value(index - 1, found, context));
+    }
+    case "INDEX": {
+      if (args.length < 2 || args.length > 3) return err("#VALUE!");
+      const table = area(args[0], context);
+      if (!table) return err("#VALUE!");
+      const indices = [];
+      for (const arg of args.slice(1)) {
+        const value = numberArg(arg, context);
+        if (value.error) return value.error;
+        indices.push(clampIndex(value.n));
+      }
+      let row = indices[0], col = indices.length > 1 ? indices[1] : 0;
+      if (indices.length === 1 && table.rows === 1) [row, col] = [1, indices[0]];
+      if (row < 0 || col < 0) return err("#VALUE!");
+      if (row === 0) { if (table.rows !== 1) return err("#VALUE!"); row = 1; }
+      if (col === 0) { if (table.cols !== 1) return err("#VALUE!"); col = 1; }
+      if (row > table.rows || col > table.cols) return err("#REF!");
+      return orZero(table.value(row - 1, col - 1, context));
+    }
+    case "MATCH": {
+      if (args.length < 2 || args.length > 3) return err("#VALUE!");
+      const key = scalar(args[0], context);
+      if (key.t === "error") return key;
+      const list = area(args[1], context);
+      if (!list) return err("#VALUE!");
+      if (list.rows !== 1 && list.cols !== 1) return err("#N/A");
+      let mode = 1;
+      if (args.length === 3) {
+        const value = numberArg(args[2], context);
+        if (value.error) return value.error;
+        mode = value.n;
+      }
+      const values = list.linear(context);
+      const found = mode === 0 ? exactPosition(key, values, true) : sortedPosition(key, values, mode < 0);
+      return found === null ? err("#N/A") : num(found + 1);
+    }
+    case "XLOOKUP": {
+      if (args.length < 3 || args.length > 6) return err("#VALUE!");
+      const key = scalar(args[0], context);
+      if (key.t === "error") return key;
+      const list = area(args[1], context), results = area(args[2], context);
+      if (!list || !results) return err("#VALUE!");
+      if (list.rows !== 1 && list.cols !== 1) return err("#VALUE!");
+      const vertical = list.cols === 1;
+      if (vertical ? results.rows !== list.rows || results.cols !== 1 : results.cols !== list.cols || results.rows !== 1) return err("#VALUE!");
+      const modes = [0, 1];
+      for (let i = 4; i < args.length; i++) {
+        const value = numberArg(args[i], context);
+        if (value.error) return value.error;
+        modes[i - 4] = Math.max(-9, Math.min(9, Math.trunc(value.n)));
+      }
+      if (![-1, 0, 1, 2].includes(modes[0]) || ![-2, -1, 1, 2].includes(modes[1])) return err("#VALUE!");
+      const values = list.linear(context);
+      const order = values.map((_, i) => i);
+      if (modes[1] < 0) order.reverse();
+      const found = nearestPosition(key, values, order, modes[0]);
+      if (found !== null) return orZero(vertical ? results.value(found, 0, context) : results.value(0, found, context));
+      return args.length >= 4 ? orZero(scalar(args[3], context)) : err("#N/A");
+    }
+
+    case "LEFT": case "RIGHT": {
+      if (args.length < 1 || args.length > 2) return err("#VALUE!");
+      const source = text(scalar(args[0], context));
+      if (source.t !== "text") return source;
+      let count = 1;
+      if (args.length === 2) {
+        const value = numberArg(args[1], context);
+        if (value.error) return value.error;
+        if (!(value.n >= 0)) return err("#VALUE!");
+        count = Math.min(1e9, Math.trunc(value.n));
+      }
+      const chars = scalars(source.v);
+      return txt((name === "LEFT" ? chars.slice(0, count) : chars.slice(Math.max(0, chars.length - count))).join(""));
+    }
+    case "MID": {
+      if (args.length !== 3) return err("#VALUE!");
+      const source = text(scalar(args[0], context));
+      if (source.t !== "text") return source;
+      const start = numberArg(args[1], context), length = numberArg(args[2], context);
+      if (start.error) return start.error;
+      if (length.error) return length.error;
+      if (!(start.n >= 1) || !(length.n >= 0)) return err("#VALUE!");
+      const chars = scalars(source.v);
+      const from = Math.min(1e9, Math.trunc(start.n)) - 1;
+      if (from >= chars.length) return EMPTY_TEXT;
+      return txt(chars.slice(from, Math.min(chars.length, from + Math.min(1e9, Math.trunc(length.n)))).join(""));
+    }
+    case "LEN": case "TRIM": case "UPPER": case "LOWER": {
+      if (args.length !== 1) return err("#VALUE!");
+      const source = text(scalar(args[0], context));
+      if (source.t !== "text") return source;
+      switch (name) {
+        case "LEN": return num(scalars(source.v).length);
+        case "TRIM": return txt(source.v.split(" ").filter(Boolean).join(" "));
+        case "UPPER": return txt(source.v.toUpperCase());
+        default: return txt(source.v.toLowerCase());
+      }
+    }
+
+    case "YEAR": case "MONTH": case "DAY": {
+      if (args.length !== 1) return err("#VALUE!");
+      const value = numberArg(args[0], context);
+      if (value.error) return value.error;
+      const days = Math.floor(value.n);
+      if (!Number.isFinite(value.n) || days < dateRange[0] || days > dateRange[1]) return err("#NUM!");
+      const [y, m, d] = civilFromDays(days - epochOffset);
+      return num(name === "YEAR" ? y : name === "MONTH" ? m : d);
     }
   }
   return err("#NAME?");
