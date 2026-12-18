@@ -23,7 +23,9 @@ export async function launch({width = 1600, height = 1000} = {}) {
   const port = 9300 + ((process.pid + (launch.count = (launch.count ?? 0) + 1) * 37) % 600);
   const proc = spawn(CHROME, ["--remote-debugging-port=" + port, "--user-data-dir=" + profile, "--no-first-run", "--no-default-browser-check",
     "--disable-backgrounding-occluded-windows", "--disable-renderer-backgrounding", "--disable-background-timer-throttling",
-    "--window-position=40,40", "--window-size=" + width + "," + height, "about:blank"], {stdio: "ignore"});
+    "--window-position=40,40", "--window-size=" + width + "," + height,
+    // További kapcsolók (pl. a fej nélküli Chromiumhoz: TN_CHROME=…/chrome-headless-shell TN_CHROME_ARGS="--force-device-scale-factor=2").
+    ...(process.env.TN_CHROME_ARGS ?? "").split(" ").filter(Boolean), "about:blank"], {stdio: "ignore"});
   // Ha a szkript a lezárás (`close`) előtt lép ki – kivétel, megszakítás, vagy a kimenet levágása (`| head`: a lezárt
   // csatornára írva a Node kilép) –, a Chrome nem maradhat futva: a kilépéskor mindig leáll.
   // A kijelző maradjon ébren a futás alatt (macOS): alvó kijelzőnél a képkockák üteme nem a kijelzőé (a rAF több száz

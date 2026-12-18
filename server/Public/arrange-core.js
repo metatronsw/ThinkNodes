@@ -74,6 +74,29 @@ function sansWidth(text, size, weight = 400) {
   for (const letter of letters(text)) sum += sansLetter(letter, weight);
   return sum * size;
 }
+// A rendszerbetű méretfüggő betűköze ezredem-ben (StaticBoxes.swift sansSpacing / sansTracking) és a vele számolt
+// szélesség (StaticBoxes.swift sansWidth párja): a munkafüzet fülei ezzel a szélességgel állnak a szerkesztőben és a
+// nyugalmi képen is (editor.js renderSheetTabs, StaticBoxes.swift sheetTabsSVG), így képpontra egyeznek.
+const sansSpacing = [[10, 10, 10], [11, 4.2, 4.2], [12, -1.7, -1.7], [13, -7.5, -7.6], [14, -12.4, -12.5], [15, -17.3, -17.4], [16, -21.2, -21.3],
+  [17, -27.1, -27.1], [18, -29, -28.6], [20, -38.7, -36.8], [22, -45.8, -41.5], [24, -49, -42.2], [26, -49.2, -41.6], [28, -49.4, -40.9],
+  [32, -50.4, -41.9], [40, -53.8, -45.3], [64, -59.7, -51.2]];
+function sansTracking(size, weight = 400) {
+  const t = (Math.max(400, Math.min(700, weight)) - 400) / 300, at = ([, regular, bold]) => regular + (bold - regular) * t;
+  const next = sansSpacing.findIndex(([at]) => at >= size);
+  if (next < 0) return at(sansSpacing.at(-1)) / 1000;
+  if (next === 0) return at(sansSpacing[0]) / 1000;
+  const a = sansSpacing[next - 1], b = sansSpacing[next];
+  return (at(a) + (at(b) - at(a)) * (size - a[0]) / (b[0] - a[0])) / 1000;
+}
+export function trackedSansWidth(text, size, weight = 400) {
+  const spacing = sansTracking(size, weight);
+  let sum = 0;
+  for (const letter of letters(text)) {
+    const width = letter === "\u00A0" ? sansLetter(" ", weight) : letter === "\u202F" ? sansLetter(" ", weight) / 2 : sansLetter(letter, weight);
+    sum += width + spacing;
+  }
+  return sum * size;
+}
 
 // A doboz mérete a szövegéből (Outline.textSize; alakzat nélkül – a rendezés csak a konténer fejlécéhez használja).
 const newlines = /\r\n|[\n\r\u000B\u000C\u0085\u2028\u2029]/;

@@ -12,9 +12,12 @@ Jelölés – minden tétel ezzel kezdődik:
 
 # Arányos nagyítás Alt + sarokhúzással (2026-12-19, a táblázat „Tartalom a dobozhoz” kapcsolója helyett)
 * Táblázaton kész (`editor.js` scalesContent / finishContentScale): kipróbálás után kiterjeszteni a sima dobozra, CSV-re, szöveg- és kódfájlra, Markdownra, xlsx-re; a CSV és az xlsx „Tartalom a dobozhoz” kapcsolója még megvan.
+* Kicsinyítésnél (Alt + sarok) a sor 24 px alá nem mehet (a böngésző sem rajzolja kisebbre): kis betűnél a tábla elengedés után magasabb lesz, mint húzás közben látszott. Megoldás lehet a betűmérethez igazodó legkisebb sormagasság.
+* Eltérő méretű munkalapok egy dobozban: most a doboz marad, a kisebb munkalap mellett üres hely látszik, sima átméretezésnél a mutatott munkalap mérete a felső korlát (ötletek a 2026-12-19-i válaszban).
 - A régi „Tartalom a dobozhoz” táblázatok (contentFit) Alt + sarokkal alakulnak át; sima átméretezésnél a régi viselkedés marad – később a contentFit teljes kivezetése (szerkesztő, StaticBoxes, MCP).
 
 # Munkafüzet munkalapokkal (`server/docs/munkalapok-plan.md`, `munkalapok` ág, 2026-12-18)
+- WebKit-próba (fej nélküli WebKit 18: `~/X-Code/RunTime/WebKit`, Playwright 1.48 – macOS 13-ra az utolsó): a fülsor és az Alt-os átméretezés (Tests/Perf/zz-tabla-fulek.mjs mintájára).
 - Böngészőben kipróbálni (próbalap: `test/munkalapok`): fülsor (váltás, „+”, átnevezés, helyi menü, visszavonás), illesztett táblázat fülekkel, grafikon munkalapválasztója, xlsx feltöltés mindhárom választással, teljes munkafüzet cseréje, xlsx letöltés.
 * Nem kijelölt táblázat fülére kattintva az első kattintás csak kijelöl (a nyugalmi kép nem kattintható), a váltás a második kattintásra jön: váltson-e rögtön.
 - Képlet írásakor fülre kattintva hivatkozás a másik munkalapra.

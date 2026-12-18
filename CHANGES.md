@@ -1,5 +1,11 @@
 # Változások
 
+## 2026-12-19 – Táblázat: arányos nagyítás, fülsor
+
+- **Arányos nagyítás Alt + sarokhúzással:** a táblázat dobozát egyik sarkánál Alt-tal húzva a doboz és a tartalma együtt, arányosan nő vagy csökken (a betűméret lépéseiben). Elengedéskor a betűméret, az oszlopszélességek és a sormagasságok átíródnak, semmi nem ugrik vissza. Az Alt húzás közben is váltható (lenyomva arányos, felengedve sima átméretezés); egy lépésben visszavonható. A „Tartalom a dobozhoz” kapcsoló a táblázat panelén megszűnt; a régi így beállított táblázat Alt + sarokhúzásra alakul át.
+- **Munkafüzet fülsora:** a mérete a doboz betűméretével arányos; a kijelölt fül kerete 1 px, a rács színével; az első fül a táblázat bal szélénél kezdődik. A fülek a nyugalmi képen, kijelölve és szerkesztés közben ugyanott állnak, munkalapváltáskor sem mozdulnak (a felirat középen).
+- **Munkafüzet mérete:** a doboz kijelöléskor nem zsugorodik a kisebb munkalap rácsához.
+
 ## 2026-12-18 – Munkafüzet munkalapokkal
 
 - **Új táblázatformátum (`.table`):** a táblázat munkafüzet, több munkalappal. A régi `.tntable` táblázatok nem olvashatók (átalakító nincs).

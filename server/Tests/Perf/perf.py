@@ -80,7 +80,8 @@ class Safari:
             if self.js("return document.querySelectorAll('[data-node]').length") > 0: break
         time.sleep(2.5)
         # Fókusz nélkül (pl. frissen ébredt kijelző után) a szimulált egéresemények elvesznek: az ablakot újra előtérbe hozzuk.
-        for _ in range(6):
+        # TN_NOFOCUS=1: a Safari nem kerül előtérbe (a próba a lapon belül küldött eseményekkel dolgozik).
+        for _ in range(0 if os.environ.get("TN_NOFOCUS") == "1" else 6):
             if self.js("return document.hasFocus()"): break
             subprocess.run(["open", "-a", "Safari"]); time.sleep(2)
         else: print("FIGYELEM: a Safari ablaka nincs fókuszban – a kattintások elveszhetnek.", flush=True)
