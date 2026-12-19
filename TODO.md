@@ -16,7 +16,7 @@ Jelölés – minden tétel ezzel kezdődik:
 - Régi, illesztett („Tartalom a dobozhoz”) dobozok: a beállítás megszűnt, a doboz a tartalma saját méretén látszik (görgethető); élesben ellenőrizni, hány ilyen doboz van.
 
 # Munkafüzet munkalapokkal (`server/docs/munkalapok-plan.md`)
-- WebKit-próba (fej nélküli WebKit 18: `~/X-Code/RunTime/WebKit`, Playwright 1.48 – macOS 13-ra az utolsó): a fülsor, a nyilak, a fülhúzás és az Alt-os átméretezés (Tests/Perf/zz-tabla-fulek.mjs mintájára).
++ Safariban szemmel: a fülsor kijelöléskor és szerkesztéskor a „legkisebb betűméret” beállítással (a fej nélküli WebKitben ez nem állítható, a próba enélkül futott).
 - Böngészőben kipróbálni (próbalap: `test/munkalapok`): „+”, átnevezés, helyi menü, grafikon munkalapválasztója, xlsx feltöltés mindhárom választással, teljes munkafüzet cseréje, xlsx letöltés.
 + A letöltött .xlsx megnyitása valódi Excelben, Numbersben, LibreOffice-ban.
 * A régi `.tntable` fájlok az éles szerveren elvesznek (döntés: nincs átalakító) – release előtt még egyszer jelezni.
