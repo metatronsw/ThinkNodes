@@ -15,7 +15,7 @@ import {sharedMouse} from "./mouse.js?v=15";
 import {avatarIcon, cursorSharing, guestName, photoAddress, useAccountCursorSharing, usePhotos} from "./presence.js?v=3";
 import {sharedLaser} from "./laser.js?v=7";
 import {csvFromReader, csvToReader, csvTopRow} from "./csv-scroll.js";
-import {clientRect, fontZoom, letterFixes} from "./font-zoom.js";
+import {browserMinimumFont, clientRect, fontZoom, letterFixes} from "./font-zoom.js";
 import {textFromReader, textToReader} from "./text-scroll.js?v=2";
 import {sharedChat} from "./chat.js?v=9";
 import {worksheetChanges, undoable, replayChanges, mergeWorksheet, patchEntity, sameValue} from "./editor-history.js?v=6";
@@ -13260,18 +13260,27 @@ createApp({
       // kulcs ugyanaz marad, és csak az x / y attribútumok frissülnek.
       // A szöveg színe: a beállított szín, vagy ha a felületen nem olvasható, a téma tintájának jobb változata (boxInk).
       const labelFill = boxInk(node);
+      // A böngésző legkisebb betűmérete alatti szöveg (Safari: Haladó → „Soha ne használjon N-nél kisebb betűt”; a Safari az
+      // SVG-szövegre is alkalmazza): a sorok `up`-szoros betűvel és helyen rajzolódnak, a <text> `scale(1 / up)`-pal
+      // visszakicsinyedik – a látvány ugyanaz, a böngésző nem nagyítja fel a betűt, és a szöveg nem fut ki a dobozból
+      // (font-zoom.js browserMinimumFont, a táblázat nagyított rétegének párja).
+      const up = browserMinimumFont && layout.lines.length ? Math.max(1, ...layout.lines.map(line => browserMinimumFont / line.size)) : 1;
+      const scaledLine = line => up === 1 ? line : {...line, x: line.x * up, y: line.y * up, size: line.size * up,
+        justifyWidth: line.justifyWidth === undefined ? undefined : line.justifyWidth * up};
       const labels = ui.texting && editsOnBox(node) ? (layered ? null : renderBoxEditor(node)) : layout.lines.length ? h("text", {key: layout.lines.map(line => line.text).join("\n"),
+          transform: up === 1 ? undefined : "scale(" + 1 / up + ")",
           // A nagy betűs szöveg (≥ 24) kis nagyításon tovább látszik (részletességi szintek, app.css `[data-lod]`).
           class: "node-text" + ((node.fontSize ?? defaultFontSize) >= 24 ? " node-text-big" : ""),
           "font-family": fontFamily(node.font), "pointer-events": "none",
           // A szavak közti több szóköz és a behúzás is látszik (wrapText megtartja).
           "xml:space": "preserve"},
-          layout.lines.map(line => h("tspan", {
+          layout.lines.map(scaledLine).map(line => h("tspan", {
             "data-body-row": "",
             "pointer-events": "visiblePainted",
             onPointerdown: e => {
               if (readOnly || !e.ctrlKey || !e.altKey || ![0,2].includes(e.button) || occupied(node.id)) return;
-              const rows = Array.from(e.currentTarget.parentNode?.querySelectorAll?.("[data-body-row]") ?? [], row => row.getBBox());
+              const rows = Array.from(e.currentTarget.parentNode?.querySelectorAll?.("[data-body-row]") ?? [], row => row.getBBox())
+                .map(r => ({x: r.x / up, y: r.y / up, width: r.width / up, height: r.height / up}));
               const bounds = rows.length ? {
                 left: Math.min(...rows.map(r => r.x)), right: Math.max(...rows.map(r => r.x+r.width)),
                 top: Math.min(...rows.map(r => r.y)), bottom: Math.max(...rows.map(r => r.y+r.height)),
@@ -13279,8 +13288,8 @@ createApp({
               beginDrag(e,"text",{nodeID: node.id, bounds});
               claimGesture(node);
             },
-            ...lineAnchor(line, node, textDrag ? textDrag.delta.x : 0),
-            y: line.y + (textDrag ? textDrag.delta.y : 0),
+            ...lineAnchor(line, node, textDrag ? textDrag.delta.x * up : 0),
+            y: line.y + (textDrag ? textDrag.delta.y * up : 0),
             "data-justify": line.justifyWidth, fill: labelFill, "font-size": line.size, "font-weight": node.uppercase ? 700 : 400,
             // Sorkizárás: a szóközök tágítása `dx` listával, a rajzolás előtt kiszámolva (Public/justify.js justifyShifts).
             ...justified(line, node),

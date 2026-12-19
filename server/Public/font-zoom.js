@@ -9,7 +9,7 @@
 // eltérés. Ahol a mérés csak arányt számol (két téglalap különbsége / a saját méret), a hiba kiesik.
 
 function measure() {
-  if (typeof document === "undefined" || !document.body || typeof getComputedStyle !== "function") return {zoom: 1, factor: 1};
+  if (typeof document === "undefined" || !document.body || typeof getComputedStyle !== "function") return {zoom: 1, factor: 1, minimum: 0};
   const probe = document.createElement("div");
   probe.style.cssText = "position:absolute;left:-9999px;top:0;visibility:hidden;font-size:1px;width:100px;height:1px";
   document.body.append(probe);
@@ -24,12 +24,18 @@ function measure() {
     if (Math.abs(width - 100) < Math.abs(width - 100 * zoom)) factor = zoom;
   }
   probe.remove();
-  return {zoom, factor};
+  return {zoom, factor, minimum};
 }
 
 const measured = measure();
 /// A táblázat- és szövegfájl-doboz HTML-rétegének nagyítása (1: nincs szükség rá; 2026-12-08: a szöveg-, kód- és .md fájlra is).
 export const fontZoom = measured.zoom;
+/// A böngésző legkisebb betűmérete (0: nincs beállítva). A Safari a vászon SVG-szövegét (a sima doboz szövegét) is legalább
+/// ekkorára rajzolja: kisebb betűméreten a szöveg nagyobb lenne, mint amivel a szerkesztő számol, és kifutna a dobozból; a
+/// doboz szövege ezért felnagyítva rajzolódik és visszakicsinyedik (editor.js renderNode `up`). Próbához kikényszeríthető:
+/// localStorage `tnPerf` = {"minFont": 14} (a fej nélküli böngészőben a beállítás nem állítható).
+const forcedMinimum = (() => { try { return Number(JSON.parse(localStorage.getItem("tnPerf") ?? "{}")?.minFont) || 0; } catch { return 0; } })();
+export const browserMinimumFont = forcedMinimum || (measured.minimum > 9 ? measured.minimum : 0);
 const rectFactor = measured.factor;
 
 // A rendszerbetű (SF Pro) rajza és betűköze a mérettől függ: a nagyított rétegben a nagyobb betűé jönne, és a visszakicsinyített

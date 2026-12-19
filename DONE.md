@@ -1,3 +1,4 @@
+- 2026-12-19 · Safari „legkisebb betűméret” beállítása mellett a kis betűs sima doboz szövege nem fut ki: a minimum alatt felnagyítva rajzolódik és visszakicsinyedik (font-zoom.js browserMinimumFont, editor.js renderNode).
 - 2026-12-19 · WebKit-próba (fej nélküli WebKit 18, `Tests/Perf/zz-webkit-fulek.mjs`): fülsor három állapotban, fülváltás, kattintás a nem kijelölt doboz fülére, fülhúzás, munkalapközi hivatkozás, Alt + sarok táblázaton és sima dobozon – 20 ellenőrzés rendben.
 - 2026-12-19 · Arányos nagyítás Alt + sarokhúzással a sima dobozon (a betűméret lép, a szöveg nem lóghat ki) és a CSV-, szöveg-, kód-, Markdown- és xlsx-dobozon; a „Tartalom a dobozhoz” beállítás megszűnt (szerkesztő, nyugalmi kép, adatmodell).
 - 2026-12-19 · Táblázat: kis betűnél a beállított sor 24 px alá is mehet (a betűhöz igazodó alsó korlát), az Alt-os kicsinyítés a sorokat is kicsinyíti.

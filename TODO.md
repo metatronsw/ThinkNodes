@@ -16,6 +16,8 @@ Jelölés – minden tétel ezzel kezdődik:
 - Régi, illesztett („Tartalom a dobozhoz”) dobozok: a beállítás megszűnt, a doboz a tartalma saját méretén látszik (görgethető); élesben ellenőrizni, hány ilyen doboz van.
 
 # Munkafüzet munkalapokkal (`server/docs/munkalapok-plan.md`)
++ Safariban szemmel (a „legkisebb betűméret” beállítással): a 10-es betűs, sok szöveget tartalmazó sima dobozból nem fut ki a szöveg (a doboz szövege a legkisebb méret alatt felnagyítva rajzolódik és visszakicsinyedik; próbalap: `test/szoveg-meret`).
+- A legkisebb betűméret alatti többi SVG-szöveg (doboz neve 13 px, megjegyzés, vonalfelirat, fájlnév): ugyanígy felnagyítva rajzolni, ha a beállított minimum 13 fölött van.
 + Safariban szemmel: a fülsor kijelöléskor és szerkesztéskor a „legkisebb betűméret” beállítással (a fej nélküli WebKitben ez nem állítható, a próba enélkül futott).
 - Böngészőben kipróbálni (próbalap: `test/munkalapok`): „+”, átnevezés, helyi menü, grafikon munkalapválasztója, xlsx feltöltés mindhárom választással, teljes munkafüzet cseréje, xlsx letöltés.
 + A letöltött .xlsx megnyitása valódi Excelben, Numbersben, LibreOffice-ban.

@@ -1,7 +1,7 @@
 // Valódi Google Chrome vezérlése CDP-n (teszt ág): külön, ideiglenes profillal indított példány (a felhasználó Chrome-ját
 // és profilját nem érinti), valódi GPU-val; a takart ablak sem fojtódik vissza. CPU-mérés a példány folyamatfáján.
 import {spawn, execFileSync} from "node:child_process";
-import {mkdtempSync, readFileSync, rmSync} from "node:fs";
+import {mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
 import {pathToFileURL} from "node:url";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
@@ -19,6 +19,11 @@ export async function launch({width = 1600, height = 1000} = {}) {
     if (running) throw new Error("Már fut próba-Chrome (" + running.split("\n").length + " folyamat): előbb állítsd le (pkill -f tn-chrome-).");
   }
   const profile = mkdtempSync(join(tmpdir(), "tn-chrome-"));
+  // TN_MIN_FONT=N: a böngésző „legkisebb betűméret” beállítása (Safari: Haladó → „Soha ne használjon N-nél kisebb betűt”).
+  if (process.env.TN_MIN_FONT) {
+    mkdirSync(join(profile, "Default"), {recursive: true});
+    writeFileSync(join(profile, "Default", "Preferences"), JSON.stringify({webkit: {webprefs: {minimum_font_size: Number(process.env.TN_MIN_FONT), minimum_logical_font_size: Number(process.env.TN_MIN_FONT)}}}));
+  }
   // Folyamatonként több példány is indulhat: mindegyik saját vezérlőportot kap.
   const port = 9300 + ((process.pid + (launch.count = (launch.count ?? 0) + 1) * 37) % 600);
   const proc = spawn(CHROME, ["--remote-debugging-port=" + port, "--user-data-dir=" + profile, "--no-first-run", "--no-default-browser-check",
